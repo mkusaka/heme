@@ -1,0 +1,13 @@
+namespace probe;
+
+@inline(never)
+fn consume(move left: str, move right: str, mut out: u8) -> u8 {
+    out = (left.len() + right.len()).to_u8()
+    out
+}
+
+pub fn main() -> u8 {
+    let cells: [u8; 2] = [0u8; 2]
+    let i = std.u64.black_box(2u64)
+    consume("literal with byte size!", "literal with byte size!", mut cells[i])
+}

@@ -1,5 +1,4 @@
-/// C entry thunks. Classification is the checked compiler's; only ABI classes
-/// whose representation needs no layout marshalling use a direct Rust C thunk.
+/// C entry thunks using the compiler's signature classification and physical layouts.
 namespace blood.drive;
 
 priv fn rust_bir_c_root_row(prog: blood.query.ClosedBundle, id: blood.link.UnitId, site: str) -> u64 fails { HostRefusal } {
@@ -8,39 +7,72 @@ priv fn rust_bir_c_root_row(prog: blood.query.ClosedBundle, id: blood.link.UnitI
     row
 }
 
-priv fn rust_bir_emit_c_export(mut out: str, name: str, u: RustBirUnit, f: compiler.BirFunction, types: Vec<compiler.BirTypeNode>, target: str) fails { HostRefusal } {
+priv fn rust_bir_emit_c_export(mut out: str, mut work: RustBirWork, name: str, u: RustBirUnit, f: compiler.BirFunction, target: str) fails { HostRefusal } {
     let .Some(symbol) = f.export_name else { return }
     let site = rust_bir_site(u, .None)
     let on = compiler.target_from_triple(target) ?? fail HostRefusal { text: "$site: unrecognized closed target $target" }
     if (f.target_mask.to_u64() & (1u64 << compiler.target_os_tag(on).to_u64())) == 0 { return }
-    for p in f.params {
-        if !(types[p.ty.to_u64()] is .Scalar || types[p.ty.to_u64()] is .Bool) {
-            fail HostRefusal { text: "$site: C export '$symbol' needs non-scalar parameter ABI marshalling" }
-        }
-    }
-    let r = types[f.return_type.to_u64()]
-    if !(r is .Unit || r is .Scalar || r is .Bool) { fail HostRefusal { text: "$site: C export '$symbol' needs non-scalar return ABI marshalling" } }
-    let m = compiler.BirModule { types: types.clone(), ..compiler.empty_module() }
-    let plan = try { compiler.classify_export_signature(m, f, symbol)? } catch {
+    let data = std.mem.take(mut work.physical) ?? fail HostRefusal { text: "$site: C export requires checked physical layouts" }
+    let result = try rust_bir_c_export_thunk(mut out, mut data, name, u.row, f, on, symbol, site)
+    work.physical = .Some(move data)
+    match move result { .Ok(_) => (), .Err(why) => fail why }
+}
+
+priv fn rust_bir_c_export_thunk(mut out: str, mut data: RustBirLayouts, name: str, row: u64, f: compiler.BirFunction, target: compiler.LlvmTarget, symbol: str, site: str) fails { HostRefusal } {
+    let m = data.tables.module
+    // The compiler's signature classifier consumes just the parameter and return types.
+    // Match its nominal IDs against the same interning table as the Rust frame.
+    let params: Vec<compiler.BirParam> = [compiler.BirParam { ty: rust_bir_global_type(data, row, p.ty), ..p.clone() } for p in f.params]
+    let ret_ty = rust_bir_global_type(data, row, f.return_type)
+    let signature = compiler.BirFunction { params: move params, return_type: ret_ty, ..f.clone() }
+    let plan = try { compiler.classify_export_signature(m, signature, symbol)? } catch {
         why => fail HostRefusal { text: "$site: ${why.reason}" }
     }
     let decl = ""
     let values = ""
+    let incoming = ""
+    let marshal = false
     for i in 0..plan.params.len() {
+        let value = "a$i"
         let ty = match plan.params[i] {
             .Scalar { scalar } => rust_bir_c_scalar(scalar, site)?
             .Bool => "bool"
+            .StructVal { def, tag: .None } => {
+                marshal = true
+                let mirror = "CAbi_${row}_p$i"
+                let gid = signature.params[i].ty
+                rust_bir_c_record(mut out, mut data, target, gid, def, mirror, site)?
+                value = "rt::read_field::<_, B2T$gid>(&a$i, 0)"
+                if rust_bir_indirect(m.types[gid.to_u64()], f.params[i].convention) {
+                    value = "rt::Slot::with($value).ptr()"
+                }
+                mirror
+            }
             _ => fail HostRefusal { text: "$site: C export '$symbol' parameter $i requires C ABI marshalling" }
         }
         decl.push("a$i:$ty,")
-        values.push("a$i,")
+        values.push("$value,")
+        incoming.push("a$i,")
     }
+    if compiler.checks_requires(f) { values.push("\"<host>\", -1i32, ") }
+    let result = "$name($values)"
     let ret = match plan.ret {
         .Scalar { scalar } => rust_bir_c_scalar(scalar, site)?
         .Bool => "bool"
         .Void => "()"
+        .StructVal { def } => {
+            marshal = true
+            let mirror = "CAbi_${row}_ret"
+            rust_bir_c_record(mut out, mut data, target, ret_ty, def, mirror, site)?
+            result = "rt::read_field::<_, $mirror>(&($result), 0)"
+            mirror
+        }
         _ => fail HostRefusal { text: "$site: C export '$symbol' requires C ABI result marshalling" }
     }
-    if compiler.checks_requires(f) { values.push("\"<host>\", -1i32, ") }
-    out.push("rt::export_c!(${rust_bir_quote(symbol)}, c_${u.row}, ($decl), $ret, $name, ($values));\n\n")
+    if marshal {
+        out.push("fn c_marshal_$row($decl) -> $ret { $result }\n")
+        out.push("rt::export_c!(${rust_bir_quote(symbol)}, c_$row, ($decl), $ret, c_marshal_$row, ($incoming));\n\n")
+    } else {
+        out.push("rt::export_c!(${rust_bir_quote(symbol)}, c_$row, ($decl), $ret, $name, ($values));\n\n")
+    }
 }

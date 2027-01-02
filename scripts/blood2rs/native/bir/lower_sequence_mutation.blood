@@ -2,13 +2,20 @@
 /// never treat a bounds proof as evidence that a buffer owns its backing storage.
 namespace blood.drive;
 
-priv fn rust_bir_buf_detach_plain(mut work: RustBirWork, prog: blood.query.ClosedBundle, c: RustBirPlaceCtx, elem: u32) -> str fails { HostRefusal } {
-    rust_bir_plain(c, elem, "copy-on-write buffer element retain")?
+priv fn rust_bir_buf_detach(mut work: RustBirWork, prog: blood.query.ClosedBundle, c: RustBirPlaceCtx, elem: u32, count: str) -> str fails { HostRefusal } {
     let (size, align) = rust_bir_growth_layout(mut work, c, elem)?
     let a = if align == 0 { 1u64 } else { align }
     let (copy, offsets) = rust_bir_growth_tuple(prog, mut work, "std.rt.buf_copy_val_aligned", 3, 6, .None, c.site)?
-    let site = rust_bir_sequence_runtime_site(c)
-    "if header.cap == 0 { let copied = $copy(header.data.expose_address(), header.len, header.len, ${size}u64, ${a}u64, $site); header = rt::Buf { data: rt::P::from_address(rt::read_field::<_, u64>(&copied, ${offsets[0]})), len: rt::read_field::<_, u64>(&copied, ${offsets[1]}), cap: rt::read_field::<_, u64>(&copied, ${offsets[2]}) }; home.write(header); }"
+    let site = rust_bir_sequence_runtime_site(mut work, prog, c)?
+    let retain = rust_bir_sequence_element_glue(mut work, prog, c, elem, "item", .Retain)?
+    let items = if retain.len() == 0 { "" } else { "for i in 0..header.len { let item = header.data.element(i as usize); $retain }" }
+    "if header.cap == 0 { let copied = $copy(header.data.expose_address(), $count, $count, ${size}u64, ${a}u64, $site); header = rt::Buf { data: rt::P::from_address(rt::read_field::<_, u64>(&copied, ${offsets[0]})), len: rt::read_field::<_, u64>(&copied, ${offsets[1]}), cap: rt::read_field::<_, u64>(&copied, ${offsets[2]}) }; home.write(header); $items }"
+}
+
+/// The places worker can detach a checked plain buffer before projecting an item.
+priv fn rust_bir_buf_detach_plain(mut work: RustBirWork, prog: blood.query.ClosedBundle, c: RustBirPlaceCtx, elem: u32) -> str fails { HostRefusal } {
+    rust_bir_plain(c, elem, "copy-on-write projected buffer element")?
+    rust_bir_buf_detach(mut work, prog, c, elem, "header.len")?
 }
 
 priv fn rust_bir_empty_data(mut work: RustBirWork, c: RustBirPlaceCtx, elem: u32) -> str fails { HostRefusal } {
@@ -22,27 +29,94 @@ priv fn rust_bir_empty_data(mut work: RustBirWork, c: RustBirPlaceCtx, elem: u32
 }
 
 priv fn rust_bir_sequence_slice(mut work: RustBirWork, prog: blood.query.ClosedBundle, c: RustBirPlaceCtx, place: compiler.BirPlace, elem: u32, lo: u32, hi: u32, writable: bool, bounds: compiler.Bounds) -> str fails { HostRefusal } {
-    let (ptr, ty) = rust_bir_place(c, place)?
+    let (ptr, ty) = if writable { rust_bir_place(c, place)? } else { rust_bir_read_place(c, place)? }
+    let source = ty
+    if !writable {
+        while c.types[source.to_u64()] is .View { elem: referent } && !rust_bir_wide_view(c.types, referent) { source = referent }
+    }
+    match c.types[source.to_u64()] {
+        .Array { elem: item, .. } | .Buf { elem: item } if elem == item => ()
+        _ => fail HostRefusal { text: "${c.site}: BIR slice element does not match the checked sequence place" }
+    }
     let elem_rust = rust_bir_place_type(c, elem)?
     let empty = rust_bir_empty_data(mut work, c, elem)?
     if !(writable && c.types[ty.to_u64()] is .Buf) {
         return rust_bir_buf_slice(c, place, elem_rust, empty, lo, hi, writable, bounds)?
     }
-    let (_, item) = rust_bir_buf_place(c, place, false)?
-    if item != elem { fail HostRefusal { text: "${c.site}: contradictory BIR writable slice element type" } }
-    let detach = rust_bir_buf_detach_plain(mut work, prog, c, elem)?
+    let detach = rust_bir_buf_detach(mut work, prog, c, elem, "header.len")?
     let trap = rust_bir_trap(c.u, c.origin, .BoundsCheck)
     let guard = if bounds is .Proved { "" } else { "if lo > hi || hi > header.len { $trap; }" }
     "{ let home = $ptr; let mut header = home.read(); let lo = ${rust_bir_reg(lo)}; let hi = ${rust_bir_reg(hi)}; $guard let data = if header.len == 0 { $empty } else { $detach header.data.element(lo as usize) }; rt::Slice { data, len: hi - lo } }"
 }
 
-priv fn rust_bir_buf_set(mut work: RustBirWork, prog: blood.query.ClosedBundle, c: RustBirPlaceCtx, place: compiler.BirPlace, index: u32, reg: u32, bounds: compiler.Bounds) -> str fails { HostRefusal } {
+priv fn rust_bir_try_push_result(mut data: RustBirLayouts, ty: u32, variant: u32, item: u32, item_size: u64, site: str) -> str fails { HostRefusal } {
+    let (_, layout) = rust_bir_enum_layout(mut data, ty, site)?
+    if layout.encoding is .Tagged {
+        let text = rust_bir_blank_aggregate(mut data, ty, true, site)?
+        text.push("rt::write_field(&mut result, 0, ${rust_bir_bits(layout.tag, variant.to_u64())}); ")
+        if variant == 1 && item_size != 0 {
+            let off = compiler.rust_bir_variant_field_offset(data.tables.module, mut data.memo, ty, 1, 0) ?? fail HostRefusal { text: "$site: missing checked push result payload offset" }
+            text.push("rt::write_field(&mut result, $off, ${rust_bir_reg(item)}); ")
+        }
+        text.push("result }")
+        return text
+    }
+    let regs: Vec<u32> = if variant == 1 && item_size != 0 { [item] } else { [] }
+    rust_bir_make_variant(mut data, ty, variant, regs, site)?
+}
+
+priv fn rust_bir_buf_try_push(mut work: RustBirWork, c: RustBirPlaceCtx, dst: u32, enum_hash: u32, place: compiler.BirPlace, item: u32, at: Option<compiler.InstPosition>) -> str fails { HostRefusal } {
+    let (ptr, elem) = rust_bir_buf_place(c, place, false)?
+    let moved = if !rust_bir_sequence_owns(c, elem)? { "" }
+        else if rust_bir_sequence_static_text(c, item)? { "" }
+        else { rust_bir_sequence_consume(c, item, at)? ?? fail HostRefusal { text: "${c.site}: BIR push-within-cap requires a moved or immortal element" } }
+    let ret = c.f.reg_types[dst.to_u64()]
+    if elem != c.f.reg_types[item.to_u64()] || !(c.types[ret.to_u64()] is .Enum { def } && def == enum_hash) {
+        fail HostRefusal { text: "${c.site}: contradictory BIR push-within-cap operand types" }
+    }
+    let (size, _) = rust_bir_growth_layout(mut work, c, elem)?
+    let data = std.mem.take(mut work.physical) ?? fail HostRefusal { text: "${c.site}: missing checked push result layout" }
+    let result: Result<str, HostRefusal> = try {
+        let ty = rust_bir_global_type(data, c.u.row, ret)
+        let m = data.tables.module
+        let (def, _) = rust_bir_enum_layout(mut data, ty, c.site)?
+        let row = compiler.enum_at(m, def) ?? fail HostRefusal { text: "${c.site}: missing checked push result enum" }
+        let ed = m.enums[row.to_u64()]
+        if !(ed.repr is .Default) || ed.variants.len() != 2 || ed.variants[0].fields.len() != 1 || ed.variants[1].fields.len() != 1 || compiler.is_cell(ed, m, 0) || compiler.is_cell(ed, m, 1) {
+            fail HostRefusal { text: "${c.site}: push-within-cap requires a checked inline two-variant result" }
+        }
+        if !(m.types[ed.variants[0].fields[0].ty.to_u64()] is .Unit) || ed.variants[1].fields[0].ty != rust_bir_global_type(data, c.u.row, elem) {
+            fail HostRefusal { text: "${c.site}: contradictory BIR push-within-cap result payload" }
+        }
+        let ok = rust_bir_try_push_result(mut data, ty, 0, item, size, c.site)?
+        let err = rust_bir_try_push_result(mut data, ty, 1, item, size, c.site)?
+        let store = if size == 0 { "" } else { "header.data.element(header.len as usize).write(${rust_bir_reg(item)});" }
+        "{ let home = $ptr; let header = home.read(); let result = if header.len < header.cap { $store home.set_len(header.len + 1); $ok } else { $err }; $moved result }"
+    }
+    work.physical = .Some(move data)
+    match move result { .Ok(code) => move code, .Err(why) => fail why }
+}
+
+priv fn rust_bir_buf_set(mut work: RustBirWork, prog: blood.query.ClosedBundle, c: RustBirPlaceCtx, place: compiler.BirPlace, index: u32, reg: u32, bounds: compiler.Bounds, taken: bool, at: Option<compiler.InstPosition>) -> str fails { HostRefusal } {
     let (ptr, elem) = rust_bir_buf_place(c, place, false)?
     if elem != c.f.reg_types[reg.to_u64()] { fail HostRefusal { text: "${c.site}: contradictory BIR buffer set element type" } }
-    // A plain element needs neither retain nor drop, whether the old value was taken or not.
-    let detach = rust_bir_buf_detach_plain(mut work, prog, c, elem)?
+    let owns = rust_bir_sequence_owns(c, elem)?
+    if owns && taken { rust_bir_sequence_take_mode(prog, c)? }
+    let detach = rust_bir_buf_detach(mut work, prog, c, elem, "header.len")?
     let guard = if bounds is .Proved { "" } else { rust_bir_index_guard(rust_bir_bounds_message(c), "idx", "header.len") }
-    "{ let home = $ptr; let mut header = home.read(); let idx = ${rust_bir_reg(index)}; $guard $detach header.data.element(idx as usize).write(${rust_bir_reg(reg)}); }"
+    let static_check = if owns && taken { "let was_static = header.cap == 0;" } else { "" }
+    let head = "let home = $ptr; let mut header = home.read(); let idx = ${rust_bir_reg(index)}; $guard $static_check $detach let item = header.data.element(idx as usize);"
+    let input = rust_bir_reg(reg)
+    if !owns { return "{ $head item.write($input); }" }
+    let drop_item = rust_bir_sequence_element_glue(mut work, prog, c, elem, "item", .Drop)?
+    // A static take retained the item rather than consuming it; detaching cloned it again.
+    let drop = if taken { "if was_static { $drop_item }" } else { drop_item }
+    if rust_bir_sequence_consume(c, reg, at)? is .Some(moved) {
+        return "{ $head $drop item.write($input); $moved }"
+    }
+    let retain = rust_bir_sequence_element_glue(mut work, prog, c, elem, "temp.ptr()", .Retain)?
+    // Save and retain before releasing the old field: input may be a loan of that field.
+    "{ $head let temp = rt::Slot::with($input); $retain $drop item.write(temp.ptr().read()); }"
 }
 
 priv fn rust_bir_buf_copy_source(c: RustBirPlaceCtx, input: Option<u32>, elem: u32) -> (str, str) fails { HostRefusal } {
@@ -62,8 +136,9 @@ priv fn rust_bir_buf_copy_source(c: RustBirPlaceCtx, input: Option<u32>, elem: u
 
 priv fn rust_bir_buf_copy_bytes(mut work: RustBirWork, prog: blood.query.ClosedBundle, c: RustBirPlaceCtx, place: compiler.BirPlace, at: u32, input: Option<u32>, from: u32, count: u32, bounds: compiler.Bounds) -> str fails { HostRefusal } {
     let (ptr, elem) = rust_bir_buf_place(c, place, false)?
+    rust_bir_plain(c, elem, "bulk buffer copy")?
     let (stride, _) = rust_bir_growth_layout(mut work, c, elem)?
-    let detach = rust_bir_buf_detach_plain(mut work, prog, c, elem)?
+    let detach = rust_bir_buf_detach(mut work, prog, c, elem, "header.len")?
     let (seq, source) = rust_bir_buf_copy_source(c, input, elem)?
     let trap = rust_bir_trap(c.u, c.origin, .BoundsCheck)
     let guard = if bounds is .Proved { "" } else {

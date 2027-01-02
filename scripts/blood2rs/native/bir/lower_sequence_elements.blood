@@ -1,0 +1,99 @@
+/// Native ownership effects of elements whose checked value layout owns storage.
+namespace blood.drive;
+
+priv fn rust_bir_sequence_owns(c: RustBirPlaceCtx, elem: u32) -> bool fails { HostRefusal } {
+    let layout = c.layout ?? fail HostRefusal { text: "${c.site}: missing checked sequence ownership layout" }
+    if elem.to_u64() >= layout.own.len() { fail HostRefusal { text: "${c.site}: sequence element ownership type is out of range" } }
+    layout.own[elem.to_u64()]
+}
+
+priv fn rust_bir_sequence_element_glue(mut work: RustBirWork, prog: blood.query.ClosedBundle, c: RustBirPlaceCtx, elem: u32, ptr: str, op: RustBirGlueOp) -> str fails { HostRefusal } {
+    if !rust_bir_sequence_owns(c, elem)? { return "" }
+    rust_bir_slot_glue(prog, mut work, c, elem, ptr, c.site, op)?
+}
+
+priv fn rust_bir_sequence_consume(c: RustBirPlaceCtx, reg: u32, at: Option<compiler.InstPosition>) -> Option<str> fails { HostRefusal } {
+    let ty = c.f.reg_types[reg.to_u64()]
+    if !rust_bir_sequence_owns(c, ty)? { return .None }
+    let own = c.f.counted ?? fail HostRefusal { text: "${c.site}: missing sequence operand ownership" }
+    if own.regs[reg.to_u64()].borrowed { return .None }
+    let position = at ?? fail HostRefusal { text: "${c.site}: owning sequence operand requires its counted instruction position" }
+    let info = rust_bir_sequence_ownership(c, position)?
+    if !info.single_use_dead.contains(reg) { return .None }
+    if rust_bir_managed_header(c.types, ty) { return .Some(rust_bir_clear_header_reg(c, own, reg)) }
+    if own.regs[reg.to_u64()].needs_zero { fail HostRefusal { text: "${c.site}: owning sequence element move requires typed aggregate hole clearing" } }
+    .Some("r$reg.set_present(false);")
+}
+
+/// A borrowed string can be transported as an owner only when all its definitions
+/// form a single borrowed slice chain rooted in an immortal literal.
+priv fn rust_bir_sequence_static_text(c: RustBirPlaceCtx, reg: u32) -> bool fails { HostRefusal } {
+    let own = c.f.counted ?? fail HostRefusal { text: "${c.site}: missing checked static-text ownership" }
+    let current = reg
+    for _ in 0..c.f.reg_types.len() {
+        let i = current.to_u64()
+        if i >= own.regs.len() || i >= c.f.reg_types.len() || !(c.types[c.f.reg_types[i].to_u64()] is .Str) || !own.regs[i].borrowed { return false }
+        let literal = false
+        let next: Option<u32> = .None
+        for block in c.f.blocks {
+            for inst in block.insts {
+                let (first, second) = if inst.ownership is .Some { (compiler.own_def_reg(inst.ownership), Option<u32>.None) } else { compiler.op_defs(inst.op) }
+                if first != .Some(current) && second != .Some(current) { continue }
+                if literal || next is .Some || inst.ownership is .Some { return false }
+                match inst.op {
+                    .StrConst => literal = true
+                    .StrSlice { src, .. } => next = .Some(src)
+                    _ => return false
+                }
+            }
+        }
+        if literal { return true }
+        current = next ?? return false
+    }
+    false
+}
+
+priv fn rust_bir_sequence_pop(mut work: RustBirWork, prog: blood.query.ClosedBundle, c: RustBirPlaceCtx, place: compiler.BirPlace, bounds: compiler.Bounds) -> str fails { HostRefusal } {
+    let (ptr, elem) = rust_bir_buf_place(c, place, false)?
+    if !rust_bir_sequence_owns(c, elem)? { return rust_bir_buf_pop(c, place, bounds)? }
+    let guard = if bounds is .Proved { "" } else { rust_bir_index_guard(rust_bir_bounds_message(c), "0u64", "header.len") }
+    let copy = rust_bir_buf_detach(mut work, prog, c, elem, "keep")?
+    let retain = rust_bir_sequence_element_glue(mut work, prog, c, elem, "last.ptr()", .Retain)?
+    "{ let home = $ptr; let mut header = home.read(); $guard let keep = header.len - 1; let last = rt::Slot::with(header.data.element(keep as usize).read()); if header.cap == 0 { $copy $retain } else { home.set_len(keep); } last.ptr().read() }"
+}
+
+priv fn rust_bir_sequence_truncate(mut work: RustBirWork, prog: blood.query.ClosedBundle, c: RustBirPlaceCtx, place: compiler.BirPlace, len: u32) -> str fails { HostRefusal } {
+    let (ptr, elem) = rust_bir_buf_place(c, place, false)?
+    if !rust_bir_sequence_owns(c, elem)? { return rust_bir_buf_truncate(c, place, len)? }
+    let copy = rust_bir_buf_detach(mut work, prog, c, elem, "keep")?
+    let drop = rust_bir_sequence_element_glue(mut work, prog, c, elem, "item", .Drop)?
+    "{ let home = $ptr; let mut header = home.read(); let keep = ${rust_bir_reg(len)}; if keep < header.len { if header.cap == 0 { if keep == 0 { home.write(rt::Buf::empty()); } else { $copy } } else { for i in keep..header.len { let item = header.data.element(i as usize); $drop } home.set_len(keep); } } }"
+}
+
+/// Checked native Program uses the frozen shard plan's non-recoverable handles.
+/// Other entry modes must not accidentally inherit the ownership-hole behavior.
+priv fn rust_bir_sequence_take_mode(prog: blood.query.ClosedBundle, c: RustBirPlaceCtx) -> () fails { HostRefusal } {
+    if !(prog.entry_abi is .Program) || !(prog.rt_mode is .Program) {
+        fail HostRefusal { text: "${c.site}: sequence ownership holes require the native Program handle mode" }
+    }
+}
+
+priv fn rust_bir_sequence_drop_from(mut work: RustBirWork, prog: blood.query.ClosedBundle, c: RustBirPlaceCtx, place: compiler.BirPlace, start: u32) -> str fails { HostRefusal } {
+    let (ptr, elem) = rust_bir_buf_place(c, place, false)?
+    if !rust_bir_sequence_owns(c, elem)? { return rust_bir_buf_drop_from(c, place)? }
+    rust_bir_sequence_take_mode(prog, c)?
+    let drop = rust_bir_sequence_element_glue(mut work, prog, c, elem, "item", .Drop)?
+    "{ let home = $ptr; let header = home.read(); if header.cap != 0 && !header.data.as_raw().is_null() { for i in ${rust_bir_reg(start)}..header.len { let item = header.data.element(i as usize); $drop } home.set_len(0); } }"
+}
+
+priv fn rust_bir_sequence_get(mut work: RustBirWork, prog: blood.query.ClosedBundle, c: RustBirPlaceCtx, dst: u32, source: compiler.BirBufRead, index: u32, bounds: compiler.Bounds, take: bool) -> str fails { HostRefusal } {
+    let (ptr, elem) = rust_bir_buf_read(c, source)?
+    if elem != c.f.reg_types[dst.to_u64()] { fail HostRefusal { text: "${c.site}: contradictory BIR buffer get result type" } }
+    if !rust_bir_sequence_owns(c, elem)? { return rust_bir_buf_get(c, source, index, bounds)? }
+    if take { rust_bir_sequence_take_mode(prog, c)? }
+    let guard = if bounds is .Proved { "" } else { rust_bir_index_guard(rust_bir_bounds_message(c), "idx", "header.len") }
+    let retain = rust_bir_sequence_element_glue(mut work, prog, c, elem, "temp.ptr()", .Retain)?
+    let copy = "{ let temp = rt::Slot::with(item.read()); $retain temp.ptr().read() }"
+    let output = if take { "if header.cap == 0 { $copy } else { item.read() }" } else { copy }
+    "{ let header = $ptr.read(); let idx = ${rust_bir_reg(index)}; $guard let item = header.data.element(idx as usize); $output }"
+}

@@ -1,0 +1,8 @@
+Package {
+    name: "probe"
+    entry: "probe.main"
+    ffi: Ffi {
+        symbols: ["native_plus_one", "native_static_word", "native_handle_echo", "native_handle_invoke", "native_handle_data", "native_handle_null", "@indirect"]
+        common: Link { c_sources: ["native/handles.c"], c_flags: ["-std=c17"] }
+    }
+}
