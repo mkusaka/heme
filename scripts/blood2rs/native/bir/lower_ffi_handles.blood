@@ -1,0 +1,72 @@
+/// C handle words are compiler-checked layouts, not Rust callable values.
+namespace blood.drive;
+
+priv struct RustBirCHandle { offset: u64, tag: Option<compiler.BirScalar> = .None }
+priv enum RustBirCGuard { String { arg: u64 }, Handle { bad: str } }
+
+priv fn rust_bir_c_handle_offset(mut data: RustBirLayouts, ty: u32, site: str) -> u64 fails { HostRefusal } {
+    let m = data.tables.module
+    if compiler.is_transparent_u64_struct(m, ty) { return 0u64 }
+    let (def, layout) = rust_bir_enum_layout(mut data, ty, site)?
+    let row = compiler.enum_at(m, def) ?? fail HostRefusal { text: "$site: C handle enum definition is missing" }
+    let e = m.enums[row.to_u64()]
+    if !(layout.encoding is .Tagged) || e.variants.len() != 1 || e.variants[0].fields.len() != 1 {
+        fail HostRefusal { text: "$site: C handle requires a tagged one-word payload" }
+    }
+    if !(m.types[e.variants[0].fields[0].ty.to_u64()] is .Scalar { scalar: .U64 }) {
+        fail HostRefusal { text: "$site: C handle payload is not an address word" }
+    }
+    compiler.rust_bir_variant_field_offset(m, mut data.memo, ty, 0u32, 0u64) ?? fail HostRefusal { text: "$site: C handle has no physical address offset" }
+}
+
+priv fn rust_bir_c_handle_layout(mut data: RustBirLayouts, ty: u32, nullable: bool, site: str) -> RustBirCHandle fails { HostRefusal } {
+    if !nullable { return RustBirCHandle { offset: rust_bir_c_handle_offset(mut data, ty, site)? } }
+    let m = data.tables.module
+    let (def, layout) = rust_bir_enum_layout(mut data, ty, site)?
+    let row = compiler.enum_at(m, def) ?? fail HostRefusal { text: "$site: nullable C handle enum definition is missing" }
+    let e = m.enums[row.to_u64()]
+    if !(layout.encoding is .Tagged) || e.variants.len() != 2 || e.variants[0].fields.len() != 0 || e.variants[1].fields.len() != 1 {
+        fail HostRefusal { text: "$site: nullable C handle requires a tagged absent/present layout" }
+    }
+    let payload = compiler.rust_bir_variant_field_offset(m, mut data.memo, ty, 1u32, 0u64) ?? fail HostRefusal { text: "$site: C handle option has no physical payload offset" }
+    let addr = rust_bir_c_handle_offset(mut data, e.variants[1].fields[0].ty, site)?
+    RustBirCHandle { offset: payload + addr, tag: .Some(layout.tag) }
+}
+
+priv fn rust_bir_c_handle_reg(mut work: RustBirWork, ctx: RustBirPlaceCtx, dst: u32, nullable: bool, word: str) -> str fails { HostRefusal } {
+    let site = ctx.site
+    let data = std.mem.take(mut work.physical) ?? fail HostRefusal { text: "$site: C handle requires checked physical layouts" }
+    let result: Result<str, HostRefusal> = try {
+        let ty = rust_bir_global_type(data, ctx.u.row, ctx.f.reg_types[dst.to_u64()])
+        let h = rust_bir_c_handle_layout(mut data, ty, nullable, site)?
+        let code = rust_bir_blank_aggregate(mut data, ty, true, site)?
+        code.push("let c_addr = $word; ")
+        let stored = "rt::write_field(&mut result, ${h.offset}, c_addr); "
+        if h.tag is .Some(tag) {
+            code.push("if c_addr != 0 { rt::write_field(&mut result, 0, ${rust_bir_bits(tag, 1u64)}); $stored } ")
+        } else { code.push(stored) }
+        code.push("result }")
+        code
+    }
+    work.physical = .Some(move data)
+    match move result { .Ok(code) => move code, .Err(why) => fail why }
+}
+
+priv fn rust_bir_c_handle_argument(mut work: RustBirWork, ctx: RustBirPlaceCtx, arg: compiler.BirCallArg, nullable: bool) -> str fails { HostRefusal } {
+    let site = ctx.site
+    let .ByPlace { place, convention } = arg else { fail HostRefusal { text: "$site: C handle requires a checked readable place" } }
+    if convention is .Inout { fail HostRefusal { text: "$site: C handle argument has contradictory inout convention" } }
+    for p in place.projections {
+        if p is .UnionField { fail HostRefusal { text: "$site: C handle requires union-backed place freezing" } }
+    }
+    let (ptr, ty) = rust_bir_place(ctx, place)?
+    let data = std.mem.take(mut work.physical) ?? fail HostRefusal { text: "$site: C handle requires checked physical layouts" }
+    let gid = rust_bir_global_type(data, ctx.u.row, ty)
+    let result = try rust_bir_c_handle_layout(mut data, gid, nullable, site)
+    work.physical = .Some(move data)
+    let h = match move result { .Ok(h) => move h, .Err(why) => fail why }
+    let word = "base.project::<u64>(${h.offset}).read()"
+    let parts = if h.tag is .Some(tag) { "if base.project::<${compiler.scalar_spelling(tag)}>(0).read() == 0 { (0u64, false) } else { ($word, true) }" }
+                else { "($word, true)" }
+    "{ let base = $ptr; $parts }"
+}

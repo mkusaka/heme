@@ -51,7 +51,10 @@ priv fn rust_bir_ffi_inst(mut out: str, mut work: RustBirWork, target: str, plac
         fail HostRefusal { text: "$site: CCall '${sig.symbol}' requires Objective-C ABI lowering" }
     }
     if sig.kind is .Address {
-        rust_bir_host_set(mut out, dst, "rt::addr_c!(${rust_bir_quote(symbol)})")
+        if args.len() != 0 || sig.params.len() != 0 || sig.callbacks.len() != 0 || sig.ctx_params.len() != 0 || sig.variadic_from is .Some || errno is .Some || !(sig.ret is .Handle { nullable: false }) {
+            fail HostRefusal { text: "$site: contradictory C symbol-address signature" }
+        }
+        rust_bir_host_set(mut out, dst, rust_bir_c_handle_reg(mut work, places, dst, false, "rt::addr_c!(${rust_bir_quote(symbol)})")?)
         return true
     }
     if !(sig.kind is .Plain || sig.kind is .Indirect) {
@@ -64,11 +67,16 @@ priv fn rust_bir_ffi_inst(mut out: str, mut work: RustBirWork, target: str, plac
     let setup = ""
     let writeback = ""
     let strings: Vec<u64> = []
+    let guards: Vec<RustBirCGuard> = []
     let first = if sig.kind is .Indirect { 1u64 } else { 0u64 }
     if sig.kind is .Indirect {
         if args.len() == 0 { fail HostRefusal { text: "$site: CCall is missing its indirect callee" } }
-        let (address, _) = rust_bir_c_value(args[0], places)?
+        let (address, address_ty) = rust_bir_c_value(args[0], places)?
+        if !(types[address_ty.to_u64()] is .Scalar { scalar: .U64 } && sig.params[0] is .Int { scalar: .U64 }) || sig.variadic_from is .Some {
+            fail HostRefusal { text: "$site: contradictory C indirect callee signature" }
+        }
         setup.push("let callee = $address;\n")
+        guards.push(.Handle { bad: "callee == 0 || callee > usize::MAX as u64" })
     }
     let fixed = match sig.variadic_from { .Some(i) => i.to_u64(), .None => args.len() }
     for i in first..args.len() {
@@ -83,10 +91,19 @@ priv fn rust_bir_ffi_inst(mut out: str, mut work: RustBirWork, target: str, plac
             values.push("c_record_$i,")
             continue
         }
+        if sig.params[i] is .Handle { nullable } {
+            let parts = rust_bir_c_handle_argument(mut work, places, args[i], nullable)?
+            setup.push("let (c_handle_$i, c_present_$i) = $parts;\n")
+            guards.push(.Handle { bad: "c_present_$i && (c_handle_$i == 0 || c_handle_$i > usize::MAX as u64)" })
+            if i < fixed { decl.push("a$i:*mut core::ffi::c_void,") }
+            values.push("rt::P::<core::ffi::c_void>::from_address(c_handle_$i).as_raw(),")
+            continue
+        }
         if sig.params[i] is .CStr {
             let bytes = rust_bir_c_bytes(args[i], places)?
             setup.push("let c_text_$i = $bytes;\n")
             strings.push(i)
+            guards.push(.String { arg: i })
             if i < fixed { decl.push("a$i:*const std::ffi::c_char,") }
             values.push("c_str_$i.as_ptr(),")
             continue
@@ -136,13 +153,16 @@ priv fn rust_bir_ffi_inst(mut out: str, mut work: RustBirWork, target: str, plac
             record_result = .Some(rust_bir_c_call_record(mut setup, mut work, places, on, dst_id, def, mirror)?)
             mirror
         }
+        .Handle => "*mut core::ffi::c_void"
         .Void => "()"
         .Int { scalar } | .Float { scalar } => rust_bir_c_scalar(scalar, site)?
         .TargetInt { kind, signed } => rust_bir_c_scalar(compiler.c_target_int_scalar(on, kind, signed), site)?
         _ => fail HostRefusal { text: "$site: CCall '${sig.symbol}' requires non-scalar ABI marshalling for its result" }
     }
     let dst_ty = types[dst_id.to_u64()]
-    let result = if record_result is .Some(gid) { "rt::read_field::<_, B2T$gid>(&value, 0)" } else { match dst_ty {
+    let result = if record_result is .Some(gid) { "rt::read_field::<_, B2T$gid>(&value, 0)" }
+    else if sig.ret is .Handle { nullable } { rust_bir_c_handle_reg(mut work, places, dst, nullable, "value.expose_provenance() as u64")? }
+    else { match dst_ty {
         .Unit if sig.ret is .Void => "()"
         .Bool if sig.ret is .Int => "value != 0"
         .Scalar { scalar } => "value as ${rust_bir_c_scalar(scalar, site)?}"
@@ -151,13 +171,12 @@ priv fn rust_bir_ffi_inst(mut out: str, mut work: RustBirWork, target: str, plac
     let call = if sig.kind is .Indirect { "rt::call_c_indirect!(callee, ($decl), $ret, ($values))" }
                else { "rt::call_c!(${rust_bir_quote(symbol)}, ($decl), $ret, ($values))" }
     out.push("            { $setup")
-    if sig.kind is .Indirect {
-        let trap = rust_bir_trap(u, inst.origin, .AssertionFailed)
-        out.push("if callee == 0 || callee > usize::MAX as u64 { $trap }\n")
-    }
     let string_errno = strings.len() != 0 && errno is .Some
     if string_errno { out.push("'c_site: {\n") }
-    for i in strings {
+    let trap = rust_bir_trap(u, inst.origin, .AssertionFailed)
+    for guard in guards {
+        if guard is .Handle { bad } { out.push("if $bad { $trap }\n"); continue }
+        let .String { arg: i } = guard else { fail HostRefusal { text: "$site: contradictory C guard" } }
         out.push("if rt::ffi::contains_nul(c_text_$i) {\n")
         if errno is .Some(e) {
             let invalid = match dst_ty {
@@ -177,6 +196,7 @@ priv fn rust_bir_ffi_inst(mut out: str, mut work: RustBirWork, target: str, plac
         out.push("let c_str_$i = rt::ffi::stage_c_str(c_text_$i, c_stack_$i.ptr()).unwrap_or_else(|| $oom);\n")
     }
     out.push("let value = $call;\n")
+    if sig.ret is .Handle { nullable: false } { out.push("if value.is_null() { $trap }\n") }
     if errno is .Some(e) { rust_bir_host_set(mut out, e, "if value < 0 { rt::ffi::errno() } else { 0 }") }
     for i in 0..strings.len() {
         let arg = strings[strings.len() - 1u64 - i]
