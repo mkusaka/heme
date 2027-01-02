@@ -9,6 +9,18 @@ pub struct Record {
 
 pub enum Level { Low, High }
 
+pub enum Style { Plain, Named { title: str, level: Level } }
+
+pub struct Panel {
+    style: Style = Style.Named { level: Level.High, title: "menu" },
+}
+
+pub fn panel() -> Panel { Panel {} }
+
+test "named enum defaults bind fields by name and check nested variants" {
+    assert panel().style is Style.Named { title: "menu", level: Level.High }
+}
+
 pub enum Tagged { Data { level: Level = Level.High } }
 
 pub fn tagged() -> Tagged { Tagged.Data {} }

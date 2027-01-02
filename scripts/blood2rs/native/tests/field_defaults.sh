@@ -18,11 +18,11 @@ cp "$here/field_defaults_probe.blood" "$ws/$rel"
 "$heavy" "$facts" "$ws" "$scratch/db" --batch "$rel" > "$scratch/raw.jsonl"
 jq -ce 'select(.kind=="facts").report' "$scratch/raw.jsonl" > "$scratch/facts.json"
 "$heavy" "$syntax" "$ws/$rel" "$rel" > "$scratch/syntax.json"
-roots=(defaults_probe.record defaults_probe.message defaults_probe.literal_defaults defaults_probe.tagged)
+roots=(defaults_probe.record defaults_probe.message defaults_probe.literal_defaults defaults_probe.tagged defaults_probe.panel)
 "$converter" "$ws/$rel" "$scratch/syntax.json" "$scratch/facts.json" "$scratch/generated.rs" "${roots[@]}"
 "$heavy" rustc --edition=2024 --crate-name defaults_probe --crate-type=lib "$scratch/generated.rs" -o "$scratch/libdefaults_probe.rlib"
 cat > "$scratch/verify.rs" <<'EOF'
-use defaults_probe::{Record, Message, Level, Tagged, record, message, literal_defaults, tagged};
+use defaults_probe::{Record, Message, Level, Tagged, record, message, literal_defaults, tagged, panel, Style};
 fn main() {
     assert!(matches!(record(), Record { number: 41 }));
     assert!(matches!(message(), Message::Data { label, enabled: true, size: 3 } if label == "data"));
@@ -31,6 +31,7 @@ fn main() {
     assert_eq!(defaults.label, "gamma");
     assert_eq!(defaults.repeated, [0.5; 3]);
     assert!(matches!(tagged(), Tagged::Data { level: Level::High }));
+    assert!(matches!(panel().style, Style::Named { title, level: Level::High } if title == "menu"));
 }
 EOF
 "$heavy" rustc --edition=2024 --extern "defaults_probe=$scratch/libdefaults_probe.rlib" "$scratch/verify.rs" -o "$scratch/verify"
@@ -53,3 +54,5 @@ refuse wrong_repeat '(.contracts[] | select(.caller=="defaults_probe.LiteralDefa
 refuse wrong_float '(.expressions[] | select(.caller=="defaults_probe.FRACTION" and .kind=="literal") | .literal_bits) += 1' 'field default requires'
 refuse wrong_text '(.expressions[] | select(.caller=="defaults_probe.LABEL" and .kind=="text") | .literal_text) = "contradictory"' 'field default requires'
 refuse wrong_tag '(.contracts[] | select(.caller=="defaults_probe.Tagged") | .values[] | select(.kind=="make_enum") | .number) = 0' 'enum field default lacks'
+refuse wrong_payload_order '(.contracts[] | select(.caller=="defaults_probe.Panel") | .values[] | select(.kind=="make_enum" and (.children | length)==2) | .children) |= reverse' 'field default requires'
+refuse unexpected_omission '(.contracts[] | select(.caller=="defaults_probe.Panel") | .values[] | select(.kind=="make_enum" and (.children | length)==2) | .used_default) = true' 'field default requires'

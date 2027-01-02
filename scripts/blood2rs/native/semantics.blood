@@ -552,6 +552,19 @@ priv fn load_enum_default_sources(source:heme_b2r_wire.SurfaceReport,src:str,bia
 pub fn checked_scalar_const_source(ix:SemanticIndex,file:str,a:u64,b:u64,text:str) -> bool {
     ix.scalar_const_source_tokens.contains(enum_default_source_key(file,a,b,text))
 }
+priv fn load_closed_reference_sources(source:heme_b2r_wire.SurfaceReport,src:str,bias:u64,mut ix:SemanticIndex,id:u64,lo:u64,hi:u64,depth:u64) {
+    if depth>128 || id>=source.expressions.len() {return}
+    let e=source.expressions[id]
+    if e.start>=e.end || e.start<lo || e.end>hi || e.end>src.len() || !valid_boundary(src,e.start) || !valid_boundary(src,e.end) {return}
+    if e.kind=="path" || e.kind=="field" {
+        let token=src[e.start..e.end].clone()
+        if e.kind=="path" && token!=e.name {return}
+        let _=ix.scalar_const_source_tokens.insert(enum_default_source_key(source.file,e.start+bias,e.end+bias,token))
+    } else if e.kind=="construct" && e.children.len()==1 {
+        load_closed_reference_sources(source,src,bias,mut ix,e.children[0],e.start,e.end,depth+1)
+        for field in e.fields {load_closed_reference_sources(source,src,bias,mut ix,field.value,e.start,e.end,depth+1)}
+    }
+}
 priv fn load_scalar_const_sources(source:heme_b2r_wire.SurfaceReport,src:str,bias:u64,mut ix:SemanticIndex) {
     for d in source.declarations {
         if d.kind=="struct" || d.kind=="enum" {
@@ -559,13 +572,8 @@ priv fn load_scalar_const_sources(source:heme_b2r_wire.SurfaceReport,src:str,bia
             for variant in d.variants {for field in variant.fields {fields.push(field.clone())}}
             for f in fields {
                 let id=f.default_value ?? continue
-                if id>=source.expressions.len() {continue}
-                let e=source.expressions[id]
-                if (e.kind!="path" && e.kind!="field") || e.start>=e.end || e.start<f.start || e.end>f.end ||
-                    e.start<d.start || e.end>d.end || e.end>src.len() || !valid_boundary(src,e.start) || !valid_boundary(src,e.end) {continue}
-                let token=src[e.start..e.end].clone()
-                if e.kind=="path" && token!=e.name {continue}
-                ix.scalar_const_source_tokens.insert(enum_default_source_key(source.file,e.start+bias,e.end+bias,token))
+                if f.start<d.start || f.end>d.end {continue}
+                load_closed_reference_sources(source,src,bias,mut ix,id,f.start,f.end,0)
             }
         } else if d.kind=="const" {
             let id=d.root ?? continue
