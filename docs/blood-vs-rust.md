@@ -228,6 +228,37 @@ The largest gaps that remained were in places we had called "the same".
 
 On average the converted tools need fewer instructions than Blood: `hsort` 0.96 and `hcsv` 0.94 (medians), `hmd` 0.89 (median), `hsed` 0.92, `hjq` 0.94, `htoml` 0.91, `hsqlite` 0.87 (means). What stays above 1.10 is mostly the [start of the program](#startup) in runs of a few milliseconds, and single loops of the kinds 2, 3 and 6.
 
+## When the checked program is translated instead of the source
+
+`blood2rs convert` translates what Blood's compiler hands to its LLVM backend: basic blocks, registers and slots, std included. The result does the same
+work as the original, and still needs more instructions. Switchblade v0.1.25, `--bench-json --demo`, macOS on ARM64, 2027-01-02, medians:
+
+| | Blood | Rust | |
+| --- | ---: | ---: | ---: |
+| `malloc` / `calloc` / `free` / `mmap` calls of the program | 1,838 / 17 / 5,955 / 14 | the same | 1.00 |
+| system calls (Unix + Mach) | 4,711 | 4,703 | 1.00 |
+| page faults, peak memory | 5,841, 59 MB | 5,919, 59 MB | 1.01 |
+| `realloc` calls | 557 | 1,019 | 1.83 |
+| bytes through `memmove` | 53 MB | 183 MB | 3.4 |
+| retired instructions | 1,786 M | 2,399 M | 1.34 |
+| user time / system time | 160 / 45 ms | 214 / 46 ms | 1.34 / 1.04 |
+
+So neither the algorithm nor the system differs; the code does. In the order of what they cost, as far as we could measure it:
+
+1. **Control flow as a state machine.** Blocks jump anywhere, Rust has no `goto`. The simple answer, `loop { match block { ... } }`, turns each jump into a
+   store, a bounds check, a table load and an indirect branch, and hides the loops from LLVM: no vectorization, no hoisting. In the
+   round of changes that wrote one 384-block function with labelled `loop`s and blocks, file search went from 5.0 to 1.2 times Blood's time.
+   After that the three hot search functions needed 59 ms against 56. 1,522 of 17,369 functions still had the state machine; 30% of the program's time was
+   spent inside them. All 1,522 have reducible control flow, so labelled blocks can express every one of them.
+2. **Values built somewhere else first.** Blood's backend decides for each value where it lives (`compiler/llvm/home/solve.blood`): borrowed in place, built in the
+   caller's result, in a field, or in the free slot of a growing list. Without that step each value goes through a local. In `Vec.insert_top_k` a
+   640-byte element was even copied for a comparison that read the original: 141,000 copies, 86 MB. We estimate this as a few percent of the additional instructions.
+3. **List literals.** Blood reserves room for all elements of `[a, b, ...]` at once. Pushing them one by one caused most of the additional `realloc` calls.
+
+Attribution needs care. A profile by `SIGPROF` or `SIGVTALRM` blamed the first write to each new page, because signals arrive when the thread enters the kernel;
+a second thread that stops the first one and reads its program counter did not. Instruction counts are steady on a busy machine, times are not:
+one series of 5 runs showed emoji search at 3.1 times Blood's time, 15 alternating runs at 1.6.
+
 ## The same work in Blood, in plain Rust and in idiomatic Rust
 
 Seventeen small functions, each written three times. *Plain* is the Blood text in the syntax of Rust, which is what the converter writes without its rules. *Idiomatic* is what somebody who knows the library would write. The numbers are times relative to Blood, first on an Intel Xeon Platinum 8573C (x86-64-v3), then on a Neoverse-N2 (ARM64): below 1 is faster than Blood.
@@ -554,3 +585,4 @@ Add a finding when it says something about the languages, their libraries or the
 | 2026-12-28 | A ratio that looks too good deserves the same questions as one that looks bad. `replace` in SQL took 0.20 times the time of Blood on ARM64, and 0.98 on x86-64. Heme runs as many instructions on both; Blood runs 2.5 times as many on ARM64, because its compiler takes the masks of `find_pair_slice` apart byte by byte. The places that `perf` prints for a stripped program are offsets in the file, not the addresses of `objdump`: the first reading of the disassembly showed unrelated code | Same bytes for 1,000 rows and exit code 0. Instructions, Blood and Heme: 5,850 M and 2,309 M (Neoverse-N2, `perf stat`), 2,329 M and 2,340 M (x86-64-v3, callgrind). 44% of the samples of Blood on the Neoverse-N2 are `umov` and `mov v.b[i], w` **[converted]** |
 | 2026-12-29 | As many instructions do not mean as much time. `Str`, written by hand after Blood's `str`, made a short text by writing it into memory in pieces of 8, 4 or 1 bytes. The move that followed read it in other pieces, and `==` read it with the 32-byte loads of `memcmp`. *Likely* the processor has to wait until such writes have left its buffer. Blood puts the three words together in registers (`str_small_words`) and compares short texts in overlapping words (`str_equal`); `Str` does both now. No fault of Rust, but easy to do there: a type that is filled byte by byte and then moved. Cache misses looked like the cause at first, 2 to 3 times as many as Blood's, but the function that has most of them takes about 1% of the time | `hjq` with `test` and `sub` on 300,000 lines, processor time against Blood, medians of 35 runs in turns, before and after: EPYC 9V45 1.13 and 1.00, EPYC 9V74 1.07 and 1.01, Neoverse-N2 1.02 and 0.95, Xeon 8370C 0.98 and 0.99. Instructions 1.00 on x86-64 before. The price: `repeated-join` of `hsqlite` 2 to 4% slower on x86-64, still 0.71 to 0.96 of Blood **[converted]** |
 | 2026-12-31 | Linux peak RSS at or below the parent high-water mark is not an actual child measurement, for Blood or Rust. If tracing is refused, an extra prepared attempt may run cleanup without launching the payload; test that separately from a full invocation | Linux x86-64: a 4 MiB child measured 4,608 KiB post-exec but `wait4` returned 25,088 KiB with a 24 MiB parent. Tracing refused with EPERM; a 32 MiB payload measured 33,947,648 bytes in both `bbench` and `hbench`. Two incorrect test expectations fixed (91/93 → 93/93); no runtime difference **[main]** |
+| 2027-01-02 | The checked program of Blood's compiler, translated to Rust as it is, makes the same system calls and allocations and needs 1.34 times the instructions. The main cause found is control flow written as a state machine | Interposed counters, `proc_pid_rusage`, a sampling thread, medians of 21 runs; section above |
