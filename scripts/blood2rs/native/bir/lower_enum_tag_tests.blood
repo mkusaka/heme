@@ -1,0 +1,15 @@
+namespace blood.drive;
+
+test "enum tag source admits only direct and one-level matching enum views" {
+    let types: Vec<compiler.BirTypeNode> = [.Enum { def: 3u32 }, .View { elem: 0u32 }, .View { elem: 1u32 }, .View { elem: 9u32 }]
+    let direct = try { rust_bir_enum_tag_source(types, 0u32, 3u32, "tag.blood:4:2")? } catch { _ => (9u32, true) }
+    let view = try { rust_bir_enum_tag_source(types, 1u32, 3u32, "tag.blood:4:2")? } catch { _ => (9u32, false) }
+    assert direct == (0u32, false)
+    assert view == (0u32, true)
+    let mismatch = try { let _ = rust_bir_enum_tag_source(types, 1u32, 7u32, "tag.blood:4:2")?; "accepted" } catch { e => e.text }
+    let nested = try { let _ = rust_bir_enum_tag_source(types, 2u32, 3u32, "tag.blood:4:2")?; "accepted" } catch { e => e.text }
+    let missing = try { let _ = rust_bir_enum_tag_source(types, 3u32, 3u32, "tag.blood:4:2")?; "accepted" } catch { e => e.text }
+    assert mismatch == "tag.blood:4:2: ExtractEnumTag enum reference does not match its source"
+    assert nested == "tag.blood:4:2: expected a closed enum type or thin enum view"
+    assert missing == "tag.blood:4:2: missing checked enum tag pointee type"
+}

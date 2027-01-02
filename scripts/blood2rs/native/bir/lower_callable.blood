@@ -9,8 +9,16 @@ priv fn rust_bir_callable_sig(types: Vec<compiler.BirTypeNode>, ty: u32, site: s
     }
 }
 
+priv fn rust_bir_callable_ty(work: RustBirWork, ctx: RustBirPlaceCtx, ty: u32) -> str fails { HostRefusal } {
+    let layout = ctx.layout ?? fail HostRefusal { text: "${ctx.site}: missing linked callable type layout" }
+    if ty.to_u64() >= layout.ids.len() || layout.ids[ty.to_u64()] == std.u32.MAX {
+        fail HostRefusal { text: "${ctx.site}: unresolved physical type $ty in checked callable signature" }
+    }
+    rust_bir_frame_type(work, ctx.u, ctx.types, ty, ctx.site)?
+}
+
 priv fn rust_bir_thunk_type(work: RustBirWork, ctx: RustBirPlaceCtx, param: compiler.BirFnParam) -> str fails { HostRefusal } {
-    let ty = rust_bir_frame_type(work, ctx.u, ctx.types, param.ty, ctx.site)?
+    let ty = rust_bir_callable_ty(work, ctx, param.ty)?
     rust_bir_param_type(ty, ctx.types[param.ty.to_u64()], param.convention)
 }
 
@@ -23,7 +31,7 @@ priv fn rust_bir_make_callable(mut out: str, mut work: RustBirWork, prog: blood.
     let env = rust_bir_stack_env(mut work, ctx, row, target, header.params, params.len(), dst, captures, env_name)?
     if declare { out.push(env.decls); return }
     let target_name = rust_bir_name(row, rust_bir_label(target))
-    let ret_ty = rust_bir_frame_type(work, ctx.u, ctx.types, ret, ctx.site)?
+    let ret_ty = rust_bir_callable_ty(work, ctx, ret)?
     let declarations = ""
     let args = ""
     for i in 0..params.len() {
@@ -54,18 +62,19 @@ priv fn rust_bir_callable_inst(mut out: str, mut work: RustBirWork, prog: blood.
         .CallFn { dst, callee, args } => {
             let (params, ret) = rust_bir_callable_sig(ctx.types, ctx.f.reg_types[callee.to_u64()], ctx.site)?
             if args.len() != params.len() { fail HostRefusal { text: "${ctx.site}: contradictory indirect call parameter count" } }
-            let ret_ty = rust_bir_frame_type(work, ctx.u, ctx.types, ret, ctx.site)?
+            let ret_ty = rust_bir_callable_ty(work, ctx, ret)?
             let types = ""
             let operands = ""
             for i in 0..params.len() {
                 let p = params[i]
+                let transport = rust_bir_thunk_type(work, ctx, p)?
                 if p.convention is .Move {
                     let layout = ctx.layout ?? fail HostRefusal { text: "${ctx.site}: missing indirect argument ownership layout" }
                     if layout.own[p.ty.to_u64()] {
                         fail HostRefusal { text: "${ctx.site}: indirect managed move requires the checked call transfer plan" }
                     }
                 }
-                types.push("${rust_bir_thunk_type(work, ctx, p)?}, ")
+                types.push("$transport, ")
                 operands.push("${rust_bir_arg_sig(ctx, args[i], ctx.types, p.ty, p.convention)?}, ")
             }
             out.push("            r$dst.ptr().write({ let callable = ${rust_bir_reg(callee)}; let thunk: fn(*mut (), $types) -> $ret_ty = callable.thunk(); thunk(callable.env, $operands) });\n")
