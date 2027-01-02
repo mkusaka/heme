@@ -1,0 +1,13 @@
+namespace probe;
+
+@inline(never)
+priv fn text(left: str, right: str) -> str { std.text.concat(left, right) }
+
+pub fn main() -> u8 {
+    let source = text("arena-owned-text", "-long-enough-to-allocate")
+    let len = provide { Arena } {
+        let words = std.slice.new<str>(4u64, source)
+        words[3].len()
+    }
+    if len > 32u64 && len == source.len() { 48u8 } else { 2u8 }
+}

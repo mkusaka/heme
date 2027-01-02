@@ -35,6 +35,8 @@ run_case() {
         host_cell_owned) want=41;;
         host_guarded_free) want=40;;
         host_clock) want=45;;
+        host_arena_owned) want=48;;
+        host_arena_pre_adopt) want=49;;
         host_state) want=refusal;;
         host_ffi_handle_null|host_ffi_writable_bool|host_ffi_writable_tagged_record)
             local suite
@@ -58,9 +60,13 @@ run_case() {
         printf 'Package { name: "probe", entry: "probe.main" }\n' > package.blood
     fi
     printf 'Workspace { toolchain: "0.0.28", members: ["std", "."] }\n' > workspace.blood
-    printf 'namespace probe;\npub fn main() -> u8 { std.host_probe.probe() }\n' > src/probe.blood
     cp -Rc "$std" ./std 2>/dev/null || cp -R "$std" ./std
-    cp "$fixtures/$name.blood" "$probe"
+    if [[ $name == host_arena_* ]]; then
+        cp "$fixtures/$name.blood" src/probe.blood
+    else
+        printf 'namespace probe;\npub fn main() -> u8 { std.host_probe.probe() }\n' > src/probe.blood
+        cp "$fixtures/$name.blood" "$probe"
+    fi
     bir_step "$blood" build --offline --dev --db ref-db probe.main -o reference
     if [[ $want == refusal ]]; then
         # This fixture tests the absence of the native startup plan, even when
