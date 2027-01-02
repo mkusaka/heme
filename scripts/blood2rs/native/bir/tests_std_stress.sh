@@ -76,7 +76,7 @@ run_case() {
     fi
     diff -u native.stdout rust.stdout > stdout.diff || same=0
     diff -u native.stderr rust.stderr > stderr.diff || same=0
-    diff -ru native-files rust-files > files.diff || same=0
+    bash "$here/compare-probe-files.sh" native-files rust-files > files.diff 2>&1 || same=0
     if [[ $native != "$rust" || $same == 0 ]]; then
         echo "$name: behavior differs (Blood $native, Rust $rust)"; return 1
     fi
