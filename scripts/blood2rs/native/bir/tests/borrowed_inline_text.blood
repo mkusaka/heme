@@ -6,12 +6,14 @@ struct Words { label: str, code: u8 }
 fn byte(label: view str) -> u8 { label.byte(0u64) }
 
 @inline(never)
-fn inspect(words: Words) -> u8 {
+fn label(words: Words) -> view str from { words } {
     let borrowed = words
-    byte(borrowed.label) + borrowed.code
+    borrowed.label
 }
 
 pub fn main() -> u8 {
     let inline_text = std.text.from_scalar((33u32).black_box())
-    inspect(Words { label: inline_text, code: 9u8 })
+    let words = Words { label: inline_text, code: 9u8 }
+    let output = label(words)
+    byte(output) + words.code
 }
