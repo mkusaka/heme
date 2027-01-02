@@ -103,7 +103,8 @@ run_case() {
         generic)
             paired "$name" 7
             "$here/inventory.sh" "$bir" "$PWD/bir-db" '' coverage fragment > inventory.log 2>&1 || { tail -80 inventory.log; return 1; }
-            jq -e '.entry_linked_ready and .linked_ready > 0' coverage/coverage.json
+            jq -e '.entry_linked_ready and .linked_ready > 0 and .entry_body_blockers == [] and
+                all(.blockers[]; (.only > 0) == (.only_example != null))' coverage/coverage.json
             [[ -s coverage/libblood_fragment.rlib ]];;
         constants) paired "$name" 19;;
         places) paired "$name" 42;;
@@ -134,7 +135,6 @@ if [[ ! $jobs =~ ^[1-9][0-9]?$ ]]; then
     echo 'BLOOD_BIR_TEST_JOBS must be an integer from 1 to 99' >&2
     exit 2
 fi
-<<<<<<< HEAD
 traps=(trap_overflow trap_division trap_requires trap_ensures utf8_boundary)
 checked=(arithmetic_checked trap_negation trap_signed_division)
 case ${5:-all} in
@@ -167,22 +167,3 @@ for ((i = 0; i < ${#cases[@]}; i += jobs)); do
 done
 printf 'BIR probes: %s/%s passed, %s failed\n' "$((${#cases[@]} - failed))" "${#cases[@]}" "$failed"
 (( failed == 0 ))
-=======
-grep -F 'Rust program for probe.main' rust-build-failed.log
-[[ -z $(find rust-build-failed -mindepth 1 -print -quit) ]]
-fixture arithmetic
-paired arithmetic 45
-fixture generic
-paired generic 7
-"$here/inventory.sh" "$bir" "$PWD/bir-db" '' coverage fragment > inventory.log 2>&1 || { tail -80 inventory.log; exit 1; }
-jq -e '.entry_linked_ready and .linked_ready > 0 and .entry_body_blockers == [] and
-    all(.blockers[]; (.only > 0) == (.only_example != null))' coverage/coverage.json
-[[ -s coverage/libblood_fragment.rlib ]]
-fixture constants
-paired constants 19
-paired places 42
-paired wide_view 4
-paired sequence_headers 5
-refusal aggregate 'Rust lowering has no rule for BIR type a tuple'
-refusal sequence_growth 'requires typed drop glue'
->>>>>>> b2r/birapp

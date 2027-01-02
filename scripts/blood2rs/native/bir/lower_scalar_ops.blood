@@ -86,20 +86,7 @@ priv fn rust_bir_scalar_inst(types: Vec<compiler.BirTypeNode>, f: compiler.BirFu
         .Unary { dst, op, src } => {
             let x = rust_bir_reg(src)
             let ty = rust_bir_type(types, f.reg_types[dst.to_u64()], site)?
-<<<<<<< HEAD
             .Some((dst, rust_bir_numeric_unary(u, inst.origin, op, x, ty, types[f.reg_types[dst.to_u64()].to_u64()])))
-=======
-            .Some((dst, match op {
-                .IntNegChecked => rust_bir_checked_arithmetic("$x.checked_neg()", rust_bir_trap(u, inst.origin, .IntegerOverflow))
-                .IntNegNoWrap | .IntNegWrap => "$x.wrapping_neg()"
-                .FloatNeg => "-$x"
-                .BoolNot | .BitNot => "!$x"
-                .LeadingZeros => "$x.leading_zeros() as $ty"
-                .TrailingZeros => "$x.trailing_zeros() as $ty"
-                .PopCount => "$x.count_ones() as $ty"
-                .SwapBytes => "$x.swap_bytes()"
-            }))
->>>>>>> b2r/bircheck
         }
         .Cast { dst, src_ty, dst_ty, kind, src } => {
             if f.reg_types[src.to_u64()] != src_ty || f.reg_types[dst.to_u64()] != dst_ty {
