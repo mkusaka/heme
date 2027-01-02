@@ -10,6 +10,7 @@ mod aggregate;
 pub mod atomic;
 pub mod budget;
 pub mod calls;
+pub mod checksum;
 pub mod ffi;
 mod headers;
 pub mod memory;
