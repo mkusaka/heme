@@ -1,0 +1,6 @@
+Package {
+    name: "probe"
+    entry: "probe.main"
+    caps: [.Process, .Env]
+    ffi: Ffi { symbols: ["posix_spawnp", "waitpid"] }
+}
