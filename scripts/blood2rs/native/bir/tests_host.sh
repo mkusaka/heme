@@ -16,7 +16,7 @@ shift 4
 export BLOOD_BACKTRACE=0
 
 run_case() {
-    local name=$1 want ref_rc=0 rs_rc=0 probe=std/host_bir_probe.blood
+    local name=$1 want ref_rc=0 rs_rc=0 probe=std/host_bir_probe.blood rust_files
     local -a probe_args=()
     case $name in
         host_memory) want=26;;
@@ -79,7 +79,10 @@ run_case() {
             echo "$name: expected source-located arena state refusal" >&2; return 1
         fi
         grep -E 'std/host_bir_probe.blood:[0-9]+:[0-9]+.*RtStateGet.*needs native process-entry or arena state' refusal.log
-        [[ -z $(find rust -mindepth 1 -print -quit) ]]
+        if ! rust_files=$(find rust -mindepth 1 -print -quit) || [[ -n $rust_files ]]; then
+            echo "$name: expected an empty Rust output directory after refusal" >&2
+            return 1
+        fi
         echo "$name: refused as expected"
         return
     fi
