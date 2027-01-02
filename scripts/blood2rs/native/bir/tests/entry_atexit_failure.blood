@@ -1,0 +1,23 @@
+namespace probe;
+
+shareable extern service HostExit {
+    @c_symbol("probe_exit_hook")
+    fn callback() -> std.ffi.CFn<u64>;
+    fn atexit(cb: std.ffi.CFn<u64>) -> i32 = "atexit";
+    fn putchar(byte: i32) -> i32 = "putchar";
+}
+
+@c_fn("probe_exit_hook")
+fn emit_exit_byte() {
+    let _ = provide { HostExit } { HostExit.putchar(88i32) }
+}
+
+@derive(Copy)
+struct Rejected {}
+
+pub fn main() -> u8 fails { Rejected } {
+    let status = provide { HostExit } { HostExit.atexit(HostExit.callback()) }
+    if status != 0i32 { return 2u8 }
+    let _ = provide { HostExit } { HostExit.putchar(77i32) }
+    fail Rejected {}
+}
