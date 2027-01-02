@@ -97,6 +97,20 @@ priv fn rust_bir_c_export_thunk(mut out: str, mut data: RustBirLayouts, name: st
                 value = ptr
                 "*const core::ffi::c_void"
             }
+            .Slice { writable: false } => {
+                marshal = true
+                let gid = signature.params[i].ty
+                if !(f.params[i].convention is .Read) || rust_bir_indirect(m.types[gid.to_u64()], f.params[i].convention) {
+                    fail HostRefusal { text: "$site: contradictory C export slice borrow for parameter $i" }
+                }
+                if plan.ret is .StructVal { fail HostRefusal { text: "$site: C export slice with aggregate result requires result-buffer overlap checks" } }
+                let (check, slice) = rust_bir_c_export_read_slice(mut data, target, gid, i, u, site)?
+                checks.push(check)
+                decl.push("a$i:*const core::ffi::c_void,n$i:usize,")
+                values.push("$slice,")
+                incoming.push("a$i,n$i,")
+                continue
+            }
             _ => fail HostRefusal { text: "$site: C export '$symbol' parameter $i requires C ABI marshalling" }
         }
         decl.push("a$i:$ty,")
