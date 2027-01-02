@@ -57,4 +57,17 @@ fi
 "$jq" -se --argjson scope "$paths" --argjson deadline_ms 1000 -f "$here/compare-original-tests.jq" \
     "$work/rust.json" "$work/rust.json" | "$jq" -e '.counts.equal==2 and (.rows|any(.rust_stop=="Timeout"))' > /dev/null
 
-printf '%s\n' 'Original test comparison: five behavioral controls and nine refusals passed'
+compare_ids() {
+    "$jq" -se --argjson scope "$paths" --argjson expected_ids "$1" \
+        -f "$here/compare-original-tests.jq" "$work/native.json" "$work/native.json"
+}
+compare_ids '["7:2","7:1"]' | "$jq" -e '.counts.equal==2' > /dev/null
+for ids in '["7:1","7:2","7:3"]' '["7:1","7:1"]' null; do
+    if compare_ids "$ids" > "$work/out.json" 2> "$work/error"; then
+        echo "Unexpected comparison success for expected IDs: $ids" >&2
+        exit 1
+    fi
+    test ! -s "$work/out.json"
+done
+
+printf '%s\n' 'Original test comparison: six positive controls and twelve refusals passed'

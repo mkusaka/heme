@@ -41,7 +41,10 @@ def classify($n; $r):
 if length != 2 then error("expected exactly two original-test receipts") else .[0] as $native | .[1] as $rust |
     (if ($scope | type) == "array" then $scope else [$scope] end) as $paths |
     ($ARGS.named.deadline_ms // 30000) as $deadline |
+    [$native.choices[]?.id] as $ids |
     if ($deadline | count and . > 0 | not) or
+        (($ARGS.named | has("expected_ids")) and
+            ($ARGS.named.expected_ids | type != "array" or sort != ($ids | sort))) or
         (([$native,$rust] | all(.[]; valid_report)) | not) or
         ([$native,$rust] | any(.[]; (.target | nonempty | not) or (.release | type != "boolean") or
                                    (.guard | nonempty | not) or (.sanitizer | nonempty | not))) or
