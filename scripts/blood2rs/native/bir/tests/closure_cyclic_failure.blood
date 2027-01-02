@@ -1,0 +1,41 @@
+namespace probe;
+
+@derive(Copy)
+struct InvalidInput {}
+struct RejectedValue { value: std.json.Value, original_count: u8 }
+
+@inline(never)
+fn read(text: str, reject: bool) -> u8 fails { InvalidInput, RejectedValue } {
+    let parsed = (try std.json.decode<std.json.Value>(text)).ok()
+    let .Some(value) = parsed else { fail InvalidInput {} }
+    if reject {
+        let copy = value.clone()
+        let original_count = value.len().to_u8()
+        fail RejectedValue { value: move copy, original_count }
+    }
+    3u8 + value.len().to_u8()
+}
+
+@inline(never)
+fn forward(body: || -> u8 fails E) -> u8 fails E { body()? }
+
+@inline(never)
+fn observe(text: str, reject: bool) -> u8 {
+    try { forward(|| read(text, reject)?)? } catch {
+        InvalidInput {} => 7u8,
+        RejectedValue { value, original_count } => {
+            let .Some(group) = value.get_view("group") else { return 0u8 }
+            let .Some(item) = group.at_view(1u64) else { return 0u8 }
+            let .Some(child) = item.get_view("child") else { return 0u8 }
+            let .Some(label) = value.get_view("label") else { return 0u8 }
+            let .Some(bytes) = label.as_str_view() else { return 0u8 }
+            if bytes != "a label longer than the inline string capacity" { return 0u8 }
+            60u8 + original_count + child.len().to_u8()
+        }
+    }
+}
+
+pub fn main() -> u8 {
+    let text = "{\"group\": [1, {\"child\": [true, false]}], \"label\": \"a label longer than the inline string capacity\"}"
+    observe(text, std.bool.black_box(true)) + observe(text, std.bool.black_box(false)) + observe("?", false)
+}
