@@ -37,6 +37,12 @@ pub fn task_packet_words(job: crate::calls::FnValue) -> (u64, u64, u64) {
     )
 }
 
+#[cfg(all(
+    target_pointer_width = "64",
+    any(target_os = "macos", target_os = "linux", target_os = "android")
+))]
+pub use crate::thread_altstack::init_worker;
+
 /// Program-mode task callback boundary. `code` and `env` are the exposed words of
 /// a checked `|| -> ()` task packet, not C function-pointer arguments.
 #[cfg(all(

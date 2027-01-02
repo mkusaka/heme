@@ -1,25 +1,100 @@
 /// Render the Rust control-flow shell without changing the checked instructions or exits.
 namespace blood.drive;
 
-priv fn rust_bir_frame_shell(mut out: str, f: compiler.BirFunction) -> bool {
-    if f.blocks.len() == 1 {
-        let b = f.blocks[0]
-        // A terminal entry block cannot dispatch to itself or another block. Leave a
-        // back-edge, any other terminator, and every multi-block frame on the state machine.
-        if b.id == 0 && (b.term is .Return | .Trap) { return false }
-    }
-    out.push("    let mut bb = 0u32;\n    loop { match bb {\n")
+// Bound lexical depth. Large, cyclic, or unreachable graphs use the dispatcher.
+priv const RUST_BIR_FORWARD_LIMIT: u64 = 12u64
+
+priv fn rust_bir_frame_edge(mut pred: Vec<u64>, from: u32, to: u32) -> bool {
+    if to == 0u32 || to == from || to.to_u64() >= pred.len() { return false }
+    pred[to.to_u64()] |= 1u64 << from.to_u64()
     true
 }
 
-priv fn rust_bir_frame_block(mut out: str, b: compiler.BirBlock, dispatch: bool) {
+/// A small acyclic frame with block 0 as its only root can use lexical exits.
+/// Return original block indices in deterministic topological order; an empty
+/// order selects dispatch, not a waiver of the original checked BIR validation.
+priv fn rust_bir_frame_order(f: compiler.BirFunction) -> Vec<u64> {
+    let n = f.blocks.len()
+    if n == 0 || n > RUST_BIR_FORWARD_LIMIT { return [] }
+    if n == 1u64 {
+        let b = f.blocks[0]
+        if b.id == 0u32 && (b.term is .Return | .Trap) { return [0u64] }
+        return []
+    }
+    let pred: Vec<u64> = [0u64 for _ in 0..n]
+    for i in 0..n {
+        let b = f.blocks[i]
+        if b.id.to_u64() != i { return [] }
+        match b.term {
+            .Jump { target } => if !rust_bir_frame_edge(mut pred, b.id, target) { return [] }
+            .Branch { then_bb, else_bb } => {
+                if !rust_bir_frame_edge(mut pred, b.id, then_bb) ||
+                    !rust_bir_frame_edge(mut pred, b.id, else_bb) { return [] }
+            }
+            .Switch { cases, default_bb } => {
+                if !rust_bir_frame_edge(mut pred, b.id, default_bb) { return [] }
+                for c in cases { if !rust_bir_frame_edge(mut pred, b.id, c.block) { return [] } }
+            }
+            .Return | .Trap => {}
+            _ => return []
+        }
+    }
+    for i in 1..n { if pred[i] == 0u64 { return [] } }
+    let done = 1u64
+    let order: Vec<u64> = [0u64]
+    for _ in 1..n {
+        let next = n
+        for i in 1..n {
+            if (done & (1u64 << i)) == 0u64 && (pred[i] & done) == pred[i] {
+                next = i
+                break
+            }
+        }
+        if next == n { return [] }
+        done |= 1u64 << next
+        order.push(next)
+    }
+    order
+}
+
+priv fn rust_bir_frame_shell(mut out: str, dispatch: bool) {
+    if dispatch { out.push("    let mut bb = 0u32;\n    loop { match bb {\n") }
+}
+
+priv fn rust_bir_frame_link(mut out: str, order: Vec<u64>, bodies: Vec<str>) {
+    // A break to bb_j lands just before block j. Opening the labels in
+    // reverse order puts every destination in lexical scope of its sources.
+    let next = order.len()
+    while next > 1u64 {
+        next -= 1u64
+        out.push("    'bb${order[next]}: {\n")
+    }
+    for i in 0..order.len() {
+        out.push(bodies[order[i]])
+        if i + 1u64 < order.len() { out.push("    }\n") }
+    }
+}
+
+priv fn rust_bir_frame_block(mut out: str, b: compiler.BirBlock, dispatch: bool, many: bool) {
     let label = rust_bir_quote(b.label)
     if dispatch { out.push("        ${b.id} => { // $label\n") }
+    else if many { out.push("        { // $label\n") }
     else { out.push("    // $label\n") }
 }
 
-priv fn rust_bir_frame_block_end(mut out: str, dispatch: bool) {
-    if dispatch { out.push("        }\n") }
+priv fn rust_bir_frame_block_end(mut out: str, dispatch: bool, many: bool) {
+    if dispatch || many { out.push("        }\n") }
+}
+
+priv fn rust_bir_frame_jump(mut out: str, target: u32, dispatch: bool) {
+    if dispatch { out.push("            bb = $target;\n") }
+    else { out.push("            break 'bb$target;\n") }
+}
+
+priv fn rust_bir_frame_branch(mut out: str, cond: u32, then_bb: u32, else_bb: u32, dispatch: bool) {
+    let condition = rust_bir_reg(cond)
+    if dispatch { out.push("            bb = if $condition { $then_bb } else { $else_bb };\n") }
+    else { out.push("            if $condition { break 'bb$then_bb; } else { break 'bb$else_bb; }\n") }
 }
 
 priv fn rust_bir_frame_shell_end(mut out: str, dispatch: bool) {

@@ -1,0 +1,17 @@
+namespace probe;
+
+pub fn main() -> u8 needs { std.sys.Process, std.sys.Stdio } {
+    let cmd = std.sys.command("/bin/sh")
+    std.sys.arg(mut cmd, "-c")
+    std.sys.arg(mut cmd, "printf '%s\\n' \"\x241\"; printf '%s\\n' 'child diagnostic' >&2; exit 7")
+    std.sys.arg(mut cmd, "probe-child")
+    std.sys.arg(mut cmd, "one argument with spaces")
+    let result = std.sys.Process.run_status(cmd) ?? return 1u8
+    if result.stdout != "one argument with spaces\n" || result.stderr != "child diagnostic\n" { return 2u8 }
+    std.sys.Stdio.write_out(result.stdout) ?? return 3u8
+    std.sys.Stdio.write_err_bytes(std.bytes.of_str(result.stderr)) ?? return 4u8
+    match result.status {
+        .Code { code: 7u8 } => 49u8,
+        _ => 5u8,
+    }
+}

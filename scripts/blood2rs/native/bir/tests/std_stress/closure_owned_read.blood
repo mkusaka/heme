@@ -1,0 +1,15 @@
+namespace probe;
+
+@inline(never)
+fn visit_text(count: u64, f: |u64| -> u8) -> u64 {
+    let total = 0u64
+    for i in 0..count { total = total + f(i).to_u64() }
+    total
+}
+
+pub fn main() -> u8 {
+    let suffix = (7u64).black_box()
+    let text = "ABCDEFGHIJKLMNOPQRSTUVWXYZ-$suffix"
+    let total = visit_text(26u64) { i => text.byte(i) }
+    if total == 2015u64 && text.byte(27u64) == '7' { 37u8 } else { 1u8 }
+}

@@ -1,0 +1,22 @@
+namespace probe;
+
+@inline(never)
+fn own(text: view str) -> str { text.to_owned() }
+
+pub fn main() -> u8 {
+    let empty = own("")
+    if empty != "" { return 1 }
+    let inline = std.text.repeat("é", 4)
+    let before_inline = std.perf.heap_allocs()
+    let copied = own(inline)
+    if std.perf.heap_allocs() != before_inline || copied != "éééé" { return 2 }
+    let long_copy = {
+        let long = std.text.repeat("λ", 14)
+        let before_long = std.perf.heap_allocs()
+        let result = own(long)
+        if std.perf.heap_allocs() != before_long + 1 { return 3 }
+        result
+    }
+    if long_copy != "λλλλλλλλλλλλλλ" || inline != copied { return 4 }
+    copied.len().to_u8() + long_copy.len().to_u8()
+}

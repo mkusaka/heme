@@ -1,0 +1,16 @@
+namespace probe;
+
+priv const WORDS: [str; 4] = ["", "λ", "abcdefghijklmnopqrstuvwxyz", "end"]
+
+@inline(never)
+fn count_bytes() -> u8 {
+    let before = std.perf.heap_allocs()
+    let total = 0u64
+    for word in WORDS {
+        total += word.len()
+    }
+    if std.perf.heap_allocs() != before { return 1 }
+    total.to_u8()
+}
+
+pub fn main() -> u8 { count_bytes() }

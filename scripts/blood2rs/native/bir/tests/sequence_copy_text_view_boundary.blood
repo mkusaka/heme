@@ -1,0 +1,9 @@
+namespace probe;
+
+@inline(never)
+fn copy_fragment(text: view str, start: u64, end: u64) -> str {
+    let fragment: view str = text[start..end]
+    fragment.to_owned()
+}
+
+pub fn main() -> u8 { copy_fragment("aéz", 2, 3).len().to_u8() }

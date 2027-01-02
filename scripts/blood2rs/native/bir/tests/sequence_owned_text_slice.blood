@@ -1,0 +1,20 @@
+namespace probe;
+
+@inline(never)
+fn take_owned(start: u64, end: u64) -> str {
+    let text = std.text.with_capacity(40)
+    std.text.push(mut text, "_abcdefghijklmnopqrstuvwxyz")
+    text[start..end].clone()
+}
+
+pub fn main() -> u8 {
+    let before = std.perf.heap_allocs()
+    let inline = take_owned(1, 24)
+    if std.perf.heap_allocs() != before + 1 { return 1 }
+    let heap = take_owned(1, 25)
+    // Beyond SSO, the slice and its explicit clone each allocate.
+    if std.perf.heap_allocs() != before + 4 { return 2 }
+    if inline != "abcdefghijklmnopqrstuvw" { return 3 }
+    if heap != "abcdefghijklmnopqrstuvwx" { return 4 }
+    (inline.len() + heap.len()).to_u8()
+}

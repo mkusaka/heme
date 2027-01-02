@@ -2,6 +2,7 @@
 # Compare the process arguments read through the linker's C runtime marker.
 set -euo pipefail
 source "$(dirname "$0")/steps.sh"
+source "$(dirname "$0")/native_probe_checks.sh"
 if (( $# != 4 )); then echo 'usage: tests_runtime_arguments.sh OFFICIAL_BLOOD BLOOD_BIR PINNED_STD_SOURCE NEW_SCRATCH' >&2; exit 2; fi
 blood=$(realpath "$1")
 bir=$(realpath "$2")
@@ -9,8 +10,8 @@ std=$(realpath "$3")
 here=$(cd "$(dirname "$0")" && pwd)
 mkdir "$4"
 work=$(realpath "$4")
-export BLOOD_CACHE_DIR="$work/cache" TMPDIR="$work/tmp" BLOOD_BACKTRACE=0
-mkdir -p "$TMPDIR" "$work/case/src"
+export BLOOD_CACHE_DIR="$work/cache" BLOOD_PKG_CACHE="$work/pkgs" BLOOD_OBJ_CACHE="$work/objs" TMPDIR="$work/tmp" BLOOD_BACKTRACE=0
+mkdir -p "$TMPDIR" "$BLOOD_OBJ_CACHE" "$work/case/src"
 cd "$work/case"
 git init -q
 printf 'Workspace { toolchain: "0.0.28", members: ["std", "."] }\n' > workspace.blood
@@ -27,7 +28,7 @@ paired() {
     bir_step ./rust/program "$@" >rs.out 2>rs.err || rs_rc=$?
     diff -u ref.out rs.out
     diff -u ref.err rs.err
-    [[ $ref_rc == "$expected" && $rs_rc == "$ref_rc" ]]
+    bir_native_status "runtime_arguments ($# words)" "$expected" "$ref_rc" "$rs_rc"
     printf 'runtime_arguments (%s words): status %s and stdout/stderr match\n' "$#" "$rs_rc"
 }
 

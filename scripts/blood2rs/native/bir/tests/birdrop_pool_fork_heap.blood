@@ -1,0 +1,19 @@
+namespace probe;
+
+@inline(never)
+fn pooled(enable: bool) -> u8 needs { std.tasks.Tasks } {
+    scope {
+        let work = fork {
+            if enable { std.text.concat("0123456789abcdef", "fedcba9876543210") }
+            else { "short" }
+        }
+        match std.tasks.Task.join(move work) {
+            .Ok { value } => if value == "0123456789abcdeffedcba9876543210" { 86u8 } else { 2u8 },
+            .Err { .. } => 1u8,
+        }
+    }
+}
+
+pub fn main() -> u8 {
+    provide { std.tasks.PoolTasks } { pooled(std.bool.black_box(true)) }
+}
