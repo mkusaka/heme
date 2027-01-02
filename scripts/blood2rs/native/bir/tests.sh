@@ -47,8 +47,7 @@ refusal() {
     if "$here/convert.sh" "$bir" "$PWD/bir-db" probe.main rust > rust.log 2>&1; then
         echo "expected refusal: $1" >&2; return 1
     fi
-    grep -F "$2" rust.log
-    grep -F 'src/probe.blood:' rust.log
+    grep -F "$2" rust.log | grep -F "${3:-src/probe.blood:}"
     [[ -z $(find rust -mindepth 1 -print -quit) ]]
 }
 
@@ -85,8 +84,8 @@ run_case() {
     case $name in
         entry_param) entry_refusal "$name" "program parameters: a program's entry takes none"; return;;
         sequence_growth) refusal "$name" 'unsupported BIR op StrPush'; return;;
-         stack_closure) refusal "$name" 'needs checked captured-environment storage'; return;;
-         failure_owned) refusal "$name" 'requires typed drop glue'; return;;
+        stack_closure) refusal "$name" 'needs checked captured-environment storage'; return;;
+        failure_owned) refusal "$name" 'owned frame slot requires Blood drop/retain glue' 'src/probe.blood:9 '; return;;
     esac
     fixture "$name"
     case $name in
