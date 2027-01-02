@@ -16,9 +16,9 @@ impl FnValue {
     pub fn thunk<F: Copy>(self) -> F {
         const { assert!(core::mem::size_of::<F>() == core::mem::size_of::<*const ()>()) };
         // SAFETY: The Blood verifier checks the signature and conventions of every
-        // MakeFn/MakeStackFn/CallFn and callable conversion. The emitter stores the
-        // address of a thunk of that signature; generated calls supply that exact
-        // function-pointer type F. The pointer retains provenance through the header.
+        // MakeFn/MakeStackFn/CallFn and callable conversion. The scheduler's job ABI
+        // also carries only a checked unit thunk. Generated callers supply that exact
+        // function-pointer type F, retaining or recovering exposed pointer provenance.
         unsafe { core::mem::transmute_copy(&self.code) }
     }
 
@@ -35,6 +35,17 @@ impl FnValue {
         };
         [code, env, size]
     }
+}
+
+/// Invoke the checked zero-argument/unit thunk transported by `RtJobParts`.
+/// The program-mode scheduler adapter restores the shared arena afterward.
+pub fn invoke_packet(code: u64, env: u64) {
+    let task = FnValue {
+        code: core::ptr::with_exposed_provenance(code as usize),
+        env: core::ptr::with_exposed_provenance_mut(env as usize),
+    };
+    let thunk: fn(*mut ()) = task.thunk();
+    thunk(task.env);
 }
 
 /// Initialize the native task packet frame and return its payload address.
@@ -120,6 +131,21 @@ mod tests {
         assert_eq!(bytes.project::<u64>(8).read(), 32);
         assert_eq!(bytes.project::<u64>(0).read(), 0);
         assert_eq!(payload.project::<[u8; 32]>(0).read(), [0; 32]);
+    }
+
+    #[test]
+    fn packet_word_round_trip_invokes_the_checked_unit_thunk() {
+        fn add(env: *mut ()) {
+            let value = P::from_raw(env.cast::<u8>());
+            value.write(value.read() + 7);
+        }
+        let storage = Slot::<[u8; 16]>::uninit();
+        let payload = task_packet_payload(storage.ptr(), 8, 8);
+        payload.project::<u8>(0).write(4);
+        let task = FnValue { code: add as *const (), env: payload.as_raw() };
+        let [code, env, _] = task.job_parts();
+        invoke_packet(code, env);
+        assert_eq!(payload.project::<u8>(0).read(), 11);
     }
 
     #[test]
