@@ -1,0 +1,35 @@
+namespace probe;
+
+struct Rejected { payload: std.Box<str> }
+
+@inline(never)
+fn produce(reject: bool, left: str, right: str) -> u8 fails { Rejected } {
+    let text = std.text.concat(left, right)
+    let box = std.Box.new(move text)
+    if reject { fail Rejected { payload: move box } }
+    if box.view() == "boxed failure data that exceeds inline storage" { 7u8 } else { 0u8 }
+}
+
+@inline(never)
+fn forward(body: || -> u8 fails E) -> u8 fails E { body()? }
+
+@inline(never)
+fn observe(reject: bool, left: str, right: str) -> u8 {
+    try { forward(|| produce(reject, left, right)?)? } catch {
+        Rejected { payload } => {
+            if payload.is_empty() { return 0u8 }
+            let text = payload.take()
+            if !payload.is_empty() { return 0u8 }
+            if text != "boxed failure data that exceeds inline storage" { return 0u8 }
+            71u8
+        }
+    }
+}
+
+pub fn main() -> u8 {
+    let left = "boxed failure data "
+    let right = "that exceeds inline storage"
+    if observe(std.bool.black_box(false), left, right) != 7u8 { return 1u8 }
+    if observe(std.bool.black_box(true), left, right) != 71u8 { return 2u8 }
+    78u8
+}
