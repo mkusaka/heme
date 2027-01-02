@@ -1,0 +1,85 @@
+/// A borrowed aggregate keeps its inline text in the original storage. The base
+/// value is copied as bits, then only the compiler-planned inline strings rehome.
+namespace blood.drive;
+
+priv fn rust_bir_rehome_tag(layout: compiler.EnumLayout, variants: u64, src: str, site: str) -> str fails { HostRefusal } {
+    match layout.encoding {
+        .Tagged | .Fieldless => "$src.project::<${compiler.scalar_spelling(layout.tag)}>(0).read() as u64"
+        .Niche { niche } => {
+            let word = if compiler.is_ptr_niche(layout) {
+                "if $src.project::<rt::P<u8>>(${niche.offset}).read().as_raw().is_null() { 0u64 } else { 1u64 }"
+            } else { "$src.project::<u${compiler.bit_width(niche.scalar)}>(${niche.offset}).read() as u64" }
+            let out = "(match $word { "
+            for i in 0..variants {
+                if compiler.encoded_unit(layout, i.to_u32()) is .Some(bits) { out.push("${bits}u64 => ${i}u64, ") }
+            }
+            out.push("_ => ${niche.dataful_variant}u64, })")
+            out
+        }
+        .Uninhabited => fail HostRefusal { text: "$site: cannot read borrowed text from an uninhabited BIR value" }
+    }
+}
+
+priv fn rust_bir_rehome_members(mut out: str, m: compiler.BirModule, mut memo: compiler.AbiMemo, ty: u32, members: Vec<u32>, src: str, dst: str, site: str) fails { HostRefusal } {
+    for i in 0..members.len() {
+        let member = members[i]
+        if !compiler.holds_inline_str(m, member, mut memo) { continue }
+        let off = rust_bir_member_offset(m, mut memo, ty, i, site)?
+        out.push("bir_rehome_$member($src.project::<B2T$member>($off), $dst.project::<B2T$member>($off)); ")
+    }
+}
+
+priv fn rust_bir_rehome_at(mut out: str, m: compiler.BirModule, mut memo: compiler.AbiMemo, ty: u32, src: str, dst: str, site: str) fails { HostRefusal } {
+    if !compiler.holds_inline_str(m, ty, mut memo) { return }
+    match m.types[ty.to_u64()] {
+        .Str => out.push("$dst.write(${rust_bir_rehome_text(src)}); ")
+        .Array { elem, len } => {
+            out.push("{ let inline_src = $src.project::<B2T$elem>(0); let inline_dst = $dst.project::<B2T$elem>(0); for i in 0..${len}usize { bir_rehome_$elem(inline_src.element(i), inline_dst.element(i)); } } ")
+        }
+        .Tuple { items } => rust_bir_rehome_members(mut out, m, mut memo, ty, items, src, dst, site)?
+        .Struct { def } => {
+            let row = compiler.struct_at(m, def) ?? fail HostRefusal { text: "$site: missing checked rehome record" }
+            let fields: Vec<u32> = [f.ty for f in m.structs[row.to_u64()].fields]
+            rust_bir_rehome_members(mut out, m, mut memo, ty, fields, src, dst, site)?
+        }
+        .Enum { def } => {
+            let row = compiler.enum_at(m, def) ?? fail HostRefusal { text: "$site: missing checked rehome enum" }
+            let layout = compiler.enum_layout(m, mut memo, def) ?? fail HostRefusal { text: "$site: missing checked rehome enum layout" }
+            if compiler.layout_is_niche(layout) && !compiler.niche_uses_payload_cell(m, mut memo, def, layout) { return }
+            let e = m.enums[row.to_u64()]
+            out.push("match ${rust_bir_rehome_tag(layout, e.variants.len(), src, site)?} { ")
+            for vi in 0..e.variants.len() {
+                if compiler.is_cell(e, m, vi.to_u32()) { continue }
+                let body = ""
+                for i in 0..e.variants[vi].fields.len() {
+                    let member = e.variants[vi].fields[i].ty
+                    if !compiler.holds_inline_str(m, member, mut memo) { continue }
+                    let ps = rust_bir_variant_projection(m, mut memo, ty, vi.to_u32(), i, src, "B2T$member", site)?
+                    let pd = rust_bir_variant_projection(m, mut memo, ty, vi.to_u32(), i, dst, "B2T$member", site)?
+                    body.push("bir_rehome_$member($ps, $pd); ")
+                }
+                if body.len() != 0 { out.push("${vi}u64 => { $body }, ") }
+            }
+            out.push("_ => {}, } ")
+        }
+        _ => fail HostRefusal { text: "$site: unsupported inline string layout for borrowed BIR read" }
+    }
+}
+
+/// Emit each canonical type helper once, regardless of the size of its array
+/// fields or how many functions lend it. A helper calls its children's helpers.
+priv fn rust_bir_emit_rehomes(mut out: str, m: compiler.BirModule, mut memo: compiler.AbiMemo) fails { HostRefusal } {
+    for row in 0..m.types.len() {
+        let ty = row.to_u32()
+        if !compiler.holds_inline_str(m, ty, mut memo) { continue }
+        out.push("fn bir_rehome_$ty(src: rt::P<B2T$ty>, dst: rt::P<B2T$ty>) { ")
+        rust_bir_rehome_at(mut out, m, mut memo, ty, "src", "dst", "checked BIR layout $ty")?
+        out.push("}\n")
+    }
+}
+
+/// `ty` is a global checked layout id whose inline rehome helper was emitted.
+/// `place` is evaluated once and must outlive all views derived from this read.
+priv fn rust_bir_rehome_value(ty: u32, place: str) -> str {
+    "{ let borrow_src = $place; let copy = rt::Slot::with(borrow_src.read()); let borrow_dst = copy.ptr(); bir_rehome_$ty(borrow_src, borrow_dst); borrow_dst.read() }"
+}

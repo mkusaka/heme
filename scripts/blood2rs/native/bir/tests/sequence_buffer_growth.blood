@@ -1,0 +1,22 @@
+namespace probe;
+
+@inline(never)
+fn bytes(spare: u64) -> u8 {
+    let b = std.buf.new<u8>()
+    std.buf.push(mut b, 11u8)
+    std.buf.reserve(mut b, spare)
+    let before = b.len().to_u8()
+    std.buf.push(mut b, 7u8)
+    before + std.buf.get(b, 0) + std.buf.get(b, 1)
+}
+
+@inline(never)
+fn words(spare: u64) -> u8 {
+    let b = std.buf.filled<u16>(3, 9u16)
+    std.buf.reserve(mut b, spare)
+    std.buf.set(mut b, 1, 4u16)
+    std.buf.copy_within(mut b, 0, 1, 2)
+    b.len().to_u8() + std.buf.get(b, 0).to_u8() + std.buf.get(b, 1).to_u8()
+}
+
+pub fn main() -> u8 { bytes(42) + words(42) }

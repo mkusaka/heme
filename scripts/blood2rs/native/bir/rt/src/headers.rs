@@ -191,6 +191,55 @@ mod tests {
     }
 
     #[test]
+    fn copied_aggregate_can_rehome_an_inline_field_to_its_lender() {
+        use std::mem::offset_of;
+
+        #[repr(C)]
+        #[derive(Clone, Copy)]
+        struct Record {
+            code: u8,
+            text: [Str; 2],
+        }
+
+        let inline = |byte| {
+            Str::from_words(
+                u64::from_ne_bytes([byte, 0, 0, 0, 0, 0, 0, 0]),
+                0,
+                0x8100_0000_0000_0000,
+                CEIL,
+            )
+        };
+        let source = Slot::with(Record {
+            code: 7,
+            text: [inline(b'a'), inline(b'b')],
+        });
+        let result = {
+            let copy = Slot::with(source.ptr().read());
+            let src = source.ptr().project::<Str>(offset_of!(Record, text));
+            let dst = copy.ptr().project::<Str>(offset_of!(Record, text));
+            for i in 0..2 {
+                dst.element(i).write(src.element(i).borrow_text(
+                    CEIL,
+                    SHIFT,
+                    MASK,
+                    0xb000_0000_0000_0000,
+                ));
+            }
+            copy.ptr().read()
+        };
+        assert_eq!(result.code, 7);
+        let src = source.ptr().project::<Str>(offset_of!(Record, text));
+        for i in 0..2 {
+            assert_eq!(
+                result.text[i].data.as_raw(),
+                src.element(i).project::<u8>(0).as_raw()
+            );
+            assert_eq!(result.text[i].len_word, 1);
+            assert_eq!(result.text[i].data.read(), b'a' + i as u8);
+        }
+    }
+
+    #[test]
     fn text_parts_use_the_native_inline_storage_and_byte_offsets() {
         use std::mem::{offset_of, size_of};
         assert_eq!(size_of::<Str>(), 24);

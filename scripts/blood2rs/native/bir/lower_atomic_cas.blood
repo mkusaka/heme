@@ -1,0 +1,33 @@
+/// A checked CAS writes the old word and success bit into the compiler-laid-out result slot.
+namespace blood.drive;
+
+priv fn rust_bir_atomic_cas(mut out: str, target: str, inst: compiler.BirInst, success: u64, failure: u64, places: RustBirPlaceCtx) fails { HostRefusal } {
+    let .AtomicCmpXchg { dst, target: addr_target, expected, desired, width, .. } = inst.op else {
+        fail HostRefusal { text: "${places.site}: internal AtomicCmpXchg dispatch mismatch" }
+    }
+    let site = places.site
+    let result_ty = places.f.reg_types[dst.to_u64()]
+    let .Tuple { items } = places.types[result_ty.to_u64()] else {
+        fail HostRefusal { text: "$site: AtomicCmpXchg needs the checked result tuple" }
+    }
+    let on = compiler.target_from_triple(target) ?? fail HostRefusal { text: "$site: unrecognized closed target $target" }
+    // The verified result contains only the old atomic scalar and bool. Reindex those
+    // checked leaf nodes for the compiler's tuple planner; neither has nominal refs.
+    let module = compiler.empty_module()
+    module.types = [places.types[items[0].to_u64()].clone(), places.types[items[1].to_u64()].clone()]
+    let memo = compiler.abi_memo_for(module, on)
+    let plan = compiler.plan_layout(module, mut memo, [0u32, 1u32], [], 0u64) ?? fail HostRefusal {
+        text: "$site: AtomicCmpXchg has no target result layout",
+    }
+    let old_offset = plan.offsets[0]
+    let ok_offset = plan.offsets[1]
+    let old_ty = rust_bir_type(places.types, items[0], site)?
+    let old_value = if places.types[items[0].to_u64()] is .Bool { "old != 0" } else { "old as $old_ty" }
+    let word = rust_bir_atom_word(width)
+    let addr = rust_bir_atomic_addr(addr_target, places)?
+    let ok_order = rust_bir_atomic_order(success)
+    let fail_order = rust_bir_atomic_order(if failure == 0 || failure == 4 { failure } else { 1u64 })
+    out.push("            { let (old, ok) = rt::atomic::word_$word::compare_exchange($addr, ${rust_bir_reg(expected)} as $word, ${rust_bir_reg(desired)} as $word, $ok_order, $fail_order);\n")
+    out.push("              r$dst.ptr().project::<$old_ty>($old_offset).write($old_value);\n")
+    out.push("              r$dst.ptr().project::<bool>($ok_offset).write(ok); }\n")
+}

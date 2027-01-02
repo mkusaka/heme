@@ -1,0 +1,12 @@
+namespace probe;
+
+pub fn main() -> u8 {
+    let cell = std.sync.Atomic.new<u32>(11u32)
+    let (missed, first) = cell.compare_exchange(10u32, 12u32, std.sync.Ordering.AcqRel, std.sync.Ordering.Acquire)
+    if first || missed != 11u32 { return 1 }
+    let (old, swapped) = cell.compare_exchange(11u32, 13u32, std.sync.Ordering.SeqCst, std.sync.Ordering.Acquire)
+    if !swapped || old != 11u32 { return 2 }
+    let (now, again) = cell.compare_exchange(11u32, 17u32, std.sync.Ordering.Relaxed, std.sync.Ordering.Relaxed)
+    if again || now != 13u32 { return 3 }
+    31u8
+}

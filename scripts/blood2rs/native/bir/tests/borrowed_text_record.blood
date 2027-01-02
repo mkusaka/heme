@@ -1,0 +1,14 @@
+namespace probe;
+
+struct Words { label: str, code: u8 }
+
+@inline(never)
+fn byte(label: view str) -> u8 { label.byte(0u64) }
+
+@inline(never)
+fn inspect(words: Words) -> u8 {
+    let pair = words
+    byte(pair.label) + pair.code
+}
+
+pub fn main() -> u8 { inspect(Words { label: "!", code: 9u8 }) }

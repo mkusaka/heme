@@ -10,14 +10,21 @@ priv fn rust_bir_blame(lu: blood.link.LinkUnit) -> str {
     compiler.wire_blame_text(wire, fallback)
 }
 
-priv fn rust_bir_trap_text(u: RustBirUnit, origin: Option<u32>, kind: compiler.BirTrapKind) -> str {
-    let label = compiler.trap_name(kind)
-    let detail = if u.source is .Some(src) && src.file.len() > 0 {
+priv fn rust_bir_trap_location(u: RustBirUnit, origin: Option<u32>) -> Option<str> {
+    if u.source is .Some(src) && src.file.len() > 0 {
         let (expr_line, _) = compiler.profile_origin_loc(u.source, origin)
         let line = if expr_line != 0 { expr_line } else { src.line.to_u64() }
-        if line != 0 { "at ${compiler.sanitize_profile_path(src.file)}:$line" }
-        else { "(expr ${compiler.origin_id(origin)})" }
-    } else { "(expr ${compiler.origin_id(origin)})" }
+        if line != 0 { return .Some("${compiler.sanitize_profile_path(src.file)}:$line") }
+    }
+    .None
+}
+
+priv fn rust_bir_trap_text(u: RustBirUnit, origin: Option<u32>, kind: compiler.BirTrapKind) -> str {
+    let label = compiler.trap_name(kind)
+    let detail = match rust_bir_trap_location(u, origin) {
+        .Some(loc) => "at $loc"
+        .None => "(expr ${compiler.site_expr_word(origin)})"
+    }
     "blood trap: $label in ${u.blame} $detail"
 }
 
