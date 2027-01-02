@@ -75,7 +75,7 @@ priv fn rust_bir_union_pad_helper(mut st: RustBirUnionPadding, mut data: RustBir
                         arms.push("$i => { $body }, ")
                     }
                     if arms == "" { zero } else {
-                        "match p.project::<${compiler.scalar_spelling(el.tag)}>(0).read() { $arms _ => { $zero }, } "
+                        "match p.project::<u${compiler.bit_width(el.tag)}>(0).read() { $arms _ => { $zero }, } "
                     }
                 }
             }
