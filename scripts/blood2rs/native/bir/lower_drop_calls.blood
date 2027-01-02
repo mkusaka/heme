@@ -10,17 +10,13 @@ priv struct RustBirStagedArgs {
 priv fn rust_bir_call_move_stage(prog: blood.query.ClosedBundle, mut work: RustBirWork,
     c: RustBirPlaceCtx, at: compiler.InstPosition, args: Vec<compiler.BirCallArg>,
 ) -> Option<RustBirStagedArgs> fails { HostRefusal } {
-    let own = c.f.counted ?? fail HostRefusal { text: "${c.site}: call has no solved BIR ownership" }
-    let mut_idx = 0u64
-    while mut_idx < c.f.blocks.len() && c.f.blocks[mut_idx].id != at.block { mut_idx += 1 }
-    if mut_idx >= c.f.blocks.len() || at.index >= c.f.blocks[mut_idx].insts.len() {
-        fail HostRefusal { text: "${c.site}: missing solved BIR call position" }
-    }
-    let inst = c.f.blocks[mut_idx].insts[at.index]
+    let .Some(own) = c.f.counted else { fail HostRefusal { text: "${c.site}: call has no solved BIR ownership" } }
+    let bi = rust_bir_ownership_block(c.f, at, c.site)?
+    let inst = c.f.blocks[bi].insts[at.index]
     if !(inst.op is .Call { args: actual, .. } && actual.len() == args.len() && inst.origin == at.origin) {
         fail HostRefusal { text: "${c.site}: contradictory BIR call position or argument count" }
     }
-    let info = own.blocks[mut_idx].insts[at.index]
+    let info = own.blocks[bi].insts[at.index]
     let stage = RustBirStagedArgs {}
     for i in 0..args.len() {
         let .ByValue { reg, convention: .Move } = args[i] else { continue }

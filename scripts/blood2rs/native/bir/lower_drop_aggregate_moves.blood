@@ -68,6 +68,9 @@ priv fn rust_bir_extract_transfer(mut out: str, mut work: RustBirWork, prog: blo
     if !rust_bir_owned_value(c, dst_ty) { return }
     if src == dst { fail HostRefusal { text: "${c.site}: owning BIR field aliases its source register" } }
     let src_ty = c.f.reg_types[src.to_u64()]
+    // Cell extraction already retained its field at the checked cell read. It
+    // never takes an inline field or pre-drops its siblings.
+    if variant is .Some(v) && rust_bir_checked_cell(c, src_ty, v) is .Some { return }
     let data = std.mem.take(mut work.physical) ?? fail HostRefusal { text: "${c.site}: missing field ownership layout" }
     let result: Result<str, HostRefusal> = try {
         let m = data.tables.module

@@ -1,1 +1,1 @@
-ExtractEnumField requires recursive cell access for this variant
+BIR recursive enum requires native cell drop glue

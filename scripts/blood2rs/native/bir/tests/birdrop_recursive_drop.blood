@@ -1,15 +1,16 @@
 namespace probe;
 
-enum List { Nil, Cons { head: u8, tail: List } }
+enum Tree { Nil, Branch { head: u8, left: Tree, right: Tree } }
 
 @inline(never)
-fn cons(head: u8, move tail: List) -> List { .Cons { head, tail } }
+fn branch(head: u8, move left: Tree, move right: Tree) -> Tree { .Branch { head, left, right } }
 
 pub fn main() -> u8 {
-    let nil: List = .Nil
-    let list = cons(7u8, move nil)
-    match list {
+    let left: Tree = .Nil
+    let right: Tree = .Nil
+    let tree = branch(7u8, move left, move right)
+    match tree {
         .Nil => 0u8,
-        .Cons { head, tail: _ } => head,
+        .Branch { head, left: _, right: _ } => head,
     }
 }

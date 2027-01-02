@@ -40,7 +40,7 @@ priv fn rust_bir_clear_header_reg(c: RustBirPlaceCtx, own: compiler.FnOwnership,
 
 priv fn rust_bir_emit_header_ownership(mut out: str, mut work: RustBirWork, prog: blood.query.ClosedBundle, c: RustBirPlaceCtx, op: compiler.OwnershipOp) -> bool fails { HostRefusal } {
     let f = c.f
-    let own = f.counted ?? fail HostRefusal { text: "${c.site}: missing solved BIR ownership" }
+    let .Some(own) = f.counted else { fail HostRefusal { text: "${c.site}: missing solved BIR ownership" } }
     match op {
         .CopyReg { dst, src } => {
             let reg = compiler.operand_reg(src)
@@ -120,21 +120,21 @@ priv fn rust_bir_kill_header_reg(mut out: str, mut work: RustBirWork, prog: bloo
 }
 
 priv fn rust_bir_header_block_entry(mut out: str, mut work: RustBirWork, prog: blood.query.ClosedBundle, c: RustBirPlaceCtx, block: u64) fails { HostRefusal } {
-    let own = c.f.counted ?? fail HostRefusal { text: "${c.site}: missing solved BIR ownership" }
+    let .Some(own) = c.f.counted else { fail HostRefusal { text: "${c.site}: missing solved BIR ownership" } }
     for reg in own.blocks[block].dead_on_entry { rust_bir_kill_header_reg(mut out, mut work, prog, c, own, reg)? }
 }
 
 priv fn rust_bir_header_inst_done(mut out: str, mut work: RustBirWork, prog: blood.query.ClosedBundle, c: RustBirPlaceCtx, block: u64, at: u64,
     checked_call_stage: bool = false,
 ) fails { HostRefusal } {
-    let own = c.f.counted ?? fail HostRefusal { text: "${c.site}: missing solved BIR ownership" }
+    let .Some(own) = c.f.counted else { fail HostRefusal { text: "${c.site}: missing solved BIR ownership" } }
     let inst = c.f.blocks[block].insts[at]
     let info = own.blocks[block].insts[at]
     let (first, second) = if inst.ownership is .Some { (compiler.own_def_reg(inst.ownership), Option<u32>.None) } else { compiler.op_defs(inst.op) }
     for reg in [first, second] {
         if reg is .Some(r) && rust_bir_owned_value(c, c.f.reg_types[r.to_u64()]) {
             let header = rust_bir_managed_header(c.types, c.f.reg_types[r.to_u64()])
-            let owns_result = inst.op is .MakeStruct | .MakeTuple | .MakeEnum | .MakeArrayRepeat | .ExtractField | .ExtractEnumField | .TakeSlot | .Call | .BufGet | .BufPop
+            let owns_result = inst.op is .MakeStruct | .MakeTuple | .MakeEnum | .MakeArrayRepeat | .ExtractField | .ExtractEnumField | .TakeSlot | .TakeRec | .ConstructRec | .Call | .BufGet | .BufPop
                 || (header && inst.op is .StrConst | .BufNew | .LoadConstDef | .StrSlice | .StrConcat | .StrFromChar | .StrFromUtf8Unchecked | .RtStrFromParts | .RtBufFromParts | .BufFilled | .BufStrView | .BufIntoStr)
             if !own.regs[r.to_u64()].borrowed && inst.ownership is .None && !owns_result {
                 fail HostRefusal { text: "${c.site}: BIR ${compiler.bir_op_name(inst.op)} lacks an owning result rule" }
@@ -211,7 +211,7 @@ priv fn rust_bir_header_inst_done(mut out: str, mut work: RustBirWork, prog: blo
             // header move, marking that register absent before this ordinary kill.
             if inst.ownership is .None && !(inst.op is .StrLen | .StrEq | .StrByte | .StrSlice | .SliceSub | .StrConcat | .StrFromUtf8Unchecked
                 | .StorePlace | .BufFilled | .BufPush | .BufSet | .BufPushWithinCap | .StrPush | .BufIntoStr | .BufCopyBytes | .LoadLe
-                | .RtStrParts | .MakeStruct | .MakeTuple | .MakeEnum | .MakeArrayRepeat | .ExtractEnumTag | .ExtractField | .ExtractEnumField) {
+                | .RtStrParts | .MakeStruct | .MakeTuple | .MakeEnum | .MakeArrayRepeat | .ConstructRec | .ExtractEnumTag | .ExtractField | .ExtractEnumField) {
                 fail HostRefusal { text: "${c.site}: BIR ${compiler.bir_op_name(inst.op)} lacks an owning use rule" }
             }
             rust_bir_kill_header_reg(mut out, mut work, prog, c, own, reg)?
@@ -223,7 +223,7 @@ priv fn rust_bir_header_inst_done(mut out: str, mut work: RustBirWork, prog: blo
 priv fn rust_bir_header_return(mut out: str, mut work: RustBirWork, prog: blood.query.ClosedBundle, c: RustBirPlaceCtx,
     block: Option<u64> = .None,
 ) fails { HostRefusal } {
-    let own = c.f.counted ?? fail HostRefusal { text: "${c.site}: missing solved BIR ownership" }
+    let .Some(own) = c.f.counted else { fail HostRefusal { text: "${c.site}: missing solved BIR ownership" } }
     // Like native cleanup_slots, statically empty homes require no destructor.
     // A join with Maybe still uses its actual runtime occupancy below.
     let states: Vec<compiler.SlotState> = if block is .Some(b) {
@@ -260,10 +260,20 @@ priv fn rust_bir_ownership_inst(mut out: str, mut work: RustBirWork, prog: blood
             // not cover an indirect parameter or a projected/owning overwrite.
             let slot = c.f.slots[place.root.to_u64()]
             if place.projections.len() != 0 || !(slot.kind is .Local | .Temp) || !rust_bir_owned_value(c, slot.ty) { return false }
-            let own = c.f.counted ?? fail HostRefusal { text: "${c.site}: missing solved BIR borrowed store ownership" }
+            let .Some(own) = c.f.counted else { fail HostRefusal { text: "${c.site}: missing solved BIR borrowed store ownership" } }
             if !own.slots[place.root.to_u64()].borrowed || !own.regs[src.to_u64()].borrowed { return false }
             let (ptr, _) = rust_bir_place(c, place)?
             out.push("            $ptr.write(${rust_bir_reg(src)});\n")
+            true
+        }
+        .ExtractEnumField { dst, src, variant_idx, field_idx, .. } => rust_bir_read_cell_field(mut out, mut work, prog, c, dst, src, variant_idx, field_idx)?
+        .ConstructRec { dst, variant_idx, fields, .. } => {
+            let pos = at ?? fail HostRefusal { text: "${c.site}: BIR ConstructRec needs its checked instruction position" }
+            rust_bir_construct_small_cell(mut out, mut work, prog, c, pos, dst, variant_idx, fields)?
+            true
+        }
+        .TakeRec { dst, owner, variant_idx, field_idx, .. } => {
+            rust_bir_take_cell_field(mut out, c, dst, owner, variant_idx, field_idx)?
             true
         }
         .TakeSlot { dst, slot } => rust_bir_emit_header_ownership(mut out, mut work, prog, c, .Take { dst, access: .Root { at: compiler.BirPlace { root: slot, projections: [] } } })?
