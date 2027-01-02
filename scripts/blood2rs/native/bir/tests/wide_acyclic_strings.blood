@@ -1,0 +1,45 @@
+namespace probe;
+
+// Metered string matching retains the individual comparisons in checked BIR.
+@budget(max_heap_allocs: 0)
+@inline(never)
+fn lookup_name(name: str) -> u64 {
+    match name {
+        "ant" | "formic" | "ANT" => 3u64
+        "bat" | "chiropteran" | "BAT" => 5u64
+        "cod" | "gadid" | "COD" => 7u64
+        "dog" | "canine" | "DOG" => 11u64
+        "eel" | "anguilla" | "EEL" => 13u64
+        "fox" | "vulpine" | "FOX" => 17u64
+        "gnu" | "wildebeest" | "GNU" => 19u64
+        "hare" | "leporid" | "HARE" => 23u64
+        "ibis" | "threskiornis" | "IBIS" => 29u64
+        "jay" | "corvid" | "JAY" => 31u64
+        "kiwi" | "apteryx" | "KIWI" => 37u64
+        "lynx" | "felid" | "LYNX" => 41u64
+        "moth" | "lepidoptera" | "MOTH" => 43u64
+        "newt" | "salamander" | "NEWT" => 47u64
+        "owl" | "strigiform" | "OWL" => 53u64
+        "pike" | "esox" | "PIKE" => 59u64
+        "quail" | "coturnix" | "QUAIL" => 61u64
+        "rat" | "murine" | "RAT" => 67u64
+        "seal" | "pinniped" | "SEAL" => 71u64
+        "toad" | "bufonid" | "TOAD" => 73u64
+        "urchin" | "echinoid" | "URCHIN" => 79u64
+        "vole" | "arvicoline" | "VOLE" => 83u64
+        "wasp" | "vespid" | "WASP" => 89u64
+        "xerus" | "squirrel" | "XERUS" => 97u64
+        "yak" | "bovine" | "YAK" => 101u64
+        "zebra" | "equid" | "ZEBRA" => 103u64
+        _ => 107u64
+    }
+}
+
+pub fn main() -> u8 {
+    let names: Vec<str> = ["ant", "canine", "MOTH", "pinniped", "ZEBRA", "not found"]
+    let sum = 0u64
+    for i in 0u64..257u64 {
+        sum = sum.wrapping_add(lookup_name(names[std.u64.black_box(i % names.len())]))
+    }
+    (sum ^ (sum >> 8u64)).to_u8()
+}
