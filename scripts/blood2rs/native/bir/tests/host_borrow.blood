@@ -1,0 +1,10 @@
+namespace std.host_probe;
+
+priv fn bind<O>(owner: O, value: view u8) -> view u8 = @intrinsic("rt_bind_borrow");
+
+pub fn probe() -> u8 {
+    let owner = 100u64
+    let value = 29u8
+    let bound = bind<u64>(owner, value)
+    if bound == 29u8 { 29u8 } else { 1u8 }
+}
