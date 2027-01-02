@@ -12,12 +12,15 @@ priv fn rust_bir_value_gap(work: RustBirWork, id: blood.link.UnitId, f: compiler
     rust_bir_budget_gap(f, counted, allocates)
 }
 
-priv fn rust_bir_values_inst(mut out: str, mut work: RustBirWork, prog: blood.query.ClosedBundle, c: RustBirPlaceCtx, inst: compiler.BirInst) -> bool fails { HostRefusal } {
+priv fn rust_bir_values_inst(mut out: str, mut work: RustBirWork, prog: blood.query.ClosedBundle, c: RustBirPlaceCtx, inst: compiler.BirInst, locals: Vec<bool> = []) -> bool fails { HostRefusal } {
     if rust_bir_lanes_inst(mut out, mut work, c, inst)? { return true }
     if rust_bir_enum_tag_inst(mut out, mut work, c, inst.op)? { return true }
     if rust_bir_aggregate_inst(mut out, mut work, c.u, c.f, inst.op, c.site)? { return true }
-    if rust_bir_scalar_inst(c.types, c.f, c.u, inst, c.site)? is .Some((dst, code)) {
-        out.push("            r$dst.write_bits($code);\n")
+    if rust_bir_scalar_inst(c.types, c.f, c.u, inst, c.site, locals)? is .Some((dst, code)) {
+        if rust_bir_local_reg(locals, dst) {
+            let ty = rust_bir_type(c.types, c.f.reg_types[dst.to_u64()], c.site)?
+            out.push("            let r$dst: $ty = $code;\n")
+        } else { out.push("            r$dst.write_bits($code);\n") }
         return true
     }
     if inst.op is .LoadConstDef { dst, def_hash } {

@@ -29,7 +29,12 @@ priv struct RustBirCoverage {
     blockers: Vec<RustBirBlocker>
 }
 
-priv struct RustBirSurvey { report: RustBirCoverage, linked: Vec<bool> }
+priv struct RustBirSurvey {
+    report: RustBirCoverage
+    linked: Vec<bool>
+    next: Vec<Option<u64>>
+    primary: Vec<Option<RustBirEntryIssue>>
+}
 
 priv fn rust_bir_type_key(node: compiler.BirTypeNode) -> str {
     match node {
@@ -238,7 +243,7 @@ priv fn rust_bir_survey(mut work: RustBirWork, prog: blood.query.ClosedBundle, s
         entry_body_blockers: move entry_issues, entry_dependency_blocker: move entry_path,
         native_root_blocker: move root_path, blockers: move blockers,
     }
-    RustBirSurvey { report: move report, linked: move linked }
+    RustBirSurvey { report: move report, linked: move linked, next: move next, primary: move primary }
 }
 
 fn rust_bir_inventory(prog: blood.query.ClosedBundle, sources: Map<blood.link.UnitId, compiler.UnitSource>, fragment: bool, strict_entry: bool, crc_mode: Option<compiler.RustBirIeeeMode>) -> RustBirResult fails { HostRefusal } {

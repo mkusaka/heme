@@ -1,0 +1,32 @@
+namespace probe;
+
+fn one_loop(limit: u64) -> u64 {
+    let i = 0u64
+    let total = 0u64
+    while i < limit {
+        i = i.wrapping_add(1u64)
+        if i == 3u64 { continue }
+        if i == 6u64 { break }
+        total = total.wrapping_add(i)
+    }
+    total
+}
+
+fn two_loops(limit: u64) -> u64 {
+    let i = 0u64
+    let total = 0u64
+    while i < limit {
+        i = i.wrapping_add(1u64)
+        total = total.wrapping_add(i)
+    }
+    while i > 0u64 {
+        total = total.wrapping_add(i)
+        i = i.wrapping_sub(1u64)
+    }
+    total
+}
+
+pub fn main() -> u8 {
+    let limit = std.u64.black_box(9u64)
+    one_loop(limit).wrapping_add(one_loop(0u64)).wrapping_add(two_loops(limit)).to_u8()
+}

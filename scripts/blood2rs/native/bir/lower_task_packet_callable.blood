@@ -1,0 +1,24 @@
+/// Callable captures cross scheduler packets as two exposed pointer words.
+namespace blood.drive;
+
+priv struct RustBirTaskCallableCapture { setup: str, thunk_setup: str, arg: str }
+
+priv fn rust_bir_task_callable_capture(mut data: RustBirLayouts, ty: u32, layout: compiler.TaskCapLayout,
+    cell: RustBirCaptureCell, indirect: bool, index: u64, site: str,
+) -> RustBirTaskCallableCapture fails { HostRefusal } {
+    let m = data.tables.module
+    let size = compiler.type_layout(m, mut data.memo, ty) ?? fail HostRefusal { text: "$site: missing linked task-packet callable layout" }
+    // Scheduler slots use u64 words, and the linked callable must be exactly
+    // the two-word code/environment header, with no internal padding.
+    if size.size != 16u64 || size.align != 8u64 || layout.size != size.size || layout.at % size.align != 0u64 {
+        fail HostRefusal { text: "$site: contradictory native task-packet callable layout" }
+    }
+    let setup = "payload.project::<[u64; 2]>(${layout.at}).write(${cell.addr}.read().task_words()); "
+    let read = "B2T${ty}::from_task_words(rt::P::from_raw(_env).project::<[u64; 2]>(${layout.at}).read())"
+    if indirect {
+        let aligned = "packet_callable_$index"
+        RustBirTaskCallableCapture { setup, thunk_setup: "let $aligned = rt::Slot::with($read); ", arg: "$aligned.ptr()" }
+    } else {
+        RustBirTaskCallableCapture { setup, thunk_setup: "", arg: read }
+    }
+}

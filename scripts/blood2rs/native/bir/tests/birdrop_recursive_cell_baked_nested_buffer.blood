@@ -1,0 +1,26 @@
+namespace probe;
+
+enum Chain { End, Next { value: u64, tail: Chain } }
+struct Holder { items: buf<Chain>, code: u64 }
+
+fn seed() -> Holder {
+    let items = std.buf.new<Chain>()
+    items.push(.Next { value: 17u64, tail: .End })
+    Holder { items: move items, code: 110u64 }
+}
+
+const DATA: Holder = seed()
+
+@inline(never)
+fn consume(move holder: Holder) -> u8 {
+    let item = holder.items.pop()
+    match item {
+        .Next { value, tail } if tail is .End => (holder.code + value).to_u8(),
+        _ => 1u8,
+    }
+}
+
+pub fn main() -> u8 {
+    let holder = DATA
+    consume(move holder)
+}

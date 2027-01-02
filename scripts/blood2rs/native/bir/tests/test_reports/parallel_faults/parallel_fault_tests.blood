@@ -1,0 +1,13 @@
+namespace probe;
+
+test "checked bounds trap retains the native location" {
+    let values: [u8; 2] = [1u8, 2u8]
+    let index = std.u64.black_box(2u64)
+    assert values[index] == 1u8
+}
+
+test "a nonreturning test reaches the observer deadline" {
+    while std.bool.black_box(true) {
+        let _ = std.u8.black_box(7u8)
+    }
+}

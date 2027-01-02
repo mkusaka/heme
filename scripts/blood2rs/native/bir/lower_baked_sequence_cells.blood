@@ -1,0 +1,17 @@
+/// A packed image can be cached, but permission to materialize it belongs to
+/// the checked consumer, not to the cached constant.
+namespace blood.drive;
+
+priv fn rust_bir_baked_sequence_has_cells(side: Vec<compiler.ConstSideRow>) -> bool {
+    let cells = Set.new<str>()
+    for s in side { if !s.hdr { let _ = cells.insert(s.sym.clone()) } }
+    for s in side {
+        if !s.hdr { continue }
+        for p in s.ptrs { if cells.contains(p.sym) { return true } }
+    }
+    false
+}
+
+priv fn rust_bir_refuse_baked_sequence_cells(site: str) fails { HostRefusal } {
+    fail HostRefusal { text: "$site: LoadConstDef needs an element materialization plan for baked cells behind sequence storage" }
+}

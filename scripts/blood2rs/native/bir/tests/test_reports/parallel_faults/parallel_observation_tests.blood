@@ -1,0 +1,9 @@
+namespace probe;
+
+test "passing sibling remains independent of trap and timeout" {
+    assert std.u8.black_box(7u8) == 7u8
+}
+
+test "skipped sibling keeps its genuine native reason" {
+    std.test.skip("independent skip while a different child is busy")
+}

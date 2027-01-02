@@ -1,0 +1,32 @@
+namespace probe;
+
+enum Tree { End, Leaf { value: u64 }, Branch { left: Tree, right: Tree } }
+
+fn seed() -> buf<Tree> {
+    let trees = std.buf.new<Tree>()
+    let left: Tree = .Leaf { value: 19u64 }
+    let right: Tree = .Branch { left: .Leaf { value: 23u64 }, right: .End }
+    trees.push(.Branch { left: move left, right: move right })
+    trees
+}
+
+const TREES: buf<Tree> = seed()
+
+@inline(never)
+fn total(tree: view Tree) -> u64 {
+    match tree {
+        .End => 0u64,
+        .Leaf { value } => value,
+        .Branch { left, right } => total(left) + total(right),
+    }
+}
+
+pub fn main() -> u8 {
+    let first = TREES
+    let second = first.clone()
+    let _ = move first
+    if second.len() != 1u64 || total(second[0u64]) != 42u64 { return 1u8 }
+    let tree = second.pop()
+    if total(tree) != 42u64 || second.len() != 0u64 { return 2u8 }
+    123u8
+}

@@ -1,0 +1,6 @@
+namespace probe;
+
+struct SpecificError {}
+
+test "report cohort member completes" { let _ = std.u8.black_box(7u8) }
+test "report cohort member returns a named failure" { fail SpecificError {} }

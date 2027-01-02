@@ -1,0 +1,31 @@
+namespace probe;
+
+enum Chain { Nil, Next { value: u64, tail: Chain } }
+
+fn seed() -> buf<Chain> {
+    let values = std.buf.new<Chain>()
+    let tail: Chain = .Next { value: 7u64, tail: .Nil }
+    let root: Chain = .Next { value: 12u64, tail: move tail }
+    values.push(move root)
+    values
+}
+
+const DATA: buf<Chain> = seed()
+
+@inline(never)
+fn check(value: view Chain, first: u64) -> bool {
+    let .Next { value: head, tail } = value else { return false }
+    let .Next { value: next, tail: end } = tail else { return false }
+    head == first && next == 7u64 && end is .Nil
+}
+
+pub fn main() -> u8 {
+    let before = std.perf.heap_allocs()
+    let values = DATA
+    let after_load = std.perf.heap_allocs()
+    let other: Chain = .Next { value: 99u64, tail: .Next { value: 7u64, tail: .Nil } }
+    values.push(move other)
+    if values.len() != 2u64 || DATA.len() != 1u64 { return 1u8 }
+    if !check(values[0u64], 12u64) || !check(values[1u64], 99u64) || !check(DATA[0u64], 12u64) { return 2u8 }
+    115u8 + (after_load - before).to_u8()
+}

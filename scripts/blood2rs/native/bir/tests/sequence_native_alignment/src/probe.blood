@@ -1,0 +1,44 @@
+namespace probe;
+
+@derive(Copy) @repr(C) @align(128)
+struct Wide { word: u64 }
+
+shareable extern service Native {
+    fn aligned(items: [Wide], count: u64) -> u8 = "probe_aligned_slice";
+}
+
+const ORIGINAL: buf<Wide> = std.buf.filled<Wide>(3, Wide { word: 9 })
+
+@inline(never)
+fn aligned(items: [Wide], expected: u64) -> bool needs { Native } {
+    Native.aligned(items, expected) == 1u8
+}
+
+@inline(never)
+fn zero_window(items: buf<Wide>, at: u64) -> bool needs { Native } {
+    aligned(items.slice(at, at), 0)
+}
+
+@inline(never)
+fn update(mut items: buf<Wide>, at: u64) {
+    let window = items.slice_mut(at, at + 1)
+    window[0] = Wide { word: 23 }
+}
+
+fn run() -> u8 needs { Native } {
+    let i = (0u64).black_box()
+    let empty = std.buf.new<Wide>()
+    if !zero_window(empty, i) { return 1 }
+    let array: [Wide; 1] = [Wide { word: 7 }]
+    if !aligned(array[i..1], 1) || aligned(array[i..1], 2) { return 2 }
+    let items = ORIGINAL
+    if !aligned(items.slice(i, 3), 3) { return 3 }
+    update(mut items, i)
+    if !aligned(items.slice(i, 3), 3) || items[0].word != 23 || ORIGINAL[0].word != 9 { return 4 }
+    std.buf.reserve(mut items, (64u64).black_box())
+    if !aligned(items.slice(1, 3), 2) || items.len() != 3 { return 5 }
+    if !zero_window(items, 3) { return 6 }
+    93
+}
+
+pub fn main() -> u8 { provide { Native } { run() } }
