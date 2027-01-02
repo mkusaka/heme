@@ -122,11 +122,16 @@ priv fn rust_bir_place_address(ctx: RustBirPlaceCtx, place: compiler.BirPlace, a
             }
             .Variant { variant_idx, field_idx, field_ty } => {
                 let l = ctx.layout ?? fail HostRefusal { text: "${ctx.site}: missing physical variant layout" }
-                let vv = l.shapes[ty.to_u64()].variants
+                let shape = l.shapes[ty.to_u64()]
                 let vi = variant_idx.to_u64()
-                if vi >= vv.len() || field_idx >= vv[vi].len() { fail HostRefusal { text: "${ctx.site}: missing inline variant field; a recursive variant requires cell access" } }
-                let offset = vv[vi][field_idx] ?? fail HostRefusal { text: "${ctx.site}: missing physical variant payload offset" }
-                ptr.push(".project::<${rust_bir_place_type(ctx, field_ty)?}>($offset)")
+                let result = rust_bir_place_type(ctx, field_ty)?
+                if vi < shape.cells.len() && shape.cells[vi] is .Some(cell) {
+                    ptr = rust_bir_cell_address(cell, field_idx, ptr, result, ctx.site)?
+                } else {
+                    if vi >= shape.variants.len() || field_idx >= shape.variants[vi].len() { fail HostRefusal { text: "${ctx.site}: missing inline variant field" } }
+                    let offset = shape.variants[vi][field_idx] ?? fail HostRefusal { text: "${ctx.site}: missing physical variant payload offset" }
+                    ptr.push(".project::<$result>($offset)")
+                }
                 ty = field_ty
             }
             .Index { index, elem_ty, bounds } => {
@@ -315,7 +320,10 @@ priv fn rust_bir_emit_ownership(mut out: str, ctx: RustBirPlaceCtx, op: compiler
             } else {
                 let (ptr, ty) = rust_bir_read_place(ctx, place)?
                 if types[ty.to_u64()] is .Str { rust_bir_rehome_text(ptr) }
-                else if rust_bir_may_hold_inline_text(types, ty) {
+                else if ctx.layout is .Some(l) && l.ids[ty.to_u64()] != std.u32.MAX {
+                    if l.inline_text[ty.to_u64()] { rust_bir_rehome_value(l.ids[ty.to_u64()], ptr) }
+                    else { rust_bir_read_address(ptr, types[ty.to_u64()]) }
+                } else if rust_bir_may_hold_inline_text(types, ty) {
                     fail HostRefusal { text: "$site: borrowed BIR aggregate requires inline text relocation through its checked layout" }
                 } else { rust_bir_read_address(ptr, types[ty.to_u64()]) }
             }
