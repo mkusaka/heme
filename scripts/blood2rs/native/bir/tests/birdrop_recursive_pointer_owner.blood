@@ -1,0 +1,17 @@
+namespace probe;
+
+enum Tree { Nil, Node { node: Record } }
+struct Record { head: u8, data: [u64; 4], tail: Tree, children: buf<Tree> }
+
+@inline(never)
+fn make(move tail: Tree) -> Tree {
+    let children = std.buf.new<Tree>()
+    .Node { node: Record { head: 29u8, data: [0u64; 4], tail: move tail, children: move children } }
+}
+
+pub fn main() -> u8 {
+    let empty: Tree = .Nil
+    let tree = make(move empty)
+    let _ = move tree
+    29u8
+}

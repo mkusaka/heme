@@ -1,0 +1,1 @@
+src/probe\.blood:14:16 .*cyclic BIR ownership across a pointer owner requires native scheduled glue
