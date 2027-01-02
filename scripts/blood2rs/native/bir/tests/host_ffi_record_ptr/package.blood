@@ -1,0 +1,8 @@
+Package {
+    name: "probe"
+    entry: "probe.main"
+    ffi: Ffi {
+        symbols: ["native_pair", "native_word", "native_flag"]
+        common: Link { c_sources: ["native/pointers.c"], c_flags: ["-std=c17"] }
+    }
+}

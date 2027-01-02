@@ -181,7 +181,7 @@ priv fn rust_bir_emit_fn(mut out: str, mut work: RustBirWork, prog: blood.query.
         rust_bir_frame_block_end(mut out, dispatch)
     }
     rust_bir_frame_shell_end(mut out, dispatch)
-    rust_bir_emit_c_export(mut out, name, u, f, types, prog.target)?
+    rust_bir_emit_c_export(mut out, mut work, name, u, f, prog.target)?
     ret
 }
 
