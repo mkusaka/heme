@@ -38,6 +38,7 @@ run_case() {
     fi
     export BLOOD_CACHE_DIR="$work/.$name.cache" TMPDIR="$work/.$name.tmp"
     export BLOOD_PKG_CACHE="${BLOOD_PKG_CACHE:-$BLOOD_CACHE_DIR/pkgs}"
+    export BLOOD_OBJ_CACHE="${BLOOD_OBJ_CACHE:-$BLOOD_CACHE_DIR/objs}"
     mkdir -p "$TMPDIR" "$case_dir/src" "$case_dir/native-files" "$case_dir/rust-files"
     cd "$case_dir"
     git init -q
