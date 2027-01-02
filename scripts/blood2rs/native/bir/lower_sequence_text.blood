@@ -53,7 +53,8 @@ priv fn rust_bir_utf8_unchecked(mut work: RustBirWork, prog: blood.query.ClosedB
     let site = rust_bir_sequence_runtime_site(mut work, prog, c)?
     let heap = "$copy(seq.data.expose_address(), seq.len, $site)"
     if !compiler.target_stores_le(work.index.target) { return "{ $args $heap }" }
-    let cap_base = compiler.SSO_TAG_BASE << compiler.SSO_TAG_SHIFT
-    let max_len = compiler.SSO_MAX_LEN
-    "{ $args if seq.len <= ${max_len}u64 { let mut words = [0u64; 3]; for i in 0..seq.len as usize { words[i / 8] |= u64::from(seq.data.element(i).read()) << ((i % 8) * 8); } let cap = words[2] | ${cap_base}u64 | (seq.len << ${compiler.SSO_TAG_SHIFT}); rt::Str::from_words(words[0], words[1], cap, ${std.rt.SSO_CEIL}u64) } else { $heap } }"
+    if compiler.SSO_MAX_LEN != 23 || compiler.SSO_TAG_SHIFT != 56 {
+        fail HostRefusal { text: "${c.site}: incompatible native inline string layout" }
+    }
+    "{ $args match seq.try_pack_sso_le(${compiler.SSO_TAG_BASE}u64, ${std.rt.SSO_CEIL}u64) { Some(inline) => inline, None => $heap } }"
 }
