@@ -1,10 +1,8 @@
 /// Target-sized C integers are checked 64-bit words inside Blood, even on ILP32.
 namespace blood.drive;
 
-priv fn rust_bir_c_target_layout(mut data: RustBirLayouts, ctx: RustBirPlaceCtx, ty: u32, kind: compiler.CTargetIntKind, signed: bool) -> u32 fails { HostRefusal } {
-    let site = ctx.site
+priv fn rust_bir_c_target_global_layout(mut data: RustBirLayouts, gid: u32, kind: compiler.CTargetIntKind, signed: bool, site: str) -> u32 fails { HostRefusal } {
     let m = data.tables.module
-    let gid = rust_bir_global_type(data, ctx.u.row, ty)
     let .Struct { def } = m.types[gid.to_u64()] else { fail HostRefusal { text: "$site: C target integer has no linked word wrapper" } }
     let row = compiler.struct_at(m, def) ?? fail HostRefusal { text: "$site: C target integer wrapper definition is missing" }
     let s = m.structs[row.to_u64()]
@@ -30,7 +28,8 @@ priv fn rust_bir_c_target_wrapper(mut work: RustBirWork, ctx: RustBirPlaceCtx, t
         _ => fail HostRefusal { text: "${ctx.site}: C target integer requires checked word storage" }
     }
     let data = std.mem.take(mut work.physical) ?? fail HostRefusal { text: "${ctx.site}: C target integer wrapper requires physical layouts" }
-    let result = try rust_bir_c_target_layout(mut data, ctx, ty, kind, signed)
+    let gid = rust_bir_global_type(data, ctx.u.row, ty)
+    let result = try rust_bir_c_target_global_layout(mut data, gid, kind, signed, ctx.site)
     work.physical = .Some(move data)
     match move result { .Ok(gid) => .Some(gid), .Err(why) => fail why }
 }

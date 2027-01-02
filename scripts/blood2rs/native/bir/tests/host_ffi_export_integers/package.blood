@@ -1,0 +1,8 @@
+Package {
+    name: "probe"
+    entry: "probe.main"
+    ffi: Ffi {
+        symbols: ["native_integer_roundtrip", "native_blood_long", "native_blood_size"]
+        common: Link { c_sources: ["native/words.c"], c_flags: ["-std=c17"] }
+    }
+}

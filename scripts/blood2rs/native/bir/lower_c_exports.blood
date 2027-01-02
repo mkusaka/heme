@@ -45,6 +45,15 @@ priv fn rust_bir_c_export_thunk(mut out: str, mut data: RustBirLayouts, name: st
         let ty = match plan.params[i] {
             .Scalar { scalar } => rust_bir_c_scalar(scalar, site)?
             .Bool => "bool"
+            .TargetInt { kind, signed } => {
+                let gid = signature.params[i].ty
+                if f.params[i].convention is .Inout { fail HostRefusal { text: "$site: contradictory C export target integer convention for parameter $i" } }
+                marshal = true
+                let by_ref = rust_bir_indirect(m.types[gid.to_u64()], f.params[i].convention)
+                let (raw, staged) = rust_bir_c_export_integer_param(mut data, gid, target, kind, signed, by_ref, i, site)?
+                value = staged
+                raw
+            }
             .Handle { nullable } => {
                 let gid = signature.params[i].ty
                 if f.params[i].convention is .Inout { fail HostRefusal { text: "$site: contradictory C export handle convention for parameter $i" } }
@@ -100,6 +109,12 @@ priv fn rust_bir_c_export_thunk(mut out: str, mut data: RustBirLayouts, name: st
         .Scalar { scalar } => rust_bir_c_scalar(scalar, site)?
         .Bool => "bool"
         .Void => "()"
+        .TargetInt { kind, signed } => {
+            marshal = true
+            let (raw, converted) = rust_bir_c_export_integer_ret(mut data, ret_ty, target, kind, signed, result, u, site)?
+            result = converted
+            raw
+        }
         .Handle { nullable } => {
             marshal = true
             result = rust_bir_c_export_handle_result(mut data, ret_ty, nullable, result, u, site)?
@@ -119,7 +134,6 @@ priv fn rust_bir_c_export_thunk(mut out: str, mut data: RustBirLayouts, name: st
             result = "rt::read_field::<_, $mirror>(&($result), 0)"
             mirror
         }
-        _ => fail HostRefusal { text: "$site: C export '$symbol' requires C ABI result marshalling" }
     }
     if marshal {
         out.push("fn c_marshal_$row($decl) -> $ret { $checks$result }\n")
