@@ -1,0 +1,16 @@
+namespace probe;
+
+pub fn main() -> u8 {
+    let word = std.u32.black_box(0x11223344u32)
+    let input = [word; 6]
+    let raw = [0u8; 20]
+    let output = [0u32; 6]
+    let at = std.u64.black_box(3u64)
+    let src = std.simd.u32x4.load_slice(input, 1u64)
+    src.store(mut raw, at)
+    if raw[2] != 0u8 || raw[3] != 0x44u8 || raw[18] != 0x11u8 || raw[19] != 0u8 { return 1u8 }
+    let restored = std.simd.u32x4.load(raw, at)
+    restored.store_slice(mut output, 2u64)
+    if output[1] != 0u32 || output[2] != word || output[5] != word { return 2u8 }
+    33u8
+}

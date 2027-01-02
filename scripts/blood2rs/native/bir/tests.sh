@@ -3,11 +3,11 @@
 set -euo pipefail
 source "$(dirname "$0")/steps.sh"
 if (( $# < 4 || $# > 5 )); then
-    echo 'usage: tests.sh OFFICIAL_BLOOD BLOOD_BIR PINNED_STD_SOURCE NEW_SCRATCH [all|traps|checked|shape|refusals]' >&2
+    echo 'usage: tests.sh OFFICIAL_BLOOD BLOOD_BIR PINNED_STD_SOURCE NEW_SCRATCH [all|traps|checked|shape|refusals|values|budgets]' >&2
     exit 2
 fi
 case ${5:-all} in
-    all|traps|checked|shape|refusals) ;;
+    all|traps|checked|shape|refusals|values|budgets) ;;
     *) echo "unknown BIR test group: $5" >&2; exit 2;;
 esac
 blood=$(realpath "$1")
@@ -106,7 +106,17 @@ run_case() {
             jq -e '.entry_linked_ready and .linked_ready > 0 and .entry_body_blockers == [] and
                 all(.blockers[]; (.only > 0) == (.only_example != null))' coverage/coverage.json
             [[ -s coverage/libblood_fragment.rlib ]];;
-        constants) paired "$name" 19;;
+        constants|lane_values) paired "$name" 19;;
+        numeric_values) paired "$name" 17;;
+        array_values) paired "$name" 27;;
+        carry_values) paired "$name" 30;;
+        step_budget_nested) paired "$name" 14;;
+        step_budget_exhausted) paired "$name" 101;;
+        heap_budget_pure) paired "$name" 8;;
+        lane_operations) paired "$name" 23;;
+        lane_copy) paired "$name" 29;;
+        lane_memory) paired "$name" 33;;
+        lane_bounds|lane_memory_bounds) paired "$name" 101;;
         places) paired "$name" 42;;
         wide_view) paired "$name" 4;;
         call_inout) paired "$name" 11;;
@@ -137,13 +147,17 @@ if [[ ! $jobs =~ ^[1-9][0-9]?$ ]]; then
 fi
 traps=(trap_overflow trap_division trap_requires trap_ensures utf8_boundary)
 checked=(arithmetic_checked trap_negation trap_signed_division)
+values=(numeric_values array_values carry_values lane_values lane_operations lane_copy lane_memory lane_bounds lane_memory_bounds)
+budgets=(step_budget_nested step_budget_exhausted heap_budget_pure)
 case ${5:-all} in
     traps) cases=("${traps[@]}");;
     checked) cases=("${checked[@]}");;
     shape) cases=(unit arithmetic);;
+    values) cases=("${values[@]}");;
+    budgets) cases=("${budgets[@]}");;
     refusals) cases=(entry_param sequence_growth stack_closure failure_owned);;
     all) cases=(unit arithmetic generic constants places wide_view call_inout linked_service aggregate
-        physical_values baked_record sequence_headers mixed_headers sequence_array_slice sequence_array_slice_oob failure_rows function_value indirect_conventions unwind_defer "${checked[@]}" "${traps[@]}"
+        physical_values baked_record sequence_headers mixed_headers sequence_array_slice sequence_array_slice_oob failure_rows function_value indirect_conventions unwind_defer "${checked[@]}" "${traps[@]}" "${values[@]}" "${budgets[@]}"
         entry_param sequence_growth stack_closure failure_owned);;
 esac
 
