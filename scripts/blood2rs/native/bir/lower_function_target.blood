@@ -1,0 +1,52 @@
+/// An excluded C export keeps its internal Blood trap body but names no C symbol.
+/// Authenticate the native pruner's result before lowering that body as usual.
+namespace blood.drive;
+
+priv fn rust_bir_target_cut_traps(f: compiler.BirFunction) -> bool {
+    let .Some(own) = f.counted else { return false }
+    let n = f.blocks.len()
+    if n == 0u64 || own.blocks.len() != n || own.regs.len() != f.reg_types.len() || own.slots.len() != f.slots.len() {
+        return false
+    }
+    for i in 0..n {
+        let block = f.blocks[i]
+        if block.insts.len() != 0u64 || own.blocks[i].insts.len() != 0u64 || own.blocks[i].dead_on_entry.len() != 0u64 {
+            return false
+        }
+        // Native pruning retains requires traps because the caller-site ABI depends on them.
+        if !(block.term is .Trap { kind: .AssertionFailed, origin: .None } | .Trap { kind: .RequiresViolation }) {
+            return false
+        }
+    }
+    true
+}
+
+priv fn rust_bir_function_target_gap(f: compiler.BirFunction, prog: blood.query.ClosedBundle, row: u64) -> Option<str> {
+    if f.target_features != 0u16 { return .Some("checked function CPU target features") }
+    if f.target_mask == 255u8 { return .None }
+    let .Some(symbol) = f.export_name else { return .Some("C export missing for checked function OS target mask") }
+    if !blood.export_name_ok(symbol) || f.target_mask == 0u8 || f.target_mask > blood.TARGET_OS_MASK {
+        return .Some("contradictory checked C export name or OS target mask")
+    }
+    let on = compiler.target_from_triple(prog.target) ?? return .Some("unrecognized closed target for an OS-restricted C export")
+    let bit = blood.target_os_bit(compiler.target_os_tag(on))
+    if (f.target_mask & bit) != 0u8 {
+        if f.signal_safe || blood.internal_runtime_symbol(symbol) {
+            return .Some("OS-restricted hidden C export has no checked wrapper rule")
+        }
+        // Only the macOS Program linker has a checked visibility policy here.
+        if !(compiler.target_profile(on).os is .MacOs) || !(prog.entry is .Main)
+            || !(prog.entry_abi is .Program) || !(prog.rt_mode is .Program)
+        {
+            return .Some("OS-restricted C export requires checked macOS program link visibility")
+        }
+        return .None
+    }
+    if row >= prog.units.len() { return .Some("missing closed unit for excluded C export") }
+    let id = prog.units[row].id
+    for root in prog.native_roots {
+        if root == id { return .Some("excluded C export is still a closed native root") }
+    }
+    if !rust_bir_target_cut_traps(f) { return .Some("excluded C export lacks its checked native trap body") }
+    .None
+}

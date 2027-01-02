@@ -1,0 +1,8 @@
+namespace probe;
+
+@c_fn("probe_target_word")
+@target(os: "windows")
+@inline(never)
+priv fn target_word(n: u32) -> u32 { n + 3u32 }
+
+pub fn main() -> u8 { target_word(58u32.black_box()).to_u8() }

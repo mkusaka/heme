@@ -1,0 +1,34 @@
+/// Record the native link policy for checked C thunks emitted into a program.
+namespace blood.drive;
+
+priv enum RustBirNativeExportLinkage { Hide, KeepDev }
+priv struct RustBirNativeExportRoot { symbol: str, site: str, linkage: RustBirNativeExportLinkage }
+
+priv fn rust_bir_remember_native_export(mut work: RustBirWork, u: RustBirUnit, symbol: str, signal_safe: bool, site: str) fails { HostRefusal } {
+    let .Some(purpose) = work.native_export_purpose else { return }
+    let .Some(data) = work.physical else { fail HostRefusal { text: "$site: emitted C export has no checked export index" } }
+    if data.c_exports.get_cloned(symbol) != .Some(u.row) {
+        fail HostRefusal { text: "$site: emitted C export '$symbol' contradicts the checked export index" }
+    }
+    // In-image C entry points stay hidden. Native Release dead stripping must
+    // remain free to remove an unreferenced public thunk, even under Cargo debug.
+    let linkage: RustBirNativeExportLinkage = if signal_safe || blood.internal_runtime_symbol(symbol) { .Hide }
+        else if purpose is .Dev { .KeepDev }
+        else { return }
+    work.native_exports.push(RustBirNativeExportRoot { symbol: symbol.clone(), site: site.clone(), linkage })
+}
+
+priv fn rust_bir_native_export_link_args(mut args: Vec<str>, roots: Vec<RustBirNativeExportRoot>, apple: bool) fails { HostRefusal } {
+    let seen = Set.new<str>()
+    for root in roots {
+        let symbol = root.symbol
+        if !blood.export_name_ok(symbol) || (root.linkage is .KeepDev && blood.internal_runtime_symbol(symbol)) {
+            fail HostRefusal { text: "${root.site}: invalid C export link receipt '$symbol'" }
+        }
+        if !seen.insert(symbol.clone()) { fail HostRefusal { text: "${root.site}: duplicate emitted C export '$symbol'" } }
+        if apple {
+            let flag = if root.linkage is .Hide { "-unexported_symbol" } else { "-u" }
+            args.push("-Wl,$flag,_$symbol")
+        }
+    }
+}

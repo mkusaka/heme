@@ -9,7 +9,7 @@ diff --git a/compiler/drive/qv2/artifacts.blood b/compiler/drive/qv2/artifacts.b
 
  /// Where [[qv2_artifacts]] stages emitted objects: `$db/k2-objects` for writable incremental
  /// builds, or disposable scratch (bypassing object receipts) for `--frozen` and cold-oracle runs.
-@@ -1494,6 +1494,31 @@ fn qv2_artifacts(
+@@ -1494,6 +1494,32 @@ fn qv2_artifacts(
              let prog = try { cs.closed_with_link(root.product, link)? } catch {
                  why => fail HostRefusal { text: "${root.name}: ${qv2_query_fault_text(why)}" }
              }
@@ -27,8 +27,9 @@ diff --git a/compiler/drive/qv2/artifacts.blood b/compiler/drive/qv2/artifacts.b
 +                release_session_for_emit(mut cs, mut link)
 +                let host_target: Option<compiler.RustBirHostTarget> = if rust_mode == "layouts" { .None } else { rust_bir_native_host_target(prog.target) }
 +                let rust = if rust_mode == "1" {
-+                    let text = rust_bir_program(prog, sources, strict_entry, host_target)?
-+                    rust_bir_native_link(prog, root.native, out, root.path, mut disk)?
++                    let purpose: blood.drive_core.EmitPurpose = if dev { .Dev } else { .Release }
++                    let text = rust_bir_program(prog, sources, strict_entry, host_target, purpose)?
++                    rust_bir_native_link(prog, root.native, text.native_exports, out, root.path, mut disk)?
 +                    text
 +                } else if rust_mode == "layouts" {
 +                    rust_bir_layout_witnesses(prog, sources)?

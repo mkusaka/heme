@@ -1,0 +1,5 @@
+Package {
+    name: "probe"
+    entry: "probe.main"
+    ffi: Ffi { symbols: ["blood_rt_probe_public"] }
+}
