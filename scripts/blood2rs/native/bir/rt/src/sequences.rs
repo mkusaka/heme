@@ -34,10 +34,32 @@ impl<T> Slice<T> {
     }
 }
 
+impl P<u8> {
+    /// The native one-byte `BufFilled` initialization after successful allocation.
+    pub fn fill_bytes(self, byte: u8, count: usize) {
+        if count == 0 {
+            return;
+        }
+        // SAFETY: Checked BufFilled has allocated a live, exclusively writable extent
+        // of at least `count` bytes. Boolean inputs have already been normalized to 0/1.
+        unsafe { self.as_raw().write_bytes(byte, count) }
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::Slice;
     use crate::Slot;
+
+    #[test]
+    fn byte_fill_writes_only_the_requested_extent() {
+        let slot = Slot::<[u8; 5]>::uninit();
+        let ptr = slot.ptr();
+        ptr.write([0x11; 5]);
+        ptr.project::<u8>(1).fill_bytes(0xfe, 3);
+        ptr.project::<u8>(5).fill_bytes(0x55, 0);
+        assert_eq!(ptr.read(), [0x11, 0xfe, 0xfe, 0xfe, 0x11]);
+    }
 
     #[test]
     fn ordinary_empty_sequences_share_the_native_sentinel() {
