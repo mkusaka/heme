@@ -1,0 +1,25 @@
+namespace probe;
+
+@inline(never)
+fn probe_word(key: u64) -> u64 {
+    let text = "abacaba_xy_abababacaba"
+    let needle = match key & 7u64 {
+        0u64 => "ab",
+        1u64 => "ac",
+        2u64 => "yz",
+        3u64 => "aba",
+        4u64 => "bay",
+        5u64 => "_xy",
+        6u64 => "bab",
+        _ => "zz",
+    }
+    std.text.find_sub_in(text, 0u64, text.len(), needle) ?? text.len()
+}
+
+pub fn main() -> u8 {
+    let sum = 0u64
+    for key in 0u64..8u64 {
+        sum = sum.wrapping_add(probe_word(std.u64.black_box(key)))
+    }
+    sum.to_u8()
+}
