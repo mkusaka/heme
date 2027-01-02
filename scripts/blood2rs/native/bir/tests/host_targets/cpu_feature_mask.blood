@@ -1,0 +1,13 @@
+namespace probe;
+
+pub fn main() -> u8 {
+    let bits = 0u8
+    if std.cpu.has_avx512_v4() { bits |= 1u8 }
+    if std.cpu.has_avx512_vnni() { bits |= 2u8 }
+    if std.cpu.has_avx512_vbmi2() { bits |= 4u8 }
+    if std.cpu.has_avx512_bitalg() { bits |= 8u8 }
+    if std.cpu.has_avx512_vbmi() { bits |= 16u8 }
+    if std.cpu.has_aes() { bits |= 32u8 }
+    if std.cpu.has_vaes() { bits |= 64u8 }
+    bits
+}
