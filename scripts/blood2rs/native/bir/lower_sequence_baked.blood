@@ -1,0 +1,49 @@
+/// A constant buffer read follows the native baker's relocation rather than
+/// materializing a mutable or independently allocated copy of the constant.
+namespace blood.drive;
+
+priv fn rust_bir_baked_buf_field(data: RustBirLayouts, ty: u32, field: u64, site: str) -> u32 fails { HostRefusal } {
+    let m = data.tables.module
+    match m.types[ty.to_u64()] {
+        .Tuple { items } if field < items.len() => items[field]
+        .Struct { def } => {
+            let r = compiler.struct_at(m, def) ?? fail HostRefusal { text: "$site: missing baked buffer struct layout" }
+            let fields = m.structs[r.to_u64()].fields
+            if field >= fields.len() { fail HostRefusal { text: "$site: baked buffer projection lacks checked field $field" } }
+            fields[field].ty
+        }
+        _ => fail HostRefusal { text: "$site: baked buffer projection lacks checked field $field" }
+    }
+}
+
+priv fn rust_bir_baked_buf_get(mut work: RustBirWork, prog: blood.query.ClosedBundle, c: RustBirPlaceCtx, dst: u32, def: u32, fields: Vec<u64>, index: u32, bounds: compiler.Bounds) -> str fails { HostRefusal } {
+    let len = rust_bir_const_buf_len(prog, work, c.u, def, fields, c.site)?
+    let h = prog.units[c.u.row].unit.refs[def.to_u64()] ?? fail HostRefusal { text: "${c.site}: unresolved baked BIR buffer reference" }
+    let row = work.index.consts.get_cloned(h) ?? fail HostRefusal { text: "${c.site}: missing baked BIR buffer row" }
+    let dst_ty = c.f.reg_types[dst.to_u64()]
+    rust_bir_plain(c, dst_ty, "constant buffer element retain")?
+    let data = work.physical ?? fail HostRefusal { text: "${c.site}: missing baked BIR buffer layout" }
+    let ty = data.consts[row]
+    let off = 0u64
+    for i in fields {
+        let offsets = data.shapes[ty.to_u64()].fields
+        if i >= offsets.len() { fail HostRefusal { text: "${c.site}: baked BIR buffer field $i lacks a physical layout" } }
+        let step = offsets[i] ?? fail HostRefusal { text: "${c.site}: baked BIR buffer field $i lacks a physical offset" }
+        if step > std.u64.MAX - off { fail HostRefusal { text: "${c.site}: baked BIR buffer offset overflow" } }
+        off += step
+        ty = rust_bir_baked_buf_field(data, ty, i, c.site)?
+    }
+    let .Buf { elem } = data.tables.module.types[ty.to_u64()] else { fail HostRefusal { text: "${c.site}: baked BIR projection is not a buffer" } }
+    if elem != rust_bir_global_type(data, c.u.row, dst_ty) { fail HostRefusal { text: "${c.site}: baked BIR buffer element does not match destination" } }
+    let baked = match work.baked.get_cloned(row) {
+        .Some(known) => move known
+        .None => {
+            let nom = blood.link.DirectEmitEnv.of_nominals(prog.nominals)
+            let fresh = rust_baked_render(mut work.baked_text, prog, nom, row, c.site)?
+            work.baked.insert(row, fresh.clone())
+            fresh
+        }
+    }
+    let guard = if bounds is .Proved { "" } else { rust_bir_index_guard(rust_bir_bounds_message(c), "idx", "${len}u64") }
+    "{ let idx = ${rust_bir_reg(index)}; $guard let base = rt::P::from_raw((&raw const ${baked.name}).cast_mut()); base.project::<B2T$ty>($off).read().data.element(idx as usize).read() }"
+}

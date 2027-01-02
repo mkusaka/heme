@@ -23,17 +23,69 @@ priv fn rust_bir_empty_data(mut work: RustBirWork, c: RustBirPlaceCtx, elem: u32
 
 priv fn rust_bir_sequence_slice(mut work: RustBirWork, prog: blood.query.ClosedBundle, c: RustBirPlaceCtx, place: compiler.BirPlace, elem: u32, lo: u32, hi: u32, writable: bool, bounds: compiler.Bounds) -> str fails { HostRefusal } {
     let (ptr, ty) = rust_bir_place(c, place)?
+    let source = ty
+    if !writable {
+        while c.types[source.to_u64()] is .View { elem: referent } && !rust_bir_wide_view(c.types, referent) { source = referent }
+    }
+    match c.types[source.to_u64()] {
+        .Array { elem: item, .. } | .Buf { elem: item } if elem == item => ()
+        _ => fail HostRefusal { text: "${c.site}: BIR slice element does not match the checked sequence place" }
+    }
     let elem_rust = rust_bir_place_type(c, elem)?
     let empty = rust_bir_empty_data(mut work, c, elem)?
     if !(writable && c.types[ty.to_u64()] is .Buf) {
         return rust_bir_buf_slice(c, place, elem_rust, empty, lo, hi, writable, bounds)?
     }
-    let (_, item) = rust_bir_buf_place(c, place, false)?
-    if item != elem { fail HostRefusal { text: "${c.site}: contradictory BIR writable slice element type" } }
     let detach = rust_bir_buf_detach_plain(mut work, prog, c, elem)?
     let trap = rust_bir_trap(c.u, c.origin, .BoundsCheck)
     let guard = if bounds is .Proved { "" } else { "if lo > hi || hi > header.len { $trap; }" }
     "{ let home = $ptr; let mut header = home.read(); let lo = ${rust_bir_reg(lo)}; let hi = ${rust_bir_reg(hi)}; $guard let data = if header.len == 0 { $empty } else { $detach header.data.element(lo as usize) }; rt::Slice { data, len: hi - lo } }"
+}
+
+priv fn rust_bir_try_push_result(mut data: RustBirLayouts, ty: u32, variant: u32, item: u32, item_size: u64, site: str) -> str fails { HostRefusal } {
+    let (_, layout) = rust_bir_enum_layout(mut data, ty, site)?
+    if layout.encoding is .Tagged {
+        let text = rust_bir_blank_aggregate(mut data, ty, true, site)?
+        text.push("rt::write_field(&mut result, 0, ${rust_bir_bits(layout.tag, variant.to_u64())}); ")
+        if variant == 1 && item_size != 0 {
+            let off = compiler.rust_bir_variant_field_offset(data.tables.module, mut data.memo, ty, 1, 0) ?? fail HostRefusal { text: "$site: missing checked push result payload offset" }
+            text.push("rt::write_field(&mut result, $off, ${rust_bir_reg(item)}); ")
+        }
+        text.push("result }")
+        return text
+    }
+    let regs: Vec<u32> = if variant == 1 && item_size != 0 { [item] } else { [] }
+    rust_bir_make_variant(mut data, ty, variant, regs, site)?
+}
+
+priv fn rust_bir_buf_try_push(mut work: RustBirWork, c: RustBirPlaceCtx, dst: u32, enum_hash: u32, place: compiler.BirPlace, item: u32) -> str fails { HostRefusal } {
+    let (ptr, elem) = rust_bir_buf_place(c, place, false)?
+    rust_bir_plain(c, elem, "push-within-cap element transfer")?
+    let ret = c.f.reg_types[dst.to_u64()]
+    if elem != c.f.reg_types[item.to_u64()] || !(c.types[ret.to_u64()] is .Enum { def } && def == enum_hash) {
+        fail HostRefusal { text: "${c.site}: contradictory BIR push-within-cap operand types" }
+    }
+    let (size, _) = rust_bir_growth_layout(mut work, c, elem)?
+    let data = std.mem.take(mut work.physical) ?? fail HostRefusal { text: "${c.site}: missing checked push result layout" }
+    let result: Result<str, HostRefusal> = try {
+        let ty = rust_bir_global_type(data, c.u.row, ret)
+        let m = data.tables.module
+        let (def, _) = rust_bir_enum_layout(mut data, ty, c.site)?
+        let row = compiler.enum_at(m, def) ?? fail HostRefusal { text: "${c.site}: missing checked push result enum" }
+        let ed = m.enums[row.to_u64()]
+        if !(ed.repr is .Default) || ed.variants.len() != 2 || ed.variants[0].fields.len() != 1 || ed.variants[1].fields.len() != 1 || compiler.is_cell(ed, m, 0) || compiler.is_cell(ed, m, 1) {
+            fail HostRefusal { text: "${c.site}: push-within-cap requires a checked inline two-variant result" }
+        }
+        if !(m.types[ed.variants[0].fields[0].ty.to_u64()] is .Unit) || ed.variants[1].fields[0].ty != rust_bir_global_type(data, c.u.row, elem) {
+            fail HostRefusal { text: "${c.site}: contradictory BIR push-within-cap result payload" }
+        }
+        let ok = rust_bir_try_push_result(mut data, ty, 0, item, size, c.site)?
+        let err = rust_bir_try_push_result(mut data, ty, 1, item, size, c.site)?
+        let store = if size == 0 { "" } else { "header.data.element(header.len as usize).write(${rust_bir_reg(item)});" }
+        "{ let home = $ptr; let header = home.read(); if header.len < header.cap { $store home.set_len(header.len + 1); $ok } else { $err } }"
+    }
+    work.physical = .Some(move data)
+    match move result { .Ok(code) => move code, .Err(why) => fail why }
 }
 
 priv fn rust_bir_buf_set(mut work: RustBirWork, prog: blood.query.ClosedBundle, c: RustBirPlaceCtx, place: compiler.BirPlace, index: u32, reg: u32, bounds: compiler.Bounds) -> str fails { HostRefusal } {

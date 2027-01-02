@@ -1,4 +1,4 @@
-/// Scalar `BufFilled` keeps Blood's separate zeroed and exact allocation paths.
+/// Plain `BufFilled` keeps Blood's separate zeroed and exact allocation paths.
 namespace blood.drive;
 
 priv fn rust_bir_fill_allocator(mut work: RustBirWork, prog: blood.query.ClosedBundle, c: RustBirPlaceCtx, name: str, size: u64, align: u64) -> str fails { HostRefusal } {
@@ -14,13 +14,14 @@ priv fn rust_bir_buf_filled(mut work: RustBirWork, prog: blood.query.ClosedBundl
     if c.f.reg_types[elem.to_u64()] != elem_ty {
         fail HostRefusal { text: "${c.site}: contradictory BIR fill element type" }
     }
+    rust_bir_plain(c, elem_ty, "buffer fill element retain")?
     let (size, align) = rust_bir_growth_layout(mut work, c, elem_ty)?
     let zero = match c.types[elem_ty.to_u64()] {
         .Unit => ""
         .Bool => "!value"
         .Scalar { scalar: .F32 | .F64 } => "value.to_bits() == 0"
         .Scalar { scalar } if !(scalar is .F16) => "value == 0"
-        _ => fail HostRefusal { text: "${c.site}: BIR fill requires aggregate initialization and retain rules" }
+        _ => rust_bir_fill_zero_aggregate(mut work, c, elem_ty, elem, size)
     }
     let exact_alloc = rust_bir_fill_allocator(mut work, prog, c, "std.rt.buf_alloc_exact_buf", size, align)?
     let init = if size == 0 { "" } else { "for i in 0..count { ptr.element(i as usize).write(value); }" }
