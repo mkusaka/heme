@@ -1,0 +1,34 @@
+namespace probe;
+
+struct OwnedArg { start: u8, text: str }
+struct Item { arg: OwnedArg, sibling: str }
+struct Inbox { pending: Option<Item>, code: u8 }
+
+@inline(never)
+fn settle(mut inbox: Inbox, send: fn(move OwnedArg) -> u8) {
+    let pending = move inbox.pending
+    inbox.pending = .None
+    if pending is .Some(item) {
+        let reply = send(move item.arg)
+        inbox.code = reply + item.sibling.len().to_u8()
+    }
+}
+
+@inline(never)
+fn consume(move arg: OwnedArg) -> u8 {
+    arg.start + arg.text.byte(1u64) + arg.text.len().to_u8()
+}
+
+pub fn main() -> u8 {
+    let text = std.text.concat("ABCDEFGHIJKLMNOPQRSTUVWXYZ", "0123456789")
+    let sibling = std.text.concat("abcdefghijklmnopqrstuvwxyz", "9876543210")
+    let pending = Option<Item>.Some(Item {
+        arg: OwnedArg { start: std.u8.black_box(5u8), text: move text },
+        sibling: move sibling,
+    })
+    let inbox = Inbox { pending: move pending, code: 0u8 }
+    settle(mut inbox, consume)
+    if !(inbox.pending is .None) { return 1u8 }
+    settle(mut inbox, consume)
+    inbox.code
+}

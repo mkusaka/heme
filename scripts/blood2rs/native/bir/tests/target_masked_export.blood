@@ -1,0 +1,20 @@
+namespace probe;
+
+@c_fn("probe_target_word")
+@target(os: "macos")
+@inline(never)
+priv fn target_word(n: u32) -> u32 { n + 3u32 }
+
+@target(os: "macos")
+shareable extern service Native {
+    fn word(n: u32) -> u32 = "probe_target_word"
+}
+
+pub fn main() -> u8 {
+    if std.os.target() is .MacOs {
+        let input = 58u32.black_box()
+        let direct = target_word(input)
+        let from_c = provide { Native } { Native.word(input) }
+        if direct == from_c { direct.to_u8() } else { 1u8 }
+    } else { 61u8 }
+}

@@ -5,7 +5,7 @@ namespace blood.drive;
 @derive(std.Json)
 priv struct RustBirNativeLink { linker: str, args: Vec<str>, macos_deployment_target: str, macos_sdk_root: str }
 
-priv fn rust_bir_native_link(prog: blood.query.ClosedBundle, spec: blood.emit.NativeLinkSpec, out: str, site: str, mut disk: blood.drive_core.Disk) needs { std.os.Libc, std.sys.Fs } fails { HostRefusal } {
+priv fn rust_bir_native_link(prog: blood.query.ClosedBundle, spec: blood.emit.NativeLinkSpec, exports: Vec<RustBirNativeExportRoot>, out: str, site: str, mut disk: blood.drive_core.Disk) needs { std.os.Libc, std.sys.Fs } fails { HostRefusal } {
     if prog.target != blood.drive_core.host_target_triple() { fail HostRefusal { text: "$site: Rust BIR native link requires the host target; closed target is ${prog.target}" } }
     let target = try { blood.drive_core.Target.parse_or_host(prog.target)? } catch { _ => fail HostRefusal { text: "$site: invalid native target ${prog.target}" } }
     let apple = target.is_apple()
@@ -54,6 +54,16 @@ priv fn rust_bir_native_link(prog: blood.query.ClosedBundle, spec: blood.emit.Na
         }
         for arg in blood.drive_core.link_plan_args(inputs) { args.push(arg.clone()) }
     }
+    if apple && linker == "" && exports.len() != 0 {
+        // The export flags are driver arguments. Cargo needs the same checked driver even
+        // when the package has no native objects, archives or flags of its own.
+        linker = try { blood.drive_core.cc_program_for_link(target, .Executable, .None)? } catch { _ => fail HostRefusal { text: "$site: no native C linker for ${prog.target}" } }
+        let cc = try { blood.emit.cc_identity_from_digest(blood.emit.emit_cc_digest_for(linker, prog.target, .Release, .Executable)?) } catch {
+            _ => fail HostRefusal { text: "$site: cannot identify the native C compiler '$linker'" }
+        }
+        deployment = blood.emit.rust_bir_native_macos_deployment(target, .Some(move cc)) ?? fail HostRefusal { text: "$site: native C compiler has no resolved macOS deployment target for export visibility" }
+    }
+    rust_bir_native_export_link_args(mut args, exports, apple)?
     let manifest = std.json.encode(RustBirNativeLink { linker: move linker, args: move args, macos_deployment_target: move deployment, macos_sdk_root: move sdk })
     try { std.sys.Fs.write_atomic("$out.native.json", std.bytes.of_str(manifest))? } catch {
         _ => fail HostRefusal { text: "$site: cannot write native link arguments for $out" }

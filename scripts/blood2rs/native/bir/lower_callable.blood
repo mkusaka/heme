@@ -59,7 +59,7 @@ priv fn rust_bir_callable_inst(mut out: str, mut work: RustBirWork, prog: blood.
             }
             rust_bir_make_callable(mut out, mut work, prog, ctx, dst, code, captures, env_name)?
         }
-        .CallFn { dst, callee, args } => rust_bir_emit_indirect_call(mut out, work, ctx, dst, callee, args, at)?,
+        .CallFn { dst, callee, args } => rust_bir_emit_indirect_call(mut out, mut work, prog, ctx, dst, callee, args, at)?,
         _ => return false
     }
     true

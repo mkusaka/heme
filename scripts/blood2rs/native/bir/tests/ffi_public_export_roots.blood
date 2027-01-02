@@ -1,0 +1,7 @@
+namespace probe;
+
+@c_fn("blood_rt_probe_public")
+@inline(never)
+priv fn public_word(n: u32) -> u32 { n + 3u32 }
+
+pub fn main() -> u8 { public_word(58u32.black_box()).to_u8() }
