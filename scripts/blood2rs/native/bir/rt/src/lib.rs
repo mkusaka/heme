@@ -19,6 +19,9 @@ pub mod ownership;
 pub mod park;
 mod places;
 pub mod process;
+#[cfg(unix)]
+pub mod recursive_cell;
+pub mod recursive_drop;
 mod sequences;
 mod static_data;
 pub mod thread;

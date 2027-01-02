@@ -1,0 +1,11 @@
+namespace probe;
+
+@inline(never)
+fn load(bytes: [u8], offset: u64) -> u8 {
+    std.bytes.load_u64_le(bytes, offset).to_u8()
+}
+
+pub fn main() -> u8 {
+    let bytes: [u8; 10] = [1u8; 10]
+    load(bytes[0..10], std.u64.MAX)
+}

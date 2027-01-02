@@ -1,0 +1,35 @@
+namespace probe;
+
+fn narrow(x: i8) -> u8 {
+    match x { -128i8 => 11u8, -1i8 => 12u8, 0i8 => 13u8, 127i8 => 14u8, _ => 15u8 }
+}
+
+fn signed(x: i64) -> u8 {
+    match x {
+        -9223372036854775808i64 => 21u8,
+        -1i64 => 22u8,
+        0i64 => 23u8,
+        9223372036854775807i64 => 24u8,
+        _ => 25u8,
+    }
+}
+
+fn unsigned(x: u64) -> u8 {
+    match x {
+        0u64 => 31u8,
+        1u64 => 32u8,
+        9223372036854775808u64 => 33u8,
+        18446744073709551615u64 => 34u8,
+        _ => 35u8,
+    }
+}
+
+pub fn main() -> u8 {
+    if narrow(std.i8.black_box(-128i8)) != 11u8 { return 1u8 }
+    if narrow(std.i8.black_box(-127i8)) != 15u8 { return 2u8 }
+    if signed(std.i64.black_box(-9223372036854775808i64)) != 21u8 { return 3u8 }
+    if signed(std.i64.black_box(-9223372036854775807i64)) != 25u8 { return 4u8 }
+    if unsigned(std.u64.black_box(18446744073709551615u64)) != 34u8 { return 5u8 }
+    if unsigned(std.u64.black_box(18446744073709551614u64)) != 35u8 { return 6u8 }
+    37u8
+}

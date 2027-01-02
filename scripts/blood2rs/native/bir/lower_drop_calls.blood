@@ -1,0 +1,82 @@
+/// Owning by-value call operands acquire their native argument homes before
+/// other arguments evaluate trapping projections. The call still takes plain bits.
+namespace blood.drive;
+
+priv struct RustBirArgHome { prelude: str, value: str }
+priv struct RustBirStagedArgs { homes: Map<u64, RustBirArgHome> = Map.new() }
+
+priv fn rust_bir_same_call_arg(a: compiler.BirCallArg, b: compiler.BirCallArg) -> bool {
+    match (a, b) {
+        (.ByValue { reg, convention }, .ByValue { reg: r, convention: k }) => reg == r && convention == k
+        (.ByPlace { place, convention }, .ByPlace { place: p, convention: k }) => place == p && convention == k
+        _ => false
+    }
+}
+
+priv fn rust_bir_call_move_stage(prog: blood.query.ClosedBundle, mut work: RustBirWork,
+    c: RustBirPlaceCtx, at: compiler.InstPosition, args: Vec<compiler.BirCallArg>,
+) -> Option<RustBirStagedArgs> fails { HostRefusal } {
+    let .Some(own) = c.f.counted else { fail HostRefusal { text: "${c.site}: call has no solved BIR ownership" } }
+    let bi = rust_bir_ownership_block(c.f, at, c.site)?
+    let inst = c.f.blocks[bi].insts[at.index]
+    let (actual, callee) = match inst.op {
+        .Call { args, .. } => (args, Option<u32>.None)
+        .CallFn { callee, args, .. } => (args, Option.Some(callee))
+        _ => fail HostRefusal { text: "${c.site}: BIR call staging names a non-call instruction" }
+    }
+    if actual.len() != args.len() || inst.origin != at.origin {
+        fail HostRefusal { text: "${c.site}: contradictory BIR call position or argument count" }
+    }
+    let info = own.blocks[bi].insts[at.index]
+    let stage = RustBirStagedArgs {}
+    for i in 0..args.len() {
+        if !rust_bir_same_call_arg(actual[i], args[i]) {
+            fail HostRefusal { text: "${c.site}: contradictory BIR call argument $i" }
+        }
+        let .ByValue { reg, convention: .Move } = actual[i] else { continue }
+        if reg.to_u64() >= c.f.reg_types.len() { fail HostRefusal { text: "${c.site}: missing BIR Move argument register $reg" } }
+        let ty = c.f.reg_types[reg.to_u64()]
+        if !rust_bir_owned_value(c, ty) || rust_bir_immortal_reg(c.f, reg) { continue }
+        if callee == .Some(reg) { fail HostRefusal { text: "${c.site}: BIR indirect callee also used as a managed Move operand" } }
+        if info.single_use_dead.contains(reg) && !own.regs[reg.to_u64()].borrowed { continue }
+        let retain = rust_bir_slot_glue(prog, mut work, c, ty, "arg_hold_$i.ptr()", c.site, .Retain)?
+        stage.homes.insert(i, RustBirArgHome {
+            prelude: "let arg_hold_$i = rt::Slot::with(${rust_bir_reg(reg)}); $retain ",
+            value: "arg_hold_$i.ptr().read()",
+        })
+    }
+    if stage.homes.len() == 0 { .None } else { .Some(move stage) }
+}
+
+priv fn rust_bir_call_cleanup(mut out: str, mut work: RustBirWork, prog: blood.query.ClosedBundle,
+    c: RustBirPlaceCtx, own: compiler.FnOwnership, info: compiler.InstOwnership,
+    dst: u32, args: Vec<compiler.BirCallArg>, callee: Option<u32>, checked_stage: bool,
+) fails { HostRefusal } {
+    if callee == .Some(dst) && rust_bir_owned_value(c, c.f.reg_types[dst.to_u64()]) {
+        fail HostRefusal { text: "${c.site}: BIR indirect call output aliases its managed callee" }
+    }
+    for arg in args {
+        if arg is .ByPlace { place, convention: .Move } && rust_bir_owned_value(c, compiler.place_ty(c.f, place)) {
+            fail HostRefusal { text: "${c.site}: managed by-place move requires call ownership staging" }
+        }
+        if arg is .ByValue { reg, convention: .Move } && rust_bir_owned_value(c, c.f.reg_types[reg.to_u64()]) {
+            if reg == dst { fail HostRefusal { text: "${c.site}: managed call output aliases its move operand" } }
+            if callee == .Some(reg) { fail HostRefusal { text: "${c.site}: BIR indirect callee also used as a managed Move operand" } }
+            if info.single_use_dead.contains(reg) && !own.regs[reg.to_u64()].borrowed {
+                out.push("            ${rust_bir_clear_header_reg(c, own, reg)}\n")
+            } else if !checked_stage && !rust_bir_immortal_reg(c.f, reg) {
+                // Only the actual rendered staging prelude can establish another owner.
+                fail HostRefusal { text: "${c.site}: BIR call needs retain glue for a managed by-value argument" }
+            }
+        }
+    }
+    for reg in info.dead_uses {
+        if callee != .Some(reg) && (!info.single_use_dead.contains(reg) || compiler.only_lent_by_value(args, reg)) {
+            rust_bir_kill_header_reg(mut out, mut work, prog, c, own, reg)?
+        }
+    }
+    // The native indirect caller drops its environment after argument cleanup.
+    if callee is .Some(reg) && info.dead_uses.contains(reg) {
+        rust_bir_kill_header_reg(mut out, mut work, prog, c, own, reg)?
+    }
+}

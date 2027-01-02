@@ -11,11 +11,15 @@ work=$(realpath "$4")
 here=$(cd "$(dirname "$0")" && pwd)
 export BLOOD_CACHE_DIR="$work/cache" TMPDIR="$work/tmp" BLOOD_BACKTRACE=0
 mkdir "$TMPDIR"
-cp -R "$here/tests/host_ffi_handles" "$work/case"
-cd "$work/case"
-git init -q
-printf 'Workspace { toolchain: "0.0.28", members: ["std", "."] }\n' > workspace.blood
-cp -R "$std" ./std
+unset BIR_HANDLE_MODE
+
+fixture() {
+    cp -R "$here/tests/$1" "$work/$1"
+    cd "$work/$1"
+    git init -q
+    printf 'Workspace { toolchain: "0.0.28", members: ["std", "."] }\n' > workspace.blood
+    cp -R "$std" ./std
+}
 
 paired() {
     local expected=$1 out=$2 ref_rc=0 rs_rc=0
@@ -29,7 +33,22 @@ paired() {
     printf 'host_ffi_handles (%s): status %s and stdout/stderr match\n' "$out" "$rs_rc"
 }
 
+fixture host_ffi_handles
 paired 47 rust
-cp "$here/tests/host_unit/host_ffi_handle_null.blood" src/probe.blood
+cp "$here/tests/native_controls/handle_null.blood" src/probe.blood
 paired 101 rust-null
 grep -F 'assertion_failed' rs.err
+
+fixture host_ffi_export_handles
+"$here/inventory.sh" "$bir" bir-db probe.main coverage fragment
+paired 47 rust
+for control in param result some; do
+    ref_rc=0 rs_rc=0
+    BIR_HANDLE_MODE=$control ./reference >ref.out 2>ref.err || ref_rc=$?
+    BIR_HANDLE_MODE=$control ./rust/program >rs.out 2>rs.err || rs_rc=$?
+    diff -u ref.out rs.out
+    diff -u ref.err rs.err
+    grep -F 'assertion_failed' rs.err
+    [[ $ref_rc == 101 && $rs_rc == "$ref_rc" ]]
+    printf 'host_ffi_export_handles (%s): status %s and stdout/stderr match\n' "$control" "$rs_rc"
+done

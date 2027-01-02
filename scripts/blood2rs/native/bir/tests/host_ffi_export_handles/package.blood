@@ -1,0 +1,8 @@
+Package {
+    name: "probe"
+    entry: "probe.main"
+    ffi: Ffi {
+        symbols: ["native_handle_roundtrip", "native_blood_handle", "native_blood_optional_handle"]
+        common: Link { c_sources: ["native/handles.c"], c_flags: ["-std=c17"] }
+    }
+}

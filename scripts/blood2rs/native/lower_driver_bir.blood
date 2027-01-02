@@ -5,19 +5,70 @@ namespace heme_b2r_native
 @derive(std.Json)
 priv struct ConvertBirReceipt {path:str,entry:str,emitted:u64,closed:u64,mode:str,view_clones:u64}
 @derive(std.Json)
-priv struct ConvertBirNative {linker:str,args:Vec<str>}
+priv struct ConvertBirNative {
+    linker:str
+    args:Vec<str>
+    macos_deployment_target:Option<str>=.None
+    macos_sdk_root:Option<str>=.None
+}
+@derive(std.Json)
+priv struct ConvertBirCompilerRefusal {route:str,ok:bool,error:str,message:str}
+@derive(std.Json)
+priv struct ConvertBirCargoTarget {name:str,kind:Vec<str>,src_path:str}
+@derive(std.Json)
+priv struct ConvertBirCargoEvent {
+    reason:str
+    target:Option<ConvertBirCargoTarget>=.None
+    executable:Option<str>=.None
+    success:Option<bool>=.None
+}
 
-priv fn convert_bir_step(tool:ConvertTool,cwd:str,args:Vec<str>,env:Option<Vec<str>>=.None) -> str needs {std.sys.Fs,std.sys.Env,std.sys.Process,std.sys.Stdio} fails {ConvertFault} {
+priv enum ConvertProcessRefusal {
+    Bir{path:str}
+    Cargo{path:str}
+}
+
+priv fn convert_cargo_reports_failure(text:str) -> bool {
+    let finished=false
+    for line in std.text.split_views(text,"\n") {
+        if line=="" {continue}
+        if finished {return false}
+        let row=(try std.json.decode<ConvertBirCargoEvent>(line)).ok() ?? return false
+        if row.reason=="build-finished" {
+            if row.success!=.Some(false) {return false}
+            finished=true
+        }
+    }
+    finished
+}
+
+/// Preserve a concrete reported refusal, without fabricating source spans
+/// or treating crashes, truncated output or other subprocess errors as BIR.
+priv fn convert_save_process_refusal(record:ConvertProcessRefusal,text:str) needs {std.sys.Fs,std.sys.Stdio} {
+    let path=match record {
+        .Bir{path}=>{
+            let row=(try std.json.decode<ConvertBirCompilerRefusal>(text)).ok() ?? return
+            if row.ok || row.route!="query-v2" || row.error=="" || row.message=="" {return}
+            path.clone()
+        }
+        .Cargo{path}=>{
+            if !convert_cargo_reports_failure(text) {return}
+            path.clone()
+        }
+    }
+    if !(try std.sys.Fs.write_atomic(path,text)).is_ok() {std.sys.Stdio.eprintln("cannot retain process refusal receipt: $path")}
+}
+
+priv fn convert_bir_step(tool:ConvertTool,cwd:str,args:Vec<str>,env:Option<Vec<str>>=.None,refusal:Option<ConvertProcessRefusal>=.None) -> str needs {std.sys.Fs,std.sys.Env,std.sys.Process,std.sys.Stdio} fails {ConvertFault} {
     if std.sys.Env.var_non_empty("BLOOD_BIR_HEAVY") is .Some(_) {
         let scheduler=convert_tool("BLOOD_BIR_HEAVY","heavy")?
         let argv:Vec<str>=[tool.path.clone()]
         for arg in args {argv.push(arg.clone())}
-        verify_convert_tool(tool,"before invocation")?
-        let result=try convert_child(scheduler,cwd,argv,env,true)
-        verify_convert_tool(tool,"during invocation")?
-        return result.ok() ?? fail convert_fault("scheduled process refused: ${tool.path}")
+        return try {convert_child(scheduler,cwd,argv,env,true,refusal,.Some(tool.clone()))?}catch{
+            ConvertFault{reason}=>fail convert_fault("scheduled ${tool.path}: $reason")
+        }
     }
-    convert_child(tool,cwd,args,env,true)?
+    convert_child(tool,cwd,args,env,true,refusal)?
 }
 
 priv fn convert_bir_write(path:str,text:str) needs {std.sys.Fs} fails {ConvertFault} {
@@ -73,7 +124,52 @@ priv fn convert_bir_process_env(stage:str,cache:Option<str>,store:Option<str>) -
     env
 }
 
-priv fn convert_bir_native_cargo(out:str,workspace:str,manifest:ConvertBirNative) needs {std.sys.Fs,std.sys.Env} fails {ConvertFault} {
+/// Request an explicit native layout from Blood. The patched executable
+/// close also checks this target against the compiler's native target.
+priv fn convert_bir_host_target() -> str fails {ConvertFault} {
+    let cpu=std.os.host_arch_raw() ?? fail convert_fault("cannot identify the native CPU for BIR conversion")
+    let arch=if cpu is .Aarch64 {"aarch64"}else if cpu is .X86_64 {"x86_64"}else{fail convert_fault("unsupported native CPU for BIR conversion")}
+    let os=std.os.target()
+    if os is .MacOs {"$arch-apple-darwin"}
+    else if os is .Linux {"$arch-unknown-linux-gnu"}
+    else{fail convert_fault("the BIR Cargo driver has no rule for this native OS")}
+}
+
+priv fn convert_bir_deployment(target:str,receipt:Option<str>) -> str fails {ConvertFault} {
+    // Older compilers issued no deployment receipt. Never infer a version
+    // from the host SDK or from the name of the Rust target.
+    let version=receipt ?? return ""
+    let mac=target.ends_with("-apple-darwin")
+    if !mac && version=="" {return ""}
+    let parts=std.text.split_views(version,".")
+    if !mac || parts.len()<2u64 || parts.len()>3u64 {
+        fail convert_fault("invalid macOS deployment target in the native link receipt: $version")
+    }
+    for part in parts {
+        if part=="" {fail convert_fault("invalid macOS deployment target in the native link receipt: $version")}
+        for i in 0u64..part.len() {
+            if !std.text.is_ascii_digit(part.byte(i)) {fail convert_fault("invalid macOS deployment target in the native link receipt: $version")}
+        }
+    }
+    version.clone()
+}
+
+priv fn convert_bir_sdk_root(target:str,receipt:Option<str>) -> str needs {std.sys.Fs} fails {ConvertFault} {
+    let path=receipt ?? return ""
+    let mac=target.ends_with("-apple-darwin")
+    if !mac && path=="" {return ""}
+    if !mac || !path.starts_with("/") || path=="/" {
+        fail convert_fault("invalid macOS SDK root in the native link receipt: $path")
+    }
+    let resolved=std.sys.Fs.resolve(path) ?? fail convert_fault("cannot resolve the compiler-selected macOS SDK: $path")
+    let info=std.sys.Fs.lstat(resolved) ?? fail convert_fault("cannot inspect the compiler-selected macOS SDK: $resolved")
+    if !(info.kind is .Dir) || resolved=="/" {fail convert_fault("invalid compiler-selected macOS SDK: $resolved")}
+    resolved
+}
+
+priv fn convert_bir_native_cargo(out:str,workspace:str,target:str,manifest:ConvertBirNative) needs {std.sys.Fs,std.sys.Env} fails {ConvertFault} {
+    let deployment=convert_bir_deployment(target,manifest.macos_deployment_target)?
+    let sdk=convert_bir_sdk_root(target,manifest.macos_sdk_root)?
     if manifest.linker=="" && manifest.args.len()!=0u64 {fail convert_fault("native link receipt has arguments without a linker")}
     let arguments=""
     for arg in manifest.args {
@@ -88,6 +184,7 @@ priv fn convert_bir_native_cargo(out:str,workspace:str,manifest:ConvertBirNative
         else {arguments.push("arg\t$arg\n")}
     }
     let cargo_linker=""
+    let config=""
     if manifest.linker!="" {
         let requested=manifest.linker.clone()
         let linker=if requested.starts_with("/") {requested.clone()}else if requested.contains("/") {std.path.join(workspace,requested)}else{
@@ -98,14 +195,40 @@ priv fn convert_bir_native_cargo(out:str,workspace:str,manifest:ConvertBirNative
             let ch=linker.byte(i)
             if ch<32u8 || ch==127u8 {fail convert_fault("native linker path cannot be represented losslessly in Cargo config")}
         }
-        convert_bir_dir("$out/.cargo")?
-        convert_bir_write("$out/.cargo/config.toml","[target.'cfg(all())']\nlinker = ${std.json.encode(linker)}\n")?
+        config.push("[target.'cfg(all())']\nlinker = ${std.json.encode(linker)}\n")
         cargo_linker=linker.clone()
     }
+    if deployment!="" || sdk!="" {
+        config.push("[env]\n")
+        if deployment!="" {config.push("MACOSX_DEPLOYMENT_TARGET = { value = ${std.json.encode(deployment)}, force = true }\n")}
+        if sdk!="" {config.push("SDKROOT = { value = ${std.json.encode(sdk)}, force = true }\n")}
+    }
+    if config!="" {
+        convert_bir_dir("$out/.cargo")?
+        convert_bir_write("$out/.cargo/config.toml",config)?
+    }
+    convert_bir_write("$out/bir-target.txt",target)?
+    convert_bir_write("$out/macos-deployment-target.txt",deployment)?
+    convert_bir_write("$out/macos-sdk-root.txt",sdk)?
     convert_bir_write("$out/native-linker.txt",cargo_linker)?
     convert_bir_write("$out/native-link.txt",arguments)?
     let build="#![forbid(unsafe_code)]
 fn main() {
+    println!(\"cargo::rerun-if-changed=bir-target.txt\");
+    let target = include_str!(\"bir-target.txt\");
+    assert_eq!(std::env::var(\"TARGET\").as_deref(), Ok(target), \"Cargo target must match the checked BIR layout\");
+    println!(\"cargo::rerun-if-changed=macos-deployment-target.txt\");
+    println!(\"cargo::rerun-if-env-changed=MACOSX_DEPLOYMENT_TARGET\");
+    let deployment = include_str!(\"macos-deployment-target.txt\");
+    if !deployment.is_empty() {
+        assert_eq!(std::env::var(\"MACOSX_DEPLOYMENT_TARGET\").as_deref(), Ok(deployment), \"Cargo deployment target must match the checked native link receipt\");
+    }
+    println!(\"cargo::rerun-if-changed=macos-sdk-root.txt\");
+    println!(\"cargo::rerun-if-env-changed=SDKROOT\");
+    let sdk = include_str!(\"macos-sdk-root.txt\");
+    if !sdk.is_empty() {
+        assert_eq!(std::env::var(\"SDKROOT\").as_deref(), Ok(sdk), \"Cargo SDK root must match the checked native link receipt\");
+    }
     println!(\"cargo::rerun-if-changed=native-link.txt\");
     println!(\"cargo::rerun-if-changed=native-linker.txt\");
     println!(\"cargo::rerun-if-env-changed=RUSTC_LINKER\");
@@ -135,8 +258,38 @@ fn main() {
     convert_bir_write("$out/build.rs",build)?
 }
 
+/// A Cargo target/profile setting can change the artifact subdirectory.
+/// Require the actual executable receipt for our bin, not a guessed path.
+priv fn convert_bir_cargo_binary(out:str,main_path:str,output:str) -> str needs {std.sys.Fs} fails {ConvertFault} {
+    let binary:Option<str>=.None
+    let finished=false
+    for line in std.text.split_views(output,"\n") {
+        if line=="" {continue}
+        if finished {fail convert_fault("unexpected output after Cargo's build-finished receipt")}
+        let event=(try std.json.decode<ConvertBirCargoEvent>(line)).ok() ?? fail convert_fault("invalid Cargo build receipt")
+        if event.reason=="build-finished" {
+            if event.success!=.Some(true) {fail convert_fault("Cargo did not report a successful build")}
+            finished=true
+        }else if event.reason=="compiler-artifact" && event.executable is .Some(path) && event.target is .Some(target) {
+            if target.name=="blood2rs-output" && target.kind==["bin"] && target.src_path==main_path {
+                if binary is .Some(_) {fail convert_fault("Cargo reported more than one executable for the generated crate")}
+                binary=.Some(path.clone())
+            }
+        }
+    }
+    if !finished {fail convert_fault("missing Cargo build-finished receipt")}
+    let path=binary ?? fail convert_fault("Cargo did not report an executable for $main_path")
+    if !path.starts_with("$out/target/") || (try std.sys.Fs.resolve(path)).ok()!=.Some(path.clone()) {
+        fail convert_fault("Cargo reported an executable outside the owned target tree: $path")
+    }
+    let stat=std.sys.Fs.lstat(path) ?? fail convert_fault("Cargo executable is missing: $path")
+    if !(stat.kind is .File) || stat.len==0u64 || (stat.mode & 73u16)==0u16 {fail convert_fault("invalid Cargo host executable: $path")}
+    path.clone()
+}
+
 priv fn convert_bir_project(options:ConvertOptions) -> u8 needs {std.sys.Fs,std.sys.Process,std.sys.Env,std.sys.Stdio} fails {ConvertFault} {
     if options.entry.starts_with("-") {fail convert_fault("entry cannot be a compiler option")}
+    let target=convert_bir_host_target()?
     let project=std.sys.Fs.resolve(options.project) ?? fail convert_fault("cannot resolve PROJECT")
     let out=convert_bir_output_path(options.out)?
     convert_bir_outside(out,project,"source workspace")?
@@ -174,7 +327,7 @@ priv fn convert_bir_project(options:ConvertOptions) -> u8 needs {std.sys.Fs,std.
     let env=convert_bir_process_env(stage,cache,store)
     convert_bir_dir("$out/src")?
     let main_path="$out/src/main.rs"
-    let response=convert_bir_step(compiler,root,["build","--offline","--emit-ir","--json","--db","$stage/db","-o",main_path.clone(),options.entry.clone()],.Some(env))?
+    let response=convert_bir_step(compiler,root,["build","--offline","--emit-ir","--json","--target",target.clone(),"--db","$stage/db","-o",main_path.clone(),options.entry.clone()],.Some(env),.Some(.Bir{path:"$out/bir-refusal.json"}))?
     if workspace_digest(root,false,true)!=.Some(before) {fail convert_fault("compiler changed staged Blood sources or the package lock")}
     let report=(try std.json.decode<ConvertBirReceipt>(response)).ok() ?? fail convert_fault("missing Rust emission receipt; use the patched Blood compiler")
     if report.path!=main_path || report.entry=="" || report.mode!="1" || report.emitted==0u64 || report.emitted>report.closed || report.view_clones!=0u64 {
@@ -184,7 +337,15 @@ priv fn convert_bir_project(options:ConvertOptions) -> u8 needs {std.sys.Fs,std.
     if !(emitted.kind is .File) || emitted.len==0u64 {fail convert_fault("invalid emitted Rust crate root: $main_path")}
     let native_text=std.sys.Fs.read_text("$main_path.native.json") ?? fail convert_fault("missing native link receipt for $main_path")
     let native=(try std.json.decode<ConvertBirNative>(native_text)).ok() ?? fail convert_fault("invalid native link receipt for $main_path")
-    convert_bir_native_cargo(out,root,native)?
+    if target.ends_with("-apple-darwin") {
+        if native.macos_deployment_target is .None {
+            std.sys.Stdio.eprintln("warning: this BIR compiler did not record the macOS deployment target; Cargo will use its own deployment default or environment")
+        }
+        if native.macos_sdk_root is .None {
+            std.sys.Stdio.eprintln("warning: this BIR compiler did not record the macOS SDK root; Cargo will use its own SDK discovery or SDKROOT")
+        }
+    }
+    convert_bir_native_cargo(out,root,target,native)?
     convert_bir_dir("$out/rt")?
     // Copy only Cargo's published inputs, not a local runtime target directory.
     let copied=std.sys.Fs.copy_file(runtime_manifest,"$out/rt/Cargo.toml") ?? fail convert_fault("cannot stage runtime Cargo manifest")
@@ -196,10 +357,10 @@ priv fn convert_bir_project(options:ConvertOptions) -> u8 needs {std.sys.Fs,std.
     convert_bir_write("$out/Cargo.toml",manifest)?
     if options.build {
         let cargo=convert_tool("BLOOD2RS_CARGO","cargo")?
-        let _=convert_bir_step(cargo,out,["build","--offline","--manifest-path","$out/Cargo.toml","--target-dir","$out/target"])?
-        let binary="$out/target/debug/blood2rs-output"
-        let stat=std.sys.Fs.lstat(binary) ?? fail convert_fault("Cargo did not publish a host executable at $binary")
-        if !(stat.kind is .File) || stat.len==0u64 || (stat.mode & 73u16)==0u16 {fail convert_fault("invalid Cargo host executable: $binary")}
+        let args:Vec<str>=["build","--offline","--message-format=json-render-diagnostics","--manifest-path","$out/Cargo.toml","--target-dir","$out/target"]
+        let cargo_output=convert_bir_step(cargo,out,args,.None,.Some(.Cargo{path:"$out/cargo-failure.jsonl"}))?
+        let binary=convert_bir_cargo_binary(out,main_path,cargo_output)?
+        convert_bir_write("$out/cargo-build.jsonl",cargo_output)?
         std.sys.Stdio.eprintln("built $binary")
     }
     std.sys.Stdio.eprintln("converted ${report.entry} (${report.emitted}/${report.closed} emitted/closed units; ${report.view_clones} view clones) to $out")

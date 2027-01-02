@@ -1,0 +1,14 @@
+namespace probe;
+
+const ORIGINAL: buf<buf<u16>> = std.buf.filled<buf<u16>>(3, std.buf.filled<u16>(2, 10u16))
+
+@inline(never)
+fn update(mut rows: buf<buf<u16>>, row: u64) {
+    std.buf.push(mut rows[row], 31u16)
+}
+
+pub fn main() -> u8 {
+    let rows = ORIGINAL
+    update(mut rows, 3)
+    0
+}

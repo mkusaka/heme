@@ -1,0 +1,19 @@
+namespace probe;
+
+const ORIGINAL: buf<[u16; 2]> = std.buf.filled<[u16; 2]>(3u64, [10u16, 11u16])
+
+@inline(never)
+fn replace(mut row: [u16]) { row[0] = 31u16 }
+
+@inline(never)
+fn update(mut rows: buf<[u16; 2]>, row: u64, lo: u64, hi: u64) -> u8 {
+    replace(mut rows[row][lo..hi])
+    rows[row][1].to_u8()
+}
+
+pub fn main() -> u8 {
+    let rows = ORIGINAL
+    let changed = update(mut rows, 1, 1, 2)
+    if ORIGINAL[1][1] != 11u16 || rows[0][1] != 11u16 { return 1 }
+    changed
+}
