@@ -51,7 +51,7 @@ priv fn rust_bir_emit_header_ownership(mut out: str, mut work: RustBirWork, prog
         }
         .Copy { dst, access } => {
             let p = compiler.access_place(access)
-            let (ptr, ty) = rust_bir_place(c, p)?
+            let (ptr, ty) = rust_bir_read_place(c, p)?
             if !rust_bir_owned_value(c, ty) { return false }
             let retain = if rust_bir_static_place(f, p) { "" }
                 else { rust_bir_slot_glue(prog, mut work, c, ty, "r$dst.ptr()", c.site, .Retain)? }
@@ -90,7 +90,7 @@ priv fn rust_bir_emit_header_ownership(mut out: str, mut work: RustBirWork, prog
                 fail HostRefusal { text: "${c.site}: contradictory BIR drop guard" }
             }
             if root && own.slots[p.root.to_u64()].borrowed { return true }
-            let (ptr, _) = rust_bir_place(c, p)?
+            let (ptr, _) = rust_bir_mut_place(mut work, prog, c, p)?
             let drop = if root && rust_bir_immortal_home(mut work, c, p.root) { "" } else { rust_bir_drop_header(prog, mut work, c, ty, "home", c.site)? }
             let clear = if !root || own.slots[p.root.to_u64()].needs_zero { "rt::ownership::clear_place(home);" } else { "" }
             if root && rust_bir_header_slot_owned_home(f, p.root) {
@@ -269,7 +269,7 @@ priv fn rust_bir_ownership_inst(mut out: str, mut work: RustBirWork, prog: blood
         .ExtractEnumField { dst, src, variant_idx, field_idx, .. } => rust_bir_read_cell_field(mut out, mut work, prog, c, dst, src, variant_idx, field_idx)?
         .ConstructRec { dst, variant_idx, fields, .. } => {
             let pos = at ?? fail HostRefusal { text: "${c.site}: BIR ConstructRec needs its checked instruction position" }
-            rust_bir_construct_small_cell(mut out, mut work, prog, c, pos, dst, variant_idx, fields)?
+            rust_bir_construct_cell(mut out, mut work, prog, c, pos, dst, variant_idx, fields)?
             true
         }
         .TakeRec { dst, owner, variant_idx, field_idx, .. } => {

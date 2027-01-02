@@ -10,7 +10,7 @@ priv fn rust_bir_write_owner(mut out: str, mut work: RustBirWork, prog: blood.qu
 ) fails { HostRefusal } {
     let ty = compiler.place_ty(c.f, p)
     let source_ty = c.f.reg_types[reg.to_u64()]
-    let l = c.layout ?? fail HostRefusal { text: "${c.site}: missing checked owned store layout" }
+    let .Some(l) = c.layout else { fail HostRefusal { text: "${c.site}: missing checked owned store layout" } }
     if l.ids[ty.to_u64()] != l.ids[source_ty.to_u64()] {
         fail HostRefusal { text: "${c.site}: contradictory checked owned store type" }
     }
@@ -22,7 +22,7 @@ priv fn rust_bir_write_owner(mut out: str, mut work: RustBirWork, prog: blood.qu
     if mode is .Borrow && !static_src && !borrowed {
         fail HostRefusal { text: "${c.site}: BIR managed inspecting store requires a borrowed destination" }
     }
-    let (ptr, _) = rust_bir_place(c, p)?
+    let (ptr, _) = rust_bir_mut_place(mut work, prog, c, p)?
     let root = p.projections.len() == 0
     let has_home = root && rust_bir_header_slot_owned_home(c.f, p.root)
     let cleanup = if replace && !(root && rust_bir_immortal_home(mut work, c, p.root)) {

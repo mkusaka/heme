@@ -20,6 +20,8 @@ pub mod numeric;
 pub mod ownership;
 pub mod park;
 pub mod process;
+#[cfg(unix)]
+pub mod recursive_cell;
 pub mod recursive_drop;
 pub mod thread;
 pub mod unwind;

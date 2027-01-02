@@ -8,7 +8,7 @@ priv fn rust_bir_record_transfer(mut out: str, mut work: RustBirWork, prog: bloo
     c: RustBirPlaceCtx, own: compiler.FnOwnership, info: compiler.InstOwnership,
     dst: u32, regs: Vec<u32>, variant: Option<u32>,
 ) fails { HostRefusal } {
-    let layout = c.layout ?? fail HostRefusal { text: "${c.site}: missing BIR layout for aggregate ownership" }
+    let .Some(layout) = c.layout else { fail HostRefusal { text: "${c.site}: missing BIR layout for aggregate ownership" } }
     let ty = c.f.reg_types[dst.to_u64()].to_u64()
     let shape = layout.shapes[ty]
     for i in 0..regs.len() {
