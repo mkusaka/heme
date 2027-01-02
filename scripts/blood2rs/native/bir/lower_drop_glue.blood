@@ -66,7 +66,7 @@ priv fn rust_bir_walk_glue(prog: blood.query.ClosedBundle, mut work: RustBirWork
             let s = m.structs[row.to_u64()]
             if s.repr is .Union { fail HostRefusal { text: "$site: owning union requires checked active-field drop glue" } }
             if compiler.std_box_fields_elem(s.fields, s.field_ranges, m.types) is .Some(elem) {
-                rust_bir_box_glue(prog, mut work, mut data, elem, site, op, mut active, queued)?
+                rust_bir_box_glue(prog, mut work, mut data, ty, elem, site, op, mut active, queued)?
             } else {
                 let kids: Vec<u32> = [field.ty for field in s.fields]
                 rust_bir_drop_fields(prog, mut work, mut data, ty, kids, .None, site, op, mut active, queued)?
@@ -138,13 +138,21 @@ priv fn rust_bir_walk_indirect_glue(prog: blood.query.ClosedBundle, mut work: Ru
 /// The low bit preserves an empty cell allocated for a subsequent set; it never
 /// authorizes reading or destroying that cell's payload.
 priv fn rust_bir_box_glue(prog: blood.query.ClosedBundle, mut work: RustBirWork,
-    mut data: RustBirLayouts, elem: u32, site: str, op: RustBirGlueOp, mut active: Set<u32>, queued: Vec<RustBirDropReentry>,
+    mut data: RustBirLayouts, ty: u32, elem: u32, site: str, op: RustBirGlueOp, mut active: Set<u32>, queued: Vec<RustBirDropReentry>,
 ) -> str fails { HostRefusal } {
     let m = data.tables.module
     let layout = compiler.type_layout(m, mut data.memo, elem) ?? fail HostRefusal { text: "$site: missing BIR Box payload layout" }
     let size = layout.size
     let align = std.num.max<u64>(layout.align, 1u64)
     let cap = if size <= 16 && align <= 16 { std.rt.BOX_FREE_16_CAP } else { std.rt.BOX_FREE_CAP }
+    if data.own[elem.to_u64()] {
+        if op is .Drop && compiler.rust_bir_box_tree_fields(m, mut data.memo, ty, elem) is .Some((self_fields, other)) {
+            return rust_bir_drop_box_tree(prog, mut work, mut data, ty, size, cap, self_fields, other, site, queued)?
+        }
+        if compiler.rust_bir_drop_needs_queue(m, data.memo, ty) {
+            return rust_bir_box_queue_glue(prog, mut work, mut data, ty, elem, size, align, cap, site, op, queued)?
+        }
+    }
     let child = rust_bir_walk_indirect_glue(prog, mut work, mut data, elem, "rt::P::from_address(cell)", site, op, mut active, queued)?
     if op is .Drop {
         let free = rust_bir_glue_runtime(prog, mut work, "std.rt.buf_free_sized", site)?
