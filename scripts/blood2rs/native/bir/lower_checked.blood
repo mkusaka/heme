@@ -150,7 +150,7 @@ priv fn rust_bir_emit_fn(mut out: str, mut work: RustBirWork, prog: blood.query.
         out.push("}\n")
         return ret
     }
-    let locals = rust_bir_locals(f, types, site)?
+    let locals = rust_bir_locals(mut work, f, types, u, site)?
     rust_bir_emit_register_storage(mut out, work, u, f, types, site, locals)?
     rust_bir_emit_slots(mut out, work, u, f, types, site)?
     let layout = rust_bir_place_layout(work, row)
