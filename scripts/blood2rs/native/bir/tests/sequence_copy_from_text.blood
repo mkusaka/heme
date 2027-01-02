@@ -1,0 +1,30 @@
+namespace probe;
+
+priv const PAD: buf<u8> = std.buf.filled<u8>(4, 95u8)
+
+@inline(never)
+fn copy(mut out: buf<u8>, at: u64, text: str, from: u64, count: u64) {
+    std.buf.copy_from_str(mut out, at, text, from, count)
+}
+
+pub fn main() -> u8 {
+    let out = PAD
+    let before = std.perf.heap_allocs()
+    copy(mut out, 4, "aλb", 4, 0)
+    if std.perf.heap_allocs() != before { return 1 }
+    copy(mut out, 1, "aλb", 1, 2)
+    if std.perf.heap_allocs() != before + 1 { return 2 }
+    if std.buf.get(PAD, 1) != 95u8 { return 3 }
+    std.buf.reserve(mut out, 48)
+    let heap = std.text.with_capacity(40)
+    std.text.push(mut heap, "_abcdefghijklmnopqrstuvwxyz")
+    let prepared = std.perf.heap_allocs()
+    copy(mut out, 4, heap, 1, 26)
+    if std.perf.heap_allocs() != prepared { return 4 }
+    if out.len() != 30 { return 5 }
+    let expected: [u8] = "_λ_abcdefghijklmnopqrstuvwxyz"
+    for i in 0u64..expected.len {
+        if std.buf.get(out, i) != expected[i] { return 6 }
+    }
+    out.len().to_u8()
+}
