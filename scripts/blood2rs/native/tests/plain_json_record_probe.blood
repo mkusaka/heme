@@ -18,6 +18,18 @@ pub struct AllOptional { flag: bool = true, label: str = "default" }
 pub struct Limits { count: u32, port: u16, low: i8, high: i16 }
 
 @derive(std.Json)
+pub struct OmitFields {
+    @std.Json(omit_empty: true) lead: str
+    @std.Json(omit_empty: true) note: str = "seed"
+    key: str
+    @std.Json(omit_empty: true) tail: str = ""
+    @std.Json(omit_empty: false) keep: str = ""
+}
+
+@derive(std.Json)
+pub struct OmitAll { @std.Json(omit_empty: true) text: str }
+
+@derive(std.Json)
 pub struct Renamed { @std.Json(rename: "external") text: str }
 
 test "Plain derived Json records preserve cursor, defaults, and failures" {
@@ -47,6 +59,19 @@ test "Plain derived Json records preserve cursor, defaults, and failures" {
     let outside=try { let _ = std.json.decode<Limits>("{\"count\":4294967296}")?; assert false; std.json.Bad { at: 0, expected: "", found: .Other } } catch { e => e }
     assert outside.at == 9u64 && outside.expected == "u32" && outside.found is .Number
     assert outside.field is .Some { value: "count" }
+    let omitted=OmitFields { lead: "", note: "", key: "k", tail: "", keep: "" }
+    assert std.json.encode(omitted) == "{\"key\":\"k\",\"keep\":\"\"}"
+    let present=OmitFields { lead: "a", note: "", key: "k", tail: "z", keep: "" }
+    assert std.json.encode(present) == "{\"lead\":\"a\",\"key\":\"k\",\"tail\":\"z\",\"keep\":\"\"}"
+    let from=std.json.decode<OmitFields>("{\"key\":\"k\",\"tail\":\"z\"}")?
+    assert from.lead == "" && from.note == "seed" && from.tail == "z" && from.keep == ""
+    assert std.json.encode(from) == "{\"note\":\"seed\",\"key\":\"k\",\"tail\":\"z\",\"keep\":\"\"}"
+    let empty=std.json.decode<OmitAll>("{}")?
+    assert empty.text == "" && std.json.encode(empty) == "{}"
+    let short_omit: [u8; 4] = [0; 4]
+    let at_omit: u64 = 2
+    std.Json.to_json(omitted, mut short_omit, mut at_omit)
+    assert at_omit == 23u64 && short_omit[2] == '{' && short_omit[3] == '"'
     let absent: Label=std.Json.absent()?
     assert absent.text == ""
     let absent_entry: Entry=std.Json.absent()?

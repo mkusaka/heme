@@ -2376,7 +2376,7 @@ priv fn checked_constant_field_default(mut s:State,owner:heme_b2r_wire.Decl,f:he
 }
 priv fn field_default_inner(mut s:State,owner:heme_b2r_wire.Decl,f:heme_b2r_wire.Field,ty:str,depth:u64) -> Option<str> {
     let i=f.default_value ?? return .None
-    if i>=s.source.expressions.len() || depth>64 || f.has_attrs {return .None}
+    if i>=s.source.expressions.len() || depth>64 || f.has_attrs && !admitted_json_field_default(s,owner,f) {return .None}
     let e=s.source.expressions[i].clone()
     let old=s.current.clone()
     let old_ns=s.current_ns.clone()
@@ -3777,7 +3777,8 @@ priv fn emit_decl(mut s: State, d: heme_b2r_wire.Decl) -> Option<str> {
         }
         s.semantics.active_template=caller_identity(d.origin_file,full_name(d))
     }
-    if d.fields.any(|f| f.has_attrs) || d.variants.any(|v| v.private_variant || custom_variant_attrs(v) || v.fields.any(|f| f.has_attrs)) {return bad(mut s,d.start,d.end,"private variant/custom field attributes require explicit lowering")}
+    if d.fields.any(|f| f.has_attrs) && checked_json_record_policies(s,d) is .None ||
+       d.variants.any(|v| v.private_variant || custom_variant_attrs(v) || v.fields.any(|f| f.has_attrs)) {return bad(mut s,d.start,d.end,"private variant/custom field attributes require explicit lowering")}
     let budget=projected_budget(mut s,d) ?? return .None
     if s.semantics.active_template!="" && budget.allocs is .Some(_) {return bad(mut s,d.start,d.end,"abstract provider budget requires concrete instance proof")}
     let has_overflow=d.attrs.any(|a| a=="overflow")

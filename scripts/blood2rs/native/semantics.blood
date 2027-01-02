@@ -2673,7 +2673,7 @@ pub fn checked_parse_u64_direct_text_view(ix:SemanticIndex,file:str,who:str,site
     direct_text_default_route(ix,file,who,sites,c,g,ops,missing_call_value)
 }
 
-pub struct NominalField {pub name:str,pub ty:str,pub private_field:bool,pub default_value:Option<u64>=.None,pub abi_type_id:Option<u64>=.None}
+pub struct NominalField {pub name:str,pub ty:str,pub private_field:bool,pub default_value:Option<u64>=.None,pub abi_type_id:Option<u64>=.None,pub attrs_digest:Option<str>=.None,pub bool_attribute:Option<CheckedBoolFieldAttribute>=.None}
 pub struct NominalVariant {pub name:str,pub private_variant:bool,pub fields:Vec<NominalField>}
 pub struct NominalHeader {pub kind:str,pub start:u64,pub end:u64,pub def_id:Option<(u64,u64)>=.None,pub fields:Vec<NominalField>,pub variants:Vec<NominalVariant>,pub c_repr:Option<CRecordContract>=.None,pub repr:Option<str>=.None,pub int_enum_tag:Option<str>=.None,pub const_defaults:Map<u64,HeaderPath> = Map.new<u64,HeaderPath>(),pub closed_values:Vec<ClosedValue>=[],pub generics:Vec<NominalGeneric>=[]}
 priv fn nominal_fields(v:std.json.Value,type_count:u64) -> Option<Vec<NominalField>> {
@@ -2690,7 +2690,17 @@ priv fn nominal_fields(v:std.json.Value,type_count:u64) -> Option<Vec<NominalFie
         let type_id=jnum(node,"id") ?? return .None
         if type_id>=type_count {return .None}
         let abi_type_id:Option<u64>=if jnum(f,"align")==.Some(0u64) {.Some(type_id)}else{.None}
-        out.push(NominalField{name,ty,private_field:header_bool(f,"private_field") ?? return .None,default_value:default,abi_type_id})
+        let attrs_digest:Option<str>=.None
+        if f.get_view("attrs_digest") is .Some(raw) && !(raw is .Null) {
+            let text=raw.as_str() ?? return .None
+            if !header_digest(text) {return .None}
+            attrs_digest=.Some(text.clone())
+        }
+        let bool_attribute:Option<CheckedBoolFieldAttribute>=.None
+        if f.get_view("bool_attribute") is .Some(raw) && !(raw is .Null) {
+            bool_attribute=.Some(checked_bool_field_attribute(raw,attrs_digest) ?? return .None)
+        }
+        out.push(NominalField{name,ty,private_field:header_bool(f,"private_field") ?? return .None,default_value:default,abi_type_id,attrs_digest,bool_attribute})
     }
     .Some(out)
 }

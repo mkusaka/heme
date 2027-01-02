@@ -26,6 +26,7 @@ if [[ ${4:-} == --simd-layout ]]; then
 fi
 if [[ ${4:-} == --record-json ]]; then
     git apply "$here/derived-method-signature-extension.patch"
+    git apply "$here/field-bool-attribute-extension.patch"
 fi
 export BLOOD_CACHE_DIR="$out/cache"
 "$blood" --db "$out/db" build --offline --dev blood.drive.facts_main -o "$out/blood-facts"

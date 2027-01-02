@@ -36,7 +36,7 @@ make_manifest() {
     ' "$ws" "$work" "$facts" "$syntax" "$1" "$rel" > "$2"
 }
 input=$work/plain_json_record_probe.blood.facts.json
-roots=(plain_json_record_probe.Entry plain_json_record_probe.Label plain_json_record_probe.AllOptional plain_json_record_probe.Limits)
+roots=(plain_json_record_probe.Entry plain_json_record_probe.Label plain_json_record_probe.AllOptional plain_json_record_probe.Limits plain_json_record_probe.OmitFields plain_json_record_probe.OmitAll)
 make_manifest "$input" "$work/manifest.json"
 "$converter" --audit "$work/manifest.json" "$work/audit.json" "${roots[@]}"
 "$converter" --manifest "$work/manifest.json" "$work/generated.rs" "${roots[@]}"
@@ -44,7 +44,7 @@ mkdir "$work/project"
 printf '[package]\nname = "plain-json-record"\nversion = "0.1.0"\nedition = "2024"\n[lib]\npath = "../generated.rs"\n[[bin]]\nname = "check-json"\npath = "check.rs"\n[dependencies]\nheme-rt = { path = "%s" }\n' "$runtime" > "$work/project/Cargo.toml"
 cat > "$work/project/check.rs" <<'EOF'
 use heme_rt::{Json, json::{Token, decode, encode}};
-use plain_json_record::{AllOptional, Entry, Label, Limits};
+use plain_json_record::{AllOptional, Entry, Label, Limits, OmitAll, OmitFields};
 
 fn main() {
     let a = decode::<Entry>(r#"{"title":"one","serial":7}"#).ok().unwrap();
@@ -73,6 +73,20 @@ fn main() {
     let outside = decode::<Limits>(r#"{"count":4294967296}"#).err().unwrap();
     assert_eq!((outside.at, &*outside.expected, outside.found), (9, "u32", Token::Number));
     assert_eq!(outside.field.as_deref(), Some("count"));
+    let omitted = OmitFields { lead: String::new(), note: String::new(), key: "k".into(), tail: String::new(), keep: String::new() };
+    assert_eq!(&*encode(&omitted), r#"{"key":"k","keep":""}"#);
+    let present = OmitFields { lead: "a".into(), note: String::new(), key: "k".into(), tail: "z".into(), keep: String::new() };
+    assert_eq!(&*encode(&present), r#"{"lead":"a","key":"k","tail":"z","keep":""}"#);
+    let from = decode::<OmitFields>(r#"{"key":"k","tail":"z"}"#).ok().unwrap();
+    assert_eq!((from.lead.as_str(), from.note.as_str(), from.tail.as_str(), from.keep.as_str()), ("", "seed", "z", ""));
+    assert_eq!(&*encode(&from), r#"{"note":"seed","key":"k","tail":"z","keep":""}"#);
+    let empty = decode::<OmitAll>("{}").ok().unwrap();
+    assert!(empty.text.is_empty());
+    assert_eq!(&*encode(&empty), "{}");
+    let mut short_omit = [0; 4];
+    let mut at_omit = 2;
+    omitted.to_json(&mut short_omit, &mut at_omit);
+    assert_eq!((at_omit, short_omit), (23, [0, 0, b'{', b'"']));
     let absent = Label::absent().ok().unwrap();
     assert!(absent.text.is_empty());
     let absent_entry = Entry::absent().ok().unwrap();
@@ -104,6 +118,11 @@ refuse duplicate_method '.derived_methods += [.derived_methods[] | select(.calle
 refuse wrong_cursor '(.derived_methods[] | select(.caller=="plain_json_record_probe.Json_for_Entry" and .member==2) | .params[1].mode) = "view"'
 refuse wrong_default '(.contracts[] | select(.caller=="plain_json_record_probe.Entry") | .values[] | select(.kind=="bool") | .bool_value) = false' 'Json record requires one to five exact standard scalar fields'
 refuse missing_narrow_impl 'del(.references[] | select(.caller=="plain_json_record_probe.Json_for_Limits" and .name=="std.Json_for_u32" and .provenance=="typed_slot"))' 'Json record requires one to five exact standard scalar fields' Limits
+policy_reason='private variant/custom field attributes require explicit lowering'
+refuse missing_policy 'del(.contracts[] | select(.caller=="plain_json_record_probe.OmitFields") | .fields[0].bool_attribute)' "$policy_reason" OmitFields
+refuse wrong_policy '(.contracts[] | select(.caller=="plain_json_record_probe.OmitFields") | .fields[0].bool_attribute.value) = false' "$policy_reason" OmitFields
+refuse wrong_policy_owner '(.contracts[] | select(.caller=="plain_json_record_probe.OmitFields") | .fields[0].bool_attribute.owner.hops[0].id_lo) += 1' "$policy_reason" OmitFields
+refuse wrong_policy_digest '(.contracts[] | select(.caller=="plain_json_record_probe.OmitFields") | .fields[0].bool_attribute.digest) = ("0" * 64)' "$policy_reason" OmitFields
 if "$converter" --manifest "$work/manifest.json" "$work/renamed.rs" plain_json_record_probe.Renamed 2> "$work/renamed.stderr"; then
     echo 'accepted an unsupported Json field policy' >&2
     exit 1

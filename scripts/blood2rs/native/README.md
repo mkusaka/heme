@@ -250,9 +250,11 @@ plain records of one to five supported scalar fields, with required fields or
 checked literal defaults. The generated implementation keeps the declaration-
 order prefix, single-pass fallback and Blood's cursor and error semantics. It
 uses the translated Heme JSON reader/writer primitives, not a different
-serializer. Field policies, computed defaults, enums, and wider records are
-still refused. `tests/plain_json_records.sh` checks both execution paths and
-missing or contradictory receipts.
+serializer. An explicit `@std.Json(omit_empty: true)` on text fields is
+supported only when its physical spelling, resolved attribute owner, and
+checked field digest agree. Other field policies, computed defaults, enums,
+and wider records still refuse. `tests/plain_json_records.sh` checks both
+execution paths and missing or contradictory receipts.
 
 For incremental coverage, ask the same native emitter to audit a checked
 manifest without writing a Rust file. Specify roots or omit them to attempt
