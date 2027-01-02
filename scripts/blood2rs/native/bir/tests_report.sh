@@ -76,6 +76,14 @@ diff -u "$work/native-fail.verdict.json" "$work/rust-fail.verdict.json"
     (.observation.detail | contains("test probe.report returns a typed failure returned error probe.ReportRejected (tag 1)")))' "$work/rust-fail.json" >/dev/null
 printf '#!/bin/sh\necho intentional-report-build-refusal >&2\nexit 42\n' > "$work/refuse-build"
 chmod +x "$work/refuse-build"
+owned=src/owned_tests.blood
+run_report native 1 native-owned "$blood" "$owned"
+run_report rust 1 rust-owned "$bir" "$owned"
+projection native-owned 1 1
+projection rust-owned 1 1
+diff -u "$work/native-owned.verdict.json" "$work/rust-owned.verdict.json"
+"$jq" -e 'all(.choices[]; .observation.stop == "Failed" and
+    (.observation.detail | contains("test probe.report returns an owning typed failure returned error probe.ReportOwnedRejected (tag 1)")))' "$work/rust-owned.json" >/dev/null
 native_cache > "$work/native-cache-before-refusal.sha256"
 run_report bad-builder 2 rust-refusal "$bir" "$plain"
 native_cache > "$work/native-cache-after-refusal.sha256"

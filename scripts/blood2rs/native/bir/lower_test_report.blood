@@ -57,9 +57,8 @@ fn rust_bir_test_report_program(prog: blood.query.ClosedBundle, sources: Map<blo
             if result_type.to_u64() >= layout.own.len() {
                 fail HostRefusal { text: "$case_site: missing checked test result ownership" }
             }
-            if layout.own[result_type.to_u64()] {
-                fail HostRefusal { text: "$case_site: owning test failure payload needs a native report exit plan" }
-            }
+            // Untaped native test failure terminates using only the tag. The
+            // checked dispatcher owns the result frame; the report adds no drop.
             let errors = try { blood.emit.rust_bir_entry_errors(prog, row)? } catch {
                 _ => fail HostRefusal { text: "$case_site: cannot read checked test error names" }
             }
@@ -89,6 +88,7 @@ fn rust_bir_test_report_program(prog: blood.query.ClosedBundle, sources: Map<blo
     let dispatch = rust_bir_name(u.row, u.label)
     let shape = rust_bir_quote(compiler.TEST_DONE_ENV)
     let magic = rust_bir_quote(compiler.TEST_DONE_MAGIC)
+    let skip_magic = rust_bir_quote(compiler.TEST_SKIP_MAGIC)
     rust_bir_native_entry_preamble(mut out)
     rust_bir_preamble(mut out, mut work)?
     let i = 0u64
@@ -99,7 +99,7 @@ fn rust_bir_test_report_program(prog: blood.query.ClosedBundle, sources: Map<blo
         rust_bir_module_add(mut modules, move body)
         i += 1
     }
-    out.push("rt::native_program_entry!(blood_test_report);\nfn blood_test_report(blood_argc: u64, blood_argv: u64) -> i32 {\n    let report = match rt::test_report::begin(blood_argc, blood_argv, c$shape) { Ok(r) => r, Err(status) => return status };\n    $setup\n    let result = $dispatch(report.index);\n")
+    out.push("rt::native_program_entry!(blood_test_report);\nfn blood_test_report(blood_argc: u64, blood_argv: u64) -> i32 {\n    let report = match rt::test_report::begin(blood_argc, blood_argv, c$shape) { Ok(r) => r, Err(status) => return status };\n    report.enable_skip(b$skip_magic, ${compiler.TEST_SKIP_MAX_REASON_BYTES}usize, ${compiler.TEST_SKIP_EXIT_CODE}u8);\n    $setup\n    let result = $dispatch(report.index);\n")
     if on_failure.len() != 0 {
         out.push("    if result != 0 { match report.index {\n$on_failure        _ => blood_trap(\"invalid test result tag\"),\n    } }\n")
     }
