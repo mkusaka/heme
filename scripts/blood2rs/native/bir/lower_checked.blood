@@ -17,6 +17,7 @@ priv struct RustBirWork {
     cell_receipt: Option<RustBirCellReceipt> = .None
     arena_init_receipt: Option<RustBirArenaInitReceipt> = .None
     try_push_receipt: Option<RustBirTryPushReceipt> = .None
+    literal_grows: Map<u64, RustBirLiteralGrow> = Map.new()
     baked_sequence_loaded: Option<u32> = .None
     sequence_read_pairs: Map<u32, compiler.InstPosition> = Map.new()
     literals: Map<str, u64> = Map.new()
@@ -119,7 +120,10 @@ priv fn rust_bir_emit_inst(mut out: str, mut work: RustBirWork, prog: blood.quer
     work.try_push_receipt = .None
     work.baked_sequence_loaded = .None
     // Solved ownership takes precedence over the legacy opcode, as in native codegen.
-    if rust_bir_ownership_inst(mut out, mut work, prog, ctx, inst, .Some(at))? { return }
+    if rust_bir_ownership_inst(mut out, mut work, prog, ctx, inst, .Some(at))? {
+        rust_bir_literal_grow_store(mut out, mut work, prog, ctx, inst, at)?
+        return
+    }
     if rust_bir_linked_places_inst(mut out, mut work, prog, ctx, inst.op)? { return }
     if rust_bir_sequences_inst(mut out, mut work, prog, ctx, inst.op, .Some(at))? { return }
     if rust_bir_calls_inst(mut out, mut work, prog, ctx, inst.op)? { return }
@@ -177,6 +181,7 @@ priv fn rust_bir_emit_fn(mut out: str, mut work: RustBirWork, prog: blood.query.
     rust_bir_emit_slots(mut out, work, u, f, types, site)?
     let layout = rust_bir_place_layout(work, row)
     let orders = compiler.RustBirAtomOrders.new()
+    work.literal_grows = rust_bir_plan_literal_grows(prog, work, row, f, types)
     let const_u8 = rust_bir_host_state_refs(prog, work.index, lu.unit, f)
     let cells = rust_bir_frame_host_cells(mut work, prog, u, f)
     let frame = RustBirPlaceCtx { f, types, site, u, origin: .None, layout }

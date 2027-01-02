@@ -141,6 +141,7 @@ priv fn rust_bir_survey(mut work: RustBirWork, prog: blood.query.ClosedBundle, s
             let const_u8 = rust_bir_host_state_refs(prog, work.index, lu.unit, f)
             let cells = rust_bir_frame_host_cells(mut work, prog, u, f)
             let orders = compiler.RustBirAtomOrders.new()
+            work.literal_grows = rust_bir_plan_literal_grows(prog, work, row, f, types)
             let frame = RustBirPlaceCtx { f, types, site, u, origin: .None, layout }
             for bi in 0..f.blocks.len() {
                 let block = f.blocks[bi]
