@@ -1,0 +1,8 @@
+namespace std.host_probe;
+
+priv fn raw_trap(kind: u8, site: u64) = @intrinsic("rt_trap");
+
+pub fn probe() -> u8 {
+    raw_trap(std.rt.TRAP_UTF8_BOUNDARY | std.rt.TRAP_FLAG_FATAL, 1u64)
+    26u8
+}

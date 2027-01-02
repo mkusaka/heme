@@ -1,0 +1,155 @@
+/// Storage for Blood constants whose initializer is not a Rust const expression.
+namespace heme_b2r_native
+
+priv fn const_rows(doc:std.json.Value,key:str) -> Option<buf<std.json.Value>> {
+    let raw=doc.get_view(key) ?? return .None
+    let .List{items}=raw else{return .None}
+    .Some(items.clone())
+}
+priv fn const_bool(row:std.json.Value,key:str) -> Option<bool> {
+    let value=row.get_view(key) ?? return .None
+    value.as_bool()
+}
+
+pub struct ConstEvidence {
+    pub names:Set<str>=Set.new<str>()
+    access:Map<str,Vec<std.json.Value>>=Map.new<str,Vec<std.json.Value>>()
+    declarations:Map<str,Vec<std.json.Value>>=Map.new<str,Vec<std.json.Value>>()
+    ownership:Map<str,Vec<std.json.Value>>=Map.new<str,Vec<std.json.Value>>()
+    typed:Map<str,Vec<u64>>=Map.new<str,Vec<u64>>()
+    checked:Map<str,Vec<u64>>=Map.new<str,Vec<u64>>()
+    invalid:Set<str>=Set.new<str>()
+}
+
+pub fn import_const_evidence(doc:std.json.Value,source:heme_b2r_wire.SurfaceReport) -> Option<ConstEvidence> {
+    let names=Set.new<str>()
+    for d in source.declarations {
+        if d.kind=="const" && !needs_canonical(d) {let _=names.insert(full_name(d))}
+    }
+    let out=ConstEvidence{names}
+    if out.names.len()==0 {return .Some(out)}
+    let access=const_rows(doc,"access_body_kinds") ?? return .None
+    let decls=const_rows(doc,"declarations") ?? return .None
+    let ownership=const_rows(doc,"checked_bodies") ?? return .None
+    for row in access.view_of() {let who=jstr(row,"caller");if out.names.contains(who) {out.access.push_entry(who,row.clone())}}
+    for row in decls.view_of() {let who=jstr(row,"caller");if out.names.contains(who) {out.declarations.push_entry(who,row.clone())}}
+    for row in ownership.view_of() {let who=jstr(row,"caller");if out.names.contains(who) {out.ownership.push_entry(who,row.clone())}}
+    .Some(out)
+}
+
+/// The large expression table is streamed. Record each materialized op as
+/// its already validated row enters the index, not by parsing it again.
+pub fn note_const_op(row:Semantic,mut ev:ConstEvidence) {
+    let who=row.caller.clone()
+    if !ev.names.contains(who) || row.kind=="expression_value" {return}
+    if row.body!="$who#cfg" {let _=ev.invalid.insert(who);return}
+    let op=row.operation ?? {let _=ev.invalid.insert(who);return}
+    match row.phase {
+        "typed"=>ev.typed.push_entry(who,op)
+        "checked"=>ev.checked.push_entry(who,op)
+        _=>{let _=ev.invalid.insert(who)}
+    }
+}
+
+priv fn has_each_const_op(ids:Vec<u64>,count:u64) -> bool {
+    if ids.len()!=count {return false}
+    let seen=Set.new<u64>()
+    for id in ids {if id>=count || !seen.insert(id) {return false}}
+    true
+}
+
+/// Validate initializer authority once, at the same boundary as the checked
+/// graphs. Runtime storage does not bypass incomplete or ambiguous Access.
+pub fn exact_const_initializer(ev:ConstEvidence,h:HeaderReceipt,t:NativePlaceGraph,c:NativePlaceGraph) -> Option<str> {
+    if h.kind!="const" || h.generic_count!=0 || h.params.len()!=0 || h.needs.len()!=0 || h.fails.len()!=0 ||
+       t.facts_complete is .Some(_) || c.facts_complete!=.Some(true) || ev.invalid.contains(h.caller) {return .None}
+    let typed_ops=ev.typed.get_view(h.caller) ?? return .None
+    let checked_ops=ev.checked.get_view(h.caller) ?? return .None
+    if !has_each_const_op(typed_ops,t.op_count) || !has_each_const_op(checked_ops,c.op_count) {return .None}
+    let body="${h.caller}#cfg"
+    let access=ev.access.get_view(h.caller) ?? return .None
+    let na=0u64
+    for row in access.view_of() {
+        if jstr(row,"caller")!=h.caller {continue}
+        if jstr(row,"file")!=h.file || jstr(row,"body")!=body || jstr(row,"kind")!="solved_concrete" ||
+           jnum(row,"id_hi")!=.Some(h.id_hi) || jnum(row,"id_lo")!=.Some(h.id_lo) ||
+           const_bool(row,"identity_match")!=.Some(true) || const_bool(row,"facts_complete")!=.Some(true) {return .None}
+        na+=1u64
+    }
+    if na!=1u64 {return .None}
+    let decls=ev.declarations.get_view(h.caller) ?? return .None
+    let result=""
+    let nt=0u64
+    let nc=0u64
+    for row in decls.view_of() {
+        if jstr(row,"caller")!=h.caller {continue}
+        let ty=jstr(row,"result")
+        if jstr(row,"file")!=h.file || jstr(row,"body")!=body || jstr(row,"kind")!="const" ||
+           jnum(row,"start")!=.Some(h.start) || jnum(row,"end")!=.Some(h.end) ||
+           jnum(row,"missing_span_ops")!=.Some(0u64) || ty=="" || (result!="" && result!=ty) {return .None}
+        result=ty.clone()
+        match jstr(row,"phase") {
+            "typed"=>{if jnum(row,"op_count")!=.Some(t.op_count) {return .None};nt+=1u64}
+            "checked"=>{if jnum(row,"op_count")!=.Some(c.op_count) {return .None};nc+=1u64}
+            _=>return .None
+        }
+    }
+    if nt!=1u64 || nc!=1u64 {return .None}
+    let checked=ev.ownership.get_view(h.caller) ?? return .None
+    let no=0u64
+    for row in checked.view_of() {
+        if jstr(row,"caller")!=h.caller {continue}
+        let _=(try std.json.decode<NativeOwnership>(std.json.encode(row))).ok() ?? return .None
+        no+=1u64
+    }
+    if no==1u64 {.Some(result)}else{.None}
+}
+
+/// The existing scalar, tuple and array literal paths do not need an
+/// initializer body certificate. Storage selection is a separate decision.
+pub fn rust_const_literal_tree(surface:heme_b2r_wire.SurfaceReport,id:u64,depth:u64=0u64) -> bool {
+    if id>=surface.expressions.len() || depth>192u64 {return false}
+    let e=surface.expressions[id]
+    if e.kind=="lit" {return true}
+    if e.kind!="tuple" && e.kind!="list" {return false}
+    e.children.all(|child| rust_const_literal_tree(surface,child,depth+1u64))
+}
+
+/// Inspect Copy initializer trees after resolving their checked types.
+/// Rust can build aggregates in a const expression, including defaults
+/// that themselves lower to const expressions. Unknown computations still
+/// use runtime storage, and nominal initializers still need checked proof.
+priv fn rust_const_copy_tree(s:State,owner:heme_b2r_wire.Decl,id:u64,depth:u64=0u64) -> bool {
+    if id>=s.source.expressions.len() || depth>192u64 {return false}
+    let e=s.source.expressions[id]
+    if e.kind=="lit" {return true}
+    if e.kind=="tuple" || e.kind=="list" {
+        return e.children.all(|child| rust_const_copy_tree(s,owner,child,depth+1u64))
+    }
+    if e.kind!="construct" || !e.fields.all(|f| rust_const_copy_tree(s,owner,f.value,depth+1u64)) {return false}
+    let raw=find_type(s.semantics,full_name(owner),e.start,e.end) ?? return false
+    let ty=normalized_type(s,raw)
+    if !copy_ty(s,ty) {return false}
+    if e.tail is .Some(base) {return rust_const_copy_tree(s,owner,base,depth+1u64)}
+    if ty.starts_with("Option<") {return true}
+    let id=lookup_type(s,ty) ?? return false
+    let nominal=s.source.declarations[id]
+    // Enum construction has no implicit field defaults in the emitter.
+    if nominal.kind=="enum" {return true}
+    if nominal.kind!="struct" {return false}
+    for field in nominal.fields {
+        if e.fields.any(|f| f.name==field.name) {continue}
+        let value=field.default_value ?? return false
+        if !rust_const_copy_tree(s,nominal,value,depth+1u64) {return false}
+    }
+    true
+}
+
+pub fn lazy_const_decl(vis:str,name:str,ty:str,value:str) -> str {
+    "$vis static $name: ::std::sync::LazyLock<$ty> = ::std::sync::LazyLock::new(|| $value);"
+}
+
+pub fn record_const_clones(json:str,clones:u64) -> str {
+    if clones==0u64 {return json.clone()}
+    "${json[0..json.len()-1]},\"constant_value_clones\":$clones}"
+}

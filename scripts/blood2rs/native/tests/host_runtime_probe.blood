@@ -1,0 +1,59 @@
+namespace host_runtime_probe
+
+priv fn out(text: str) needs { std.sys.Stdio } {
+    let _ = std.sys.Stdio.write_out(text) ?? ()
+}
+
+priv fn show(label: str, value: Option<str>) needs { std.sys.Stdio } {
+    match value {
+        .Some(text) => out("$label ${text.len()}:$text\n"),
+        .None => out("$label absent\n"),
+    }
+}
+
+priv fn read_case(path: str) needs { std.sys.Fs, std.sys.Stdio } {
+    try {
+        let text = std.sys.Fs.read_text(path)?
+        show(path, .Some(text))
+    } catch {
+        std.Malformed { .. } => out("$path malformed\n"),
+        std.sys.IoError { kind, path: actual } => {
+            if kind is .NotFound { out("$path missing:$actual\n") }
+            else { out("$path unexpected I/O failure\n") }
+        },
+    }
+}
+
+pub fn main() -> u8 needs { std.sys.Env, std.sys.Fs, std.sys.Stdio } {
+    for i in 0u64..4u64 { show("argument $i", std.sys.Env.arg(i)) }
+    show("present", std.sys.Env.var("B2R_PROBE_PRESENT"))
+    show("empty", std.sys.Env.var("B2R_PROBE_EMPTY"))
+    show("missing", std.sys.Env.var("B2R_PROBE_MISSING"))
+    provide { std.sys.Env.Empty } {
+        show("hidden variable", std.sys.Env.var("B2R_PROBE_PRESENT"))
+        show("hidden argument", std.sys.Env.arg(0u64))
+        provide { std.sys.SystemEnv } {
+            show("inner host", std.sys.Env.var("B2R_PROBE_PRESENT"))
+        }
+        show("outer scope", std.sys.Env.var("B2R_PROBE_PRESENT"))
+    }
+    show("restored host", std.sys.Env.var("B2R_PROBE_PRESENT"))
+    read_case("text.txt")
+    read_case("malformed.txt")
+    read_case("absent.txt")
+    let input = std.bytes.Bytes.new()
+    try {
+        let none = std.sys.Stdio.read_in_max(mut input, 0u64)?
+        let first = std.sys.Stdio.read_in_max(mut input, 2u64)?
+        let tail = std.sys.Stdio.read_in_max(mut input, 100u64)?
+        let eof = std.sys.Stdio.read_in_max(mut input, 2u64)?
+        out("read $none $first $tail $eof\n")
+        std.sys.Stdio.write_out(input.view_of())?
+        std.sys.Stdio.write_err_bytes(b"stderr\x00\xff")?
+        std.sys.Stdio.eprintln("line")
+        std.sys.Fs.write("copy.bin", input.into_vec())?
+        17u8
+    } catch {
+        std.sys.IoError { .. } => 18u8,
+    }
+}
