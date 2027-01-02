@@ -43,16 +43,15 @@ priv fn rust_bir_issue(mut issues: Map<str, str>, key: str, why: str) {
     if !issues.contains(key) { issues.insert(key.clone(), why.clone()) }
 }
 
-priv fn rust_bir_probe_type(mut issues: Map<str, str>, mut seen: Set<u32>, types: Vec<compiler.BirTypeNode>, ty: u32, site: str) fails { HostRefusal } {
+priv fn rust_bir_probe_type(mut issues: Map<str, str>, mut seen: Set<u32>, work: RustBirWork, u: RustBirUnit, types: Vec<compiler.BirTypeNode>, ty: u32, site: str) fails { HostRefusal } {
     if !seen.insert(ty) { return }
     if ty.to_u64() >= types.len() { fail HostRefusal { text: "$site: BIR type id $ty is out of range" } }
-    try { let _ = rust_bir_type(types, ty, site)? } catch {
+    try { let _ = rust_bir_frame_type(work, u, types, ty, site)? } catch {
         reason => rust_bir_issue(mut issues, "type:${rust_bir_type_key(types[ty.to_u64()])}", reason.text)
     }
 }
 
-priv fn rust_bir_survey(prog: blood.query.ClosedBundle, index: RustBirIndex, sources: Map<blood.link.UnitId, compiler.UnitSource>) -> RustBirSurvey fails { HostRefusal } {
-    let .Main { name, entry_unit, .. } = prog.entry else { fail HostRefusal { text: "Rust BIR inventory requires a program entry" } }
+priv fn rust_bir_survey(mut work: RustBirWork, prog: blood.query.ClosedBundle, sources: Map<blood.link.UnitId, compiler.UnitSource>, name: str, entry_unit: u64) -> RustBirSurvey fails { HostRefusal } {
     let n = prog.units.len()
     if entry_unit >= n { fail HostRefusal { text: "$name: missing closed entry unit" } }
     let rows = Map.new<str, RustBirBlocker>()
@@ -60,7 +59,6 @@ priv fn rust_bir_survey(prog: blood.query.ClosedBundle, index: RustBirIndex, sou
     let linked = Vec.filled(n, true)
     let blocked: Vec<u64> = []
     let scratch = ""
-    let work = RustBirWork { index: index.clone() }
     for row in 0..n {
         let lu = prog.units[row]
         let u = RustBirUnit { row, label: rust_bir_label(lu.unit), blame: rust_bir_blame(lu.unit), source: sources.get_cloned(lu.id) }
@@ -70,19 +68,21 @@ priv fn rust_bir_survey(prog: blood.query.ClosedBundle, index: RustBirIndex, sou
         let issues = Map.new<str, str>()
         let seen = Set.new<u32>()
         for gap in rust_bir_fn_gaps(f) { rust_bir_issue(mut issues, "fn:$gap", site) }
-        rust_bir_probe_type(mut issues, mut seen, types, f.return_type, site)?
-        for p in f.params {
-            rust_bir_probe_type(mut issues, mut seen, types, p.ty, site)?
-            if p.convention is .Inout { rust_bir_issue(mut issues, "param:Inout", site) }
+        try { rust_bir_header_cleanup(f, types, u)? } catch {
+            reason => rust_bir_issue(mut issues, "ownership:sequence-cleanup", reason.text)
         }
-        for s in f.slots { rust_bir_probe_type(mut issues, mut seen, types, s.ty, site)? }
-        for t in f.reg_types { rust_bir_probe_type(mut issues, mut seen, types, t, site)? }
-        work.pending = []
-        work.seen = Set.new()
+        if rust_bir_ownership_gap(work, u, f) is .Some(gap) { rust_bir_issue(mut issues, "ownership:aggregate-cleanup", "$site: $gap") }
+        rust_bir_probe_type(mut issues, mut seen, work, u, types, f.return_type, site)?
+        for p in f.params { rust_bir_probe_type(mut issues, mut seen, work, u, types, p.ty, site)? }
+        for s in f.slots { rust_bir_probe_type(mut issues, mut seen, work, u, types, s.ty, site)? }
+        for t in f.reg_types { rust_bir_probe_type(mut issues, mut seen, work, u, types, t, site)? }
         work.call_headers.insert(row, rust_bir_call_header(f))
+        let layout = rust_bir_place_layout(work, row)
+        let orders = compiler.RustBirAtomOrders.new()
         for block in f.blocks {
-            for inst in block.insts {
-                try { rust_bir_emit_inst(mut scratch, mut work, prog, f, u, inst)? } catch {
+            for i in 0..block.insts.len() {
+                let inst = block.insts[i]
+                try { rust_bir_emit_inst(mut scratch, mut work, prog, f, u, inst, layout, mut orders, compiler.InstPosition { block: block.id, index: i, origin: inst.origin })? } catch {
                     reason => rust_bir_issue(mut issues, "op:${compiler.bir_op_name(inst.op)}", reason.text)
                 }
                 std.text.clear(mut scratch)
@@ -90,6 +90,8 @@ priv fn rust_bir_survey(prog: blood.query.ClosedBundle, index: RustBirIndex, sou
             if block.term is .Interrupt { origin } { rust_bir_issue(mut issues, "term:Interrupt", rust_bir_site(u, origin)) }
         }
         for callee in work.pending { callers[callee].push(row) }
+        work.pending.clear()
+        work.seen.clear()
         if issues.len() != 0 {
             linked[row] = false
             blocked.push(row)
@@ -123,19 +125,34 @@ priv fn rust_bir_survey(prog: blood.query.ClosedBundle, index: RustBirIndex, sou
 }
 
 fn rust_bir_inventory(prog: blood.query.ClosedBundle, sources: Map<blood.link.UnitId, compiler.UnitSource>, fragment: bool) -> RustBirResult fails { HostRefusal } {
-    let index = rust_bir_index(prog)?
-    let survey = rust_bir_survey(prog, index, sources)?
+    let .Main { name, entry_unit, .. } = prog.entry else { fail HostRefusal { text: "Rust BIR inventory requires a program entry" } }
+    let work = rust_bir_begin(prog, sources)?
+    let survey = rust_bir_survey(mut work, prog, sources, name, entry_unit)?
     let count = survey.report.linked_ready
-    if !fragment { return RustBirResult { text: "${std.json.encode(survey.report)}\n", units: count } }
-    // A library of closed functions, never a partial executable. The emitted dependency
-    // closure is proved by the survey and checked again as a whole by rustc.
-    let out = RUST_BIR_PREAMBLE.clone()
-    let work = RustBirWork { index: move index }
+    let coverage = "${std.json.encode(survey.report)}\n"
+    if !fragment { return RustBirResult { text: move coverage, units: count } }
+    // Keep the admitted layout plan and call headers. The survey also tried refused
+    // bodies, so rebuild only their emission-local string and constant tables.
+    work.literals.clear()
+    std.text.clear(mut work.literal_defs)
+    work.baked.clear()
+    std.text.clear(mut work.baked_text)
+    // This is a library of closed functions, never a partial executable.
+    let out = ""
+    rust_bir_preamble(mut out, mut work)?
+    let modules = RustBirModules {}
     for row in 0..prog.units.len() {
-        if survey.linked[row] { let _ = rust_bir_emit_fn(mut out, mut work, prog, sources, row)? }
+        if !survey.linked[row] { continue }
+        let body = ""
+        let _ = rust_bir_emit_fn(mut body, mut work, prog, sources, row)?
+        rust_bir_module_add(mut modules, move body)
     }
     for row in work.pending {
         if !survey.linked[row] { fail HostRefusal { text: "BIR inventory/fragment disagreement on dependency $row" } }
     }
-    RustBirResult { text: move out, units: count }
+    out.push(work.literal_defs)
+    out.push(work.baked_text)
+    let result = rust_bir_module_finish(move modules, move out, count)
+    result.coverage = move coverage
+    result
 }

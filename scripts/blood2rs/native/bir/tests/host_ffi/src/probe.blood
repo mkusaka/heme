@@ -1,0 +1,10 @@
+namespace probe;
+
+shareable extern service Native {
+    fn numeric(signed: i8, unsigned: u16, f: f64) -> i32 = "native_numeric";
+}
+
+pub fn main() -> u8 {
+    let x = provide { Native } { Native.numeric(-3i8, 11u16, 6.5f64) }
+    if x == 47i32 { 47u8 } else { 1u8 }
+}

@@ -1,0 +1,41 @@
+/// Inventory the compiler's selected test batches. The native test runner remains responsible
+/// for selection, case plans, timeouts and verdicts; an audit deliberately runs no test body.
+namespace blood.drive;
+
+@derive(std.Json)
+priv struct RustBirTestCaseCoverage {
+    name: str
+    id: str
+    run_id: str
+    body_linked_ready: bool
+}
+
+@derive(std.Json)
+priv struct RustBirTestCoverage {
+    cases: Vec<RustBirTestCaseCoverage>
+    dispatch: RustBirCoverage
+}
+
+fn rust_bir_audit_tests(dir: str, prog: blood.query.ClosedBundle, sources: Map<blood.link.UnitId, compiler.UnitSource>) needs { std.sys.Fs } fails { HostRefusal } {
+    let .Tests { cases, dispatch_unit } = prog.entry else { fail HostRefusal { text: "Rust BIR test audit requires a closed test batch" } }
+    if cases.len() == 0 { fail HostRefusal { text: "empty closed BIR test batch" } }
+    let work = rust_bir_begin(prog, sources)?
+    let survey = rust_bir_survey(mut work, prog, sources, "test dispatch", dispatch_unit)?
+    let rows: Vec<RustBirTestCaseCoverage> = Vec.with_capacity(cases.len())
+    for c in cases {
+        let row = prog.unit_by_id.get_cloned(c.unit_id) ?? fail HostRefusal { text: "${c.name}: missing closed BIR test unit" }
+        if row >= prog.units.len() || prog.units[row].id != c.unit_id || !prog.units[row].content.eq(c.run_id) {
+            fail HostRefusal { text: "${c.name}: contradictory closed BIR test unit" }
+        }
+        rows.push(RustBirTestCaseCoverage {
+            name: c.name.clone(), id: k2_def_id_text(blood.query.as_id(c.lin)),
+            run_id: c.run_id.hex(), body_linked_ready: survey.linked[row],
+        })
+    }
+    let report = RustBirTestCoverage { cases: move rows, dispatch: move survey.report }
+    let first = blood.query.as_id(cases[0].lin)
+    let out = "$dir/${first.hi}_${first.lo}.json"
+    try { std.sys.Fs.write_atomic(out, std.bytes.of_str("${std.json.encode(report)}\n"))? } catch {
+        _ => fail HostRefusal { text: "$out: cannot write Rust BIR test coverage" }
+    }
+}

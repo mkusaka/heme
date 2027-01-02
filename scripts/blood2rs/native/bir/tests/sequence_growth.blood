@@ -1,0 +1,10 @@
+namespace probe;
+
+@inline(never)
+fn append_text(mut s: str, suffix: str) { s.push(suffix) }
+
+pub fn main() -> u8 {
+    let text = "first"
+    append_text(mut text, "second")
+    text.len().to_u8()
+}

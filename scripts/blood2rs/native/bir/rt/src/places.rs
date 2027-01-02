@@ -1,0 +1,187 @@
+//! Typed storage for compiler-verified BIR. These are not safe APIs for general Rust clients.
+
+use std::cell::{Cell, UnsafeCell};
+use std::mem::MaybeUninit;
+
+/// A BIR register/local. The generated function keeps it at a stable address once lent.
+pub struct Slot<T: Copy> {
+    storage: UnsafeCell<MaybeUninit<T>>,
+    present: Cell<bool>,
+}
+
+impl<T: Copy> Slot<T> {
+    pub const fn uninit() -> Self {
+        Self {
+            storage: UnsafeCell::new(MaybeUninit::uninit()),
+            present: Cell::new(false),
+        }
+    }
+
+    pub const fn with(value: T) -> Self {
+        Self {
+            storage: UnsafeCell::new(MaybeUninit::new(value)),
+            present: Cell::new(true),
+        }
+    }
+
+    pub fn ptr(&self) -> P<T> {
+        P(self.storage.get().cast())
+    }
+
+    pub fn write(&self, value: T) {
+        self.ptr().write(value);
+        self.set_present(true);
+    }
+
+    pub fn set_present(&self, present: bool) {
+        self.present.set(present);
+    }
+
+    pub fn is_present(&self) -> bool {
+        self.present.get()
+    }
+}
+
+/// An address whose validity, initialization and access mode come from checked BIR.
+#[repr(transparent)]
+pub struct P<T>(*mut T);
+
+impl<T> Copy for P<T> {}
+impl<T> Clone for P<T> {
+    fn clone(&self) -> Self {
+        *self
+    }
+}
+
+impl<T> P<T> {
+    pub fn from_raw(ptr: *mut T) -> Self {
+        Self(ptr)
+    }
+
+    pub fn as_raw(self) -> *mut T {
+        self.0
+    }
+
+    /// Address conversion at a BIR operation that exposes a pointer word.
+    pub fn expose_address(self) -> u64 {
+        self.0.expose_provenance() as u64
+    }
+
+    /// Restore the address word produced by a BIR or C pointer operation.
+    /// Validity is required only when the checked program uses it for access.
+    pub fn from_address(addr: u64) -> Self {
+        Self(std::ptr::with_exposed_provenance_mut(addr as usize))
+    }
+
+    pub fn project<U>(self, offset: usize) -> P<U> {
+        P(self.0.cast::<u8>().wrapping_add(offset).cast())
+    }
+
+    pub fn element(self, index: usize) -> Self {
+        P(self.0.wrapping_add(index))
+    }
+}
+
+impl<T: Copy> P<T> {
+    #[inline]
+    pub fn read(self) -> T {
+        // SAFETY: BIR verifies initialization, type validity and the readable extent of a
+        // place after every projection. A packed field need not be naturally aligned.
+        unsafe { self.0.read_unaligned() }
+    }
+
+    #[inline]
+    pub fn write(self, value: T) {
+        // SAFETY: BIR verifies the writable extent, exclusive access (including loans),
+        // and type of the place. An overwrite's ownership effects are separate from storage.
+        unsafe { self.0.write_unaligned(value) }
+    }
+
+    #[inline]
+    pub fn swap(self, other: Self) {
+        let left = self.read();
+        let right = other.read();
+        self.write(right);
+        other.write(left);
+    }
+}
+
+impl P<bool> {
+    pub fn read_bool(self) -> bool {
+        // Blood's one-bit memory load ignores the other bits, including when a
+        // C union overlays the boolean. Do not load those bytes as a Rust bool.
+        self.project::<u8>(0).read() & 1 != 0
+    }
+
+    pub fn swap_bool(self, other: Self) {
+        let left = self.read_bool();
+        let right = other.read_bool();
+        self.write(right);
+        other.write(left);
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::{P, Slot};
+
+    #[test]
+    fn an_ownership_hole_is_not_read_as_an_initialized_slot() {
+        let slot = Slot::<u64>::uninit();
+        let p = slot.ptr();
+        assert!(!slot.is_present());
+        slot.write(5);
+        assert!(slot.is_present());
+        assert_eq!(p.read(), 5);
+        slot.set_present(false);
+        assert!(!slot.is_present());
+        slot.write(9);
+        assert_eq!(p.read(), 9);
+    }
+
+    #[test]
+    fn boolean_memory_load_ignores_bits_outside_the_blood_boolean() {
+        let slot = Slot::with(0xfeu8);
+        let field = slot.ptr().project::<bool>(0);
+        assert!(!field.read_bool());
+        slot.write(0xff);
+        assert!(field.read_bool());
+        let other = Slot::with(0xfeu8);
+        field.swap_bool(other.ptr().project::<bool>(0));
+        assert_eq!(slot.ptr().read(), 0);
+        assert_eq!(other.ptr().read(), 1);
+    }
+
+    #[test]
+    fn exposed_address_recovers_the_same_slot() {
+        let slot = Slot::<u64>::uninit();
+        let p = slot.ptr();
+        p.write(37);
+        let same = P::<u64>::from_address(p.expose_address());
+        assert_eq!(same.as_raw(), p.as_raw());
+        assert_eq!(same.read(), 37);
+    }
+
+    #[test]
+    fn two_disjoint_views_share_one_slot() {
+        let slot = Slot::<[u64; 2]>::uninit();
+        let p = slot.ptr();
+        let first = p.project::<u64>(0);
+        let second = p.project::<u64>(8);
+        first.write(40);
+        second.write(2);
+        first.swap(second);
+        assert_eq!(p.read(), [2, 40]);
+    }
+
+    #[test]
+    fn packed_storage_does_not_require_alignment() {
+        let slot = Slot::<[u8; 9]>::uninit();
+        let p = slot.ptr();
+        p.write([0; 9]);
+        let field = p.project::<u64>(1);
+        field.write(0x0102_0304_0506_0708);
+        assert_eq!(P::from_raw(field.as_raw()).read(), 0x0102_0304_0506_0708);
+        assert_eq!(p.read()[1..], 0x0102_0304_0506_0708u64.to_ne_bytes());
+    }
+}

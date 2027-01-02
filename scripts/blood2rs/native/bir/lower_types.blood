@@ -1,0 +1,154 @@
+/// Physical Rust type declarations from the same layout planner used by Blood codegen.
+namespace blood.drive;
+
+priv struct RustBirLayouts {
+    tables: blood.link.RustLayoutTables
+    units: Vec<blood.link.RustUnitTypes>
+    consts: Vec<u32>
+    memo: compiler.AbiMemo
+    own: Vec<bool>
+    shapes: Vec<RustBirPlaceShape>
+}
+
+priv struct RustBirPlaceShape {
+    fields: Vec<Option<u64>> = []
+    variants: Vec<Vec<Option<u64>>> = []
+}
+
+priv struct RustBirPlaceLayout {
+    ids: Vec<u32>
+    shapes: Vec<RustBirPlaceShape>
+    own: Vec<bool>
+}
+
+priv fn rust_bir_place_layout(work: RustBirWork, row: u64) -> Option<RustBirPlaceLayout> {
+    let .Some(data) = work.physical else { return .None }
+    let ids = data.units[row].types.clone()
+    let shapes: Vec<RustBirPlaceShape> = [if id == std.u32.MAX { RustBirPlaceShape {} } else { data.shapes[id.to_u64()].clone() } for id in ids]
+    let own: Vec<bool> = [id != std.u32.MAX && data.own[id.to_u64()] for id in ids]
+    .Some(RustBirPlaceLayout { ids: move ids, shapes: move shapes, own: move own })
+}
+
+priv fn rust_bir_layouts(prog: blood.query.ClosedBundle, index: RustBirIndex, sources: Map<blood.link.UnitId, compiler.UnitSource>) -> RustBirLayouts fails { HostRefusal } {
+    let build = blood.link.RustLayoutBuilder.new(prog.nominals)
+    for row in 0..prog.units.len() {
+        let u = prog.units[row]
+        let site = rust_bir_site(rust_bir_context(u, row, sources), .None)
+        let f = rust_bir_read_fn(u.unit, site)?
+        try { build.register_failure(u.unit, f)? } catch { e => fail HostRefusal { text: "$site: ${e.reason}" } }
+    }
+    let units: Vec<blood.link.RustUnitTypes> = Vec.with_capacity(prog.units.len())
+    for row in 0..prog.units.len() {
+        let u = prog.units[row]
+        let site = rust_bir_site(rust_bir_context(u, row, sources), .None)
+        let f = rust_bir_read_fn(u.unit, site)?
+        let unit = try { build.unit(u.unit, f)? } catch { e => fail HostRefusal { text: "$site: ${e.reason}" } }
+        units.push(move unit)
+    }
+    let consts: Vec<u32> = Vec.with_capacity(prog.consts.len())
+    for row in 0..prog.consts.len() {
+        let t = try { build.constant(prog.consts[row].slice)? } catch {
+            e => fail HostRefusal { text: "closed constant $row: ${e.reason}" }
+        }
+        consts.push(t)
+    }
+    let tables = try { build.finish()? } catch { e => fail HostRefusal { text: "closed BIR layout table: ${e.reason}" } }
+    let memo = compiler.abi_memo_for(tables.module, index.target)
+    let m = tables.module
+    let own = compiler.bir_ty_owns_table(m, mut memo)
+    let shapes: Vec<RustBirPlaceShape> = Vec.with_capacity(m.types.len())
+    for i in 0..m.types.len() {
+        let ty = i.to_u32()
+        let n: u64 = match m.types[i] {
+            .Tuple { items } => items.len()
+            .Struct { def } => if compiler.struct_at(m, def) is .Some(r) { m.structs[r.to_u64()].fields.len() } else { 0u64 }
+            _ => 0u64
+        }
+        let fields: Vec<Option<u64>> = [compiler.rust_bir_field_offset(m, mut memo, ty, j) for j in 0..n]
+        let variants: Vec<Vec<Option<u64>>> = []
+        if m.types[i] is .Enum { def } && compiler.enum_at(m, def) is .Some(r) {
+            let e = m.enums[r.to_u64()]
+            for v in 0..e.variants.len() {
+                let vi = v.to_u32()
+                if compiler.is_cell(e, m, vi) { variants.push([]) }
+                else {
+                    let offsets: Vec<Option<u64>> = [compiler.rust_bir_variant_field_offset(m, mut memo, ty, vi, j) for j in 0..e.variants[v].fields.len()]
+                    variants.push(move offsets)
+                }
+            }
+        }
+        shapes.push(RustBirPlaceShape { fields: move fields, variants: move variants })
+    }
+    RustBirLayouts { tables: move tables, units: move units, consts: move consts, memo: move memo, own: move own, shapes: move shapes }
+}
+
+priv fn rust_bir_frame_type(work: RustBirWork, u: RustBirUnit, local: Vec<compiler.BirTypeNode>, ty: u32, site: str) -> str fails { HostRefusal } {
+    if work.physical is .Some(data) {
+        let t = rust_bir_global_type(data, u.row, ty)
+        match local[ty.to_u64()] {
+            .Unit | .Bool | .Scalar => return rust_bir_type(local, ty, site)?
+            _ => return "B2T$t"
+        }
+    }
+    rust_bir_type(local, ty, site)?
+}
+
+priv fn rust_bir_ownership_gap(work: RustBirWork, u: RustBirUnit, f: compiler.BirFunction) -> Option<str> {
+    let .Some(data) = work.physical else { return .None }
+    let .Some(own) = f.counted else { return .Some("missing solved ownership") }
+    let nodes = data.tables.module.types
+    for slot in f.slots {
+        let ty = rust_bir_global_type(data, u.row, slot.ty).to_u64()
+        if data.own[ty] && !(nodes[ty] is .Str | .Buf) && !own.slots[slot.id.to_u64()].borrowed {
+            return .Some("owned frame slot requires Blood drop/retain glue")
+        }
+    }
+    for r in 0..f.reg_types.len() {
+        let ty = rust_bir_global_type(data, u.row, f.reg_types[r]).to_u64()
+        if data.own[ty] && !(nodes[ty] is .Str | .Buf) && !own.regs[r].borrowed {
+            return .Some("owned register requires Blood drop/retain glue")
+        }
+    }
+    .None
+}
+
+/// Layout witnesses are intentionally independent of operations and runtime linkage. They let
+/// rustc check the actual layout of every type, even when a calling function is still refused.
+/// Header aliases use the same typed runtime storage as generated operations.
+fn rust_bir_layout_witnesses(prog: blood.query.ClosedBundle, sources: Map<blood.link.UnitId, compiler.UnitSource>) -> RustBirResult fails { HostRefusal } {
+    let data = rust_bir_layouts(prog, rust_bir_index(prog)?, sources)?
+    let out = "// Compiler-derived physical layouts; not a program or proof of C call classification.\n#![forbid(unsafe_code)]\n#![allow(dead_code)]\n"
+    rust_bir_layout_decls(mut out, mut data)?
+    RustBirResult { text: move out, units: data.units.len() }
+}
+
+priv fn rust_bir_layout_decls(mut out: str, mut data: RustBirLayouts) fails { HostRefusal } {
+    let m = data.tables.module
+    out.push("use std::mem::{MaybeUninit, align_of, size_of};\n\n")
+    out.push("#[repr(C)] #[derive(Clone, Copy)] struct FnStorage { code: rt::P<()>, env: rt::P<()> }\n\n")
+    for row in 0..m.types.len() {
+        let shape = compiler.type_layout(m, mut data.memo, row.to_u32()) ?? fail HostRefusal { text: "BIR layout type $row: missing target size/alignment" }
+        let alias = match m.types[row] {
+            .Unit => "()"
+            .Bool => "bool"
+            .Scalar { scalar: .F16 } => "u16"
+            .Scalar { scalar } => compiler.scalar_spelling(scalar)
+            .Slice { elem } => "rt::Slice<B2T$elem>"
+            .Str => "rt::Str"
+            .Buf { elem } => "rt::Buf<B2T$elem>"
+            .Fn | .Closure => "FnStorage"
+            .RuntimeCell => "rt::P<()>"
+            .View { elem } | .Mut { elem } => match m.types[elem.to_u64()] {
+                .Slice { elem: item } => "rt::Slice<B2T$item>"
+                .Str => "rt::Slice<u8>"
+                _ => "rt::P<B2T$elem>"
+            }
+            .Struct | .Enum | .Tuple | .Array | .Simd => ""
+        }
+        if alias == "" {
+            out.push("#[repr(C, align(${shape.align}))] #[derive(Clone, Copy)]\nstruct B2T$row { bytes: [MaybeUninit<u8>; ${shape.size}] }\n")
+        } else { out.push("type B2T$row = $alias;\n") }
+        out.push("const _: () = { assert!(size_of::<B2T$row>() == ${shape.size}); assert!(align_of::<B2T$row>() == ${shape.align}); };\n")
+    }
+    out.push("\n")
+}
