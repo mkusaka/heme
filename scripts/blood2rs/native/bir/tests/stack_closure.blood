@@ -1,0 +1,14 @@
+namespace probe;
+
+fn apply_twice(f: |u8| -> u8) -> u8 {
+    f(1u8) + f(2u8)
+}
+
+pub fn main() -> u8 {
+    let total = 9u8
+    let sum = apply_twice { n =>
+        total += n
+        total
+    }
+    sum + total
+}

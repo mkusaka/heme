@@ -1,0 +1,34 @@
+namespace result_probe;
+
+@derive(Copy)
+pub struct Limit { n: u64 }
+
+pub fn result_raise(move value: Result<u64, Limit>) -> u64 fails { Limit } {
+    value? + 1u64
+}
+
+pub fn result_handle(move value: Result<u64, Limit>) -> u64 {
+    try { value? + 1u64 } catch { Limit { n } => n + 2u64 }
+}
+
+pub fn option_or_fail(value: Option<u64>) -> Option<u64> fails { Limit } {
+    let n=value?
+    if n > 100u64 { fail Limit { n } }
+    .Some(n)
+}
+
+@derive(Copy)
+pub enum MaybeNumber { Empty, Present { value: u64 } }
+
+pub fn nominal_early(value: MaybeNumber) -> MaybeNumber {
+    let n=value?
+    .Present { value: n + 1u64 }
+}
+
+@derive(Copy)
+pub enum Outcome { Accepted { value: u64 }, Rejected { error: Limit } }
+
+pub fn nominal_error(value: Outcome) -> Outcome {
+    let n=value?
+    .Accepted { value: n + 1u64 }
+}

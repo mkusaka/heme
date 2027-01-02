@@ -19,9 +19,18 @@ fn owned_rust_text_matches_blood_text_keys_and_borrowed_probes() {
         rust_keys.insert(owned, i);
         blood_keys.insert(blood, i);
     }
-    rust_keys.insert(keys[1].to_owned(), 23);
-    blood_keys.insert(Str::from(keys[1]), 23);
-    for key in keys.into_iter().chain(["a", "a\0", "e"]) {
+    let embedded_nul = keys[1];
+    let mut set = Set::<String>::new();
+    assert!(set.insert_borrowed(embedded_nul));
+    {
+        let _budget = AllocBudget::new(0);
+        assert!(!rust_keys.insert_borrowed(embedded_nul, 23));
+        assert!(!set.insert_borrowed(embedded_nul));
+    }
+    blood_keys.insert_str_view(embedded_nul, 23);
+    assert!(rust_keys.insert_borrowed("new", 47));
+    blood_keys.insert_str_view("new", 47);
+    for key in keys.into_iter().chain(["a", "a\0", "e", "new"]) {
         let _budget = AllocBudget::new(0);
         assert_eq!(rust_keys.contains(key), blood_keys.contains_str(key));
         assert_eq!(rust_keys.lookup(key), blood_keys.lookup_str(key));

@@ -49,8 +49,8 @@ priv fn escape_failure(mut s:State,raw:str,value:str) -> Option<str> {
 priv fn failure_region(mut s:State,e:heme_b2r_wire.ExprRow,env:Vec<Binding>,success:str,depth:u64) -> Option<FailureRegion> {
     let i=s.failure_scopes.len()
     let label="'b2r_try_${e.id}__"
-    let name="${failure_sum_name(s)}Scope_${e.id}__"
-    while s.rust_names.any(|n| n==name) {name.push("_")}
+    let name="B2rFailureScope${e.id}"
+    while s.rust_names.any(|n| n==name) {name.push("X")}
     s.failure_scopes.push(FailureScope{label:label.clone(),name:name.clone()})
     let x=s.source.expressions[e.children[0]].clone()
     let rendered=if closed_fallible_call(s,x) is .Some(_) {lower_failure_propagation(mut s,e,x,env,depth+1)}
@@ -210,7 +210,7 @@ priv fn lower_failure_default(mut s:State,e:heme_b2r_wire.ExprRow,env:Vec<Bindin
     let symbol=find_callee(s.semantics,s.current,operand.start,operand.end) ?? ""
     let rows=call_failures(s.semantics,s.current,operand.start,operand.end,symbol) ?? []
     if rows.len()==0 {
-        let found=find_type(s.semantics,s.current,operand.start,operand.end) ??
+        let found=verified_option_call(s,operand,symbol) ?? find_type(s.semantics,s.current,operand.start,operand.end) ??
             constructed_enum_type(s.semantics,s.current,operand.start,operand.end) ?? ""
         let raw=found.clone()
         while raw.starts_with("view ") {raw=raw[5..raw.len()].clone()}
@@ -221,6 +221,9 @@ priv fn lower_failure_default(mut s:State,e:heme_b2r_wire.ExprRow,env:Vec<Bindin
             let borrow=borrowed_root(s,operand.id,env,0) && !copy || found!=raw || direct && !copy &&
                 !exact_read_release(s.semantics,s.current,operand.start,operand.end,found,"take") &&
                 !exact_read_release(s.semantics,s.current,e.start,e.end,found,"take")
+            if borrow && !s.semantics.closed_access_owners.contains(caller_identity(s.current_file,s.current)) {
+                return bad(mut s,operand.start,operand.end,"borrowed default payload lacks complete checked Access")
+            }
             let value=expr(mut s,operand.id,env,if borrow {""}else{ty.clone()},depth+1) ?? return .None
             let branch_ty=known_type(s,e,expected)
             let result=if branch_ty=="" {layout.payload.clone()}else{branch_ty}
@@ -243,4 +246,62 @@ priv fn lower_failure_default(mut s:State,e:heme_b2r_wire.ExprRow,env:Vec<Bindin
     let f=lowered_fallible(mut s,operand.id,env,depth+1) ?? return bad(mut s,e.start,e.end,"default operand lacks supported checked Option/failure set")
     let fallback=expr(mut s,right,env,f.success,depth+1) ?? return .None
     .Some("match ${f.code} { Ok(b2r_value__) => b2r_value__, Err(_) => {$fallback} }")
+}
+
+priv fn checked_result_parts(raw:str) -> Option<Vec<str>> {
+    if !raw.starts_with("std.Result<") || !raw.ends_with(">") {return .None}
+    let types=type_parts(raw[11..raw.len()-1].clone()) ?? return .None
+    if types.len()!=2 {.None}else{.Some(types)}
+}
+
+priv fn unwrap_owned(mut s:State,outer:heme_b2r_wire.ExprRow,source:heme_b2r_wire.ExprRow,raw:str,env:Vec<Binding>,depth:u64) -> Option<str> {
+    let ty=normalized_type(s,raw)
+    if !copy_ty(s,ty) && source_place(s,source.id,0) &&
+       !exact_read_release(s.semantics,s.current,source.start,source.end,raw,"take") &&
+       !exact_read_release(s.semantics,s.current,outer.start,outer.end,raw,"take") {
+        return bad(mut s,source.start,source.end,"propagated payload needs a checked owned operand")
+    }
+    expr(mut s,source.id,env,ty,depth+1)
+}
+
+/// `Result`'s error is raised when the enclosing declaration does not
+/// return that enum. The success value and the error are never conflated.
+priv fn lower_result_raise(mut s:State,e:heme_b2r_wire.ExprRow,operand:heme_b2r_wire.ExprRow,raw:str,env:Vec<Binding>,depth:u64) -> Option<str> {
+    let parts=checked_result_parts(raw) ?? return .None
+    if known_type(s,e,"")!=normalized_type(s,parts[0]) {return bad(mut s,e.start,e.end,"Result propagation payload disagrees with checked success type")}
+    let key=failure_site_key(s.current_file,s.current,e.start,e.end)
+    let payload=s.semantics.verified_local_raises.get_view(key) ?? return bad(mut s,e.start,e.end,"Result propagation lacks a checked raise for its error type")
+    if payload.ty!=parts[1] {return bad(mut s,e.start,e.end,"Result propagation changed its checked error payload")}
+    let v=unwrap_owned(mut s,e,operand,raw,env,depth+1) ?? return .None
+    let exit=escape_failure(mut s,parts[1],"b2r_error__") ?? return bad(mut s,e.start,e.end,"Result error is absent from the checked enclosing failure set")
+    .Some("match $v { Ok(b2r_value__) => b2r_value__, Err(b2r_error__) => $exit }")
+}
+
+priv fn nominal_case(s:State,d:heme_b2r_wire.Decl,v:heme_b2r_wire.Variant,payload:str) -> Option<str> {
+    let name=rust_name(s,d) ?? return .None
+    let tag=ident(v.name) ?? return .None
+    if v.fields.len()==0 {return .Some("$name::$tag")}
+    if v.fields.len()!=1 {return .None}
+    if tuple_variant(v) {return .Some("$name::$tag($payload)")}
+    let field=ident(v.fields[0].name) ?? return .None
+    .Some("$name::$tag { $field: $payload }")
+}
+
+priv fn lower_nominal_propagation(mut s:State,e:heme_b2r_wire.ExprRow,operand:heme_b2r_wire.ExprRow,raw:str,env:Vec<Binding>,depth:u64) -> Option<str> {
+    let i=lookup_exact(s,raw) ?? return bad(mut s,e.start,e.end,"unsupported propagated failure/enum")
+    let d=s.source.declarations[i].clone()
+    let boundary=constructed_enum_type(s.semantics,s.current,e.start,e.end) ?? return bad(mut s,e.start,e.end,"propagation lacks a checked nominal return")
+    if d.kind!="enum" || d.linear || d.variants.len()!=2 || !nominal_pattern_order(s,d) || boundary!=raw ||
+       s.ret!=normalized_type(s,raw) {return bad(mut s,e.start,e.end,"propagation requires the same checked nominal shape at the return")}
+    let i=if d.variants[0].fields.len()==0 {1u64}else{0u64}
+    let full=d.variants[i]
+    let empty=d.variants[1u64-i]
+    if full.fields.len()!=1 || empty.fields.len()>1 {return bad(mut s,e.start,e.end,"unsupported propagated nominal payload shape")}
+    let inner=rust_ty_in(mut s,d,full.fields[0].ty) ?? return .None
+    if known_type(s,e,"")!=inner {return bad(mut s,e.start,e.end,"nominal propagation payload type differs")}
+    let ok=nominal_case(s,d,full,"b2r_value__") ?? return .None
+    let err=nominal_case(s,d,empty,"b2r_error__") ?? return .None
+    let early=if wraps_success(s) {"Ok($err)"}else{err.clone()}
+    let v=unwrap_owned(mut s,e,operand,raw,env,depth+1) ?? return .None
+    .Some("match $v { $ok => b2r_value__, $err => return $early }")
 }
