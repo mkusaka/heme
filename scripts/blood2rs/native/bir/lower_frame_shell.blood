@@ -19,14 +19,18 @@ priv fn rust_bir_frame_link_range(mut out: str, order: Vec<u64>, bodies: Vec<str
     }
 }
 
+priv fn rust_bir_scoped_link(mut out: str, order: Vec<u64>, opens: Vec<Vec<u64>>, closes: Vec<bool>, bodies: Vec<str>) {
+    for i in 0..order.len() {
+        if closes[i] { out.push("    }\n") }
+        for target in opens[i] { out.push("    'bb$target: {\n") }
+        out.push(bodies[order[i]])
+    }
+}
+
 priv fn rust_bir_frame_link(mut out: str, plan: RustBirFramePlan, bodies: Vec<str>) {
     let order = plan.order
     if plan.opens.len() != 0u64 {
-        for i in 0..order.len() {
-            if plan.closes[i] { out.push("    }\n") }
-            for target in plan.opens[i] { out.push("    'bb$target: {\n") }
-            out.push(bodies[order[i]])
-        }
+        rust_bir_scoped_link(mut out, order, plan.opens, plan.closes, bodies)
         return
     }
     if plan.header is .Some(head) {

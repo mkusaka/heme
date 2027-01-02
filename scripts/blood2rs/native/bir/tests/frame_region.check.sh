@@ -2,13 +2,13 @@ if [[ $rs_rc != 186 ]]; then
     printf 'large frame exit status: expected 186, got %s\n' "$rs_rc" >&2
     exit 1
 fi
-frame_shape scan_masks 1
+frame_shape scan_masks 0
 awk '
     /^pub\(crate\) fn f_[0-9]+_probe_probe_scan_masks\(/ { inside = 1 }
     /^}/ { inside = 0 }
     inside && /blood_loop: loop \{/ { loops++ }
     inside && /continue .*blood_loop;/ { repeat++ }
-    inside && /bb = .*break .*blood_loop;/ { exits++ }
+    inside && /break .*blood_loop;/ { exits++ }
     END { exit !(loops == 2 && repeat >= loops && exits >= loops) }
 ' rust/*.rs
 

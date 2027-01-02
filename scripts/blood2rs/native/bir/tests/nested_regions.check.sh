@@ -1,12 +1,12 @@
 test "$ref_rc" = 40
-frame_shape nested_scan 1
+frame_shape nested_scan 0
 awk '
     /^pub[(]crate[)] fn f_[0-9]+_probe_probe_nested_scan[(]/ { seen++; inside=1 }
     /^}/ { inside=0 }
     inside && /\047blood_outer: loop/ { parents++ }
     inside && /\047blood_loop: loop/ { children++ }
     inside && /continue \047blood_outer/ { backs++ }
-    inside && /bb = [0-9]+; break \047blood_outer/ { exits++ }
+    inside && /break \047blood_outer;/ { exits++ }
     END { exit !(seen==1 && parents==1 && children==1 && backs>=1 && exits>=1) }
 ' rust/*.rs
 

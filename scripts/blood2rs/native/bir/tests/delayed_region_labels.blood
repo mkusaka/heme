@@ -1,0 +1,54 @@
+namespace probe;
+
+@inline(never)
+fn fold_choices(rounds: u64, seed: u64) -> u64 {
+    let acc = seed
+    for i in 0u64..rounds {
+        let word = i.wrapping_mul(16777619u64) ^ seed
+        let a = if word & 1u64 == 0u64 {
+            if word & 2u64 == 0u64 {
+                if word & 4u64 == 0u64 { 15u64 } else { 16u64 }
+            } else {
+                if word & 4u64 == 0u64 { 17u64 } else { 18u64 }
+            }
+        } else {
+            if word & 2u64 == 0u64 {
+                if word & 4u64 == 0u64 { 19u64 } else { 20u64 }
+            } else {
+                if word & 4u64 == 0u64 { 21u64 } else { 22u64 }
+            }
+        }
+        let b = if word & 16u64 == 0u64 {
+            if word & 32u64 == 0u64 {
+                if word & 64u64 == 0u64 { 119u64 } else { 120u64 }
+            } else {
+                if word & 64u64 == 0u64 { 121u64 } else { 122u64 }
+            }
+        } else {
+            if word & 32u64 == 0u64 {
+                if word & 64u64 == 0u64 { 123u64 } else { 124u64 }
+            } else {
+                if word & 64u64 == 0u64 { 125u64 } else { 126u64 }
+            }
+        }
+        let c = if word & 256u64 == 0u64 {
+            if word & 512u64 == 0u64 {
+                if word & 1024u64 == 0u64 { 223u64 } else { 224u64 }
+            } else {
+                if word & 1024u64 == 0u64 { 225u64 } else { 226u64 }
+            }
+        } else {
+            if word & 512u64 == 0u64 {
+                if word & 1024u64 == 0u64 { 227u64 } else { 228u64 }
+            } else {
+                if word & 1024u64 == 0u64 { 229u64 } else { 230u64 }
+            }
+        }
+        acc = acc.wrapping_add(a).wrapping_mul(b) ^ (word.wrapping_add(c))
+    }
+    acc
+}
+
+pub fn main() -> u8 {
+    fold_choices(513u64, 135522823u64).to_u8()
+}

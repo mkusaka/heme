@@ -11,11 +11,7 @@ priv fn rust_bir_quotient_representative(regions: RustBirRegions, b: u64) -> u64
     if group == RUST_BIR_REGION_NONE { b } else { regions.groups[group].order[0] }
 }
 
-priv fn rust_bir_quotient_inner_depth(span: RustBirLoopRegion) -> u64 {
-    let count = 1u64
-    for label in span.labels { if label { count += 1u64 } }
-    count
-}
+priv fn rust_bir_quotient_inner_depth(span: RustBirLoopRegion) -> u64 { span.depth + 1u64 }
 
 priv fn rust_bir_quotient_region_depth(regions: RustBirRegions, b: u64) -> u64 {
     if rust_bir_outer_region(regions, b) is .Some(id) {
@@ -34,55 +30,22 @@ priv fn rust_bir_quotient_region_depth(regions: RustBirRegions, b: u64) -> u64 {
     else { rust_bir_quotient_inner_depth(regions.groups[group]) }
 }
 
-/// Each needed break opens at its earliest source. If that would cross an
-/// earlier label's end, expand left to enclose that label instead. Descending
-/// end order at each opening, and a close at each target, makes every transfer
-/// lexical without leaving all labels open from the entry.
-priv fn rust_bir_quotient_scopes(order: Vec<u64>, pred: Vec<Vec<u64>>, regions: RustBirRegions) -> RustBirFramePlan {
-    let n = order.len()
-    let rank = Vec.filled(pred.len(), RUST_BIR_REGION_NONE)
-    for i in 0..n { rank[order[i]] = i }
-    let first = Vec.filled(n, RUST_BIR_REGION_NONE)
-    for i in 1..n {
-        let begin = i
-        for b in pred[order[i]] { begin = std.num.min<u64>(begin, rank[b]) }
-        if begin >= i { return RustBirFramePlan {} }
-        if begin + 1u64 == i { continue }
-        let j = i
-        while j != 0u64 {
-            j -= 1u64
-            if first[j] < begin && begin < j { begin = first[j] }
-        }
-        first[i] = begin
-    }
-    let opens = Vec.filled<Vec<u64>>(n, [])
-    let closes = Vec.filled(n, false)
-    let p = n
-    while p > 1u64 {
-        p -= 1u64
-        if first[p] == RUST_BIR_REGION_NONE { continue }
-        opens[first[p]].push(order[p])
-        closes[p] = true
-    }
+priv fn rust_bir_quotient_scopes(order: Vec<u64>, pred: Vec<Vec<u64>>, regions: RustBirRegions, depth_limit: u64) -> RustBirFramePlan {
+    let scopes = rust_bir_schedule_labels(order, pred) ?? return RustBirFramePlan {}
     let depth = 0u64
-    // Check the actual label stack, including the extra lexical depth of a region.
-    let stack: Vec<u64> = []
-    for i in 0..n {
-        if closes[i] {
-            if stack.len() == 0u64 || stack[stack.len() - 1u64] != order[i] { return RustBirFramePlan {} }
-            stack.truncate(stack.len() - 1u64)
-            depth -= 1u64
-        }
-        for b in opens[i] { stack.push(b); depth += 1u64 }
-        if depth + rust_bir_quotient_region_depth(regions, order[i]) > RUST_BIR_WHOLE_DEPTH_LIMIT { return RustBirFramePlan {} }
+    for i in 0..order.len() {
+        if scopes.closes[i] { depth -= 1u64 }
+        depth += scopes.opens[i].len()
+        if depth + rust_bir_quotient_region_depth(regions, order[i]) > depth_limit { return RustBirFramePlan {} }
     }
-    if stack.len() != 0u64 { return RustBirFramePlan {} }
-    RustBirFramePlan { order: order.clone(), opens: move opens, closes: move closes }
+    RustBirFramePlan { order: order.clone(), opens: move scopes.opens, closes: move scopes.closes }
 }
 
 priv fn rust_bir_whole_quotient(f: compiler.BirFunction, regions: RustBirRegions) -> RustBirFramePlan {
     let n = f.blocks.len()
-    if n <= RUST_BIR_DAG_LIMIT || n > RUST_BIR_WHOLE_BLOCK_LIMIT || regions.groups.len() == 0u64 { return RustBirFramePlan {} }
+    if n <= RUST_BIR_FORWARD_LIMIT || n > RUST_BIR_WHOLE_BLOCK_LIMIT || regions.groups.len() == 0u64 { return RustBirFramePlan {} }
+    // Preserve the tighter lexical depth budget for medium-sized frames.
+    let depth_limit = if n <= RUST_BIR_DAG_LIMIT { RUST_BIR_FRAME_LABEL_LIMIT } else { RUST_BIR_WHOLE_DEPTH_LIMIT }
     let reps: Vec<u64> = []
     let vertices = 0u64
     for b in 0..n {
@@ -125,5 +88,5 @@ priv fn rust_bir_whole_quotient(f: compiler.BirFunction, regions: RustBirRegions
         i += 1u64
     }
     if order.len() != vertices { return RustBirFramePlan {} }
-    rust_bir_quotient_scopes(order, pred, regions)
+    rust_bir_quotient_scopes(order, pred, regions, depth_limit)
 }
