@@ -1,0 +1,224 @@
+/// Authored trait implementations use independent method Access results;
+/// the enclosing ImplOps receipt is not a checked body for every member.
+namespace heme_b2r_native
+
+pub struct ImplInterface {
+    pub trait_path:HeaderPath,pub self_ty:str,pub trait_args:Vec<str>,pub members:Vec<u64>
+}
+priv fn impl_interface(row:std.json.Value) -> Option<ImplInterface> {
+    let path=decode_header_path(row.get_view("impl_trait") ?? return .None) ?? return .None
+    if path.kind!="trait" || path.slots.len()!=1 {return .None}
+    let count=jnum(row,"type_count") ?? return .None
+    let target=row.get_view("impl_for") ?? return .None
+    if (jnum(target,"id") ?? return .None)>=count {return .None}
+    let types:Vec<str>=[]
+    for arg in json_members(row,"impl_trait_args") ?? return .None {
+        if (jnum(arg,"id") ?? return .None)>=count {return .None}
+        types.push(jtext(arg,"spell") ?? return .None)
+    }
+    let members:Vec<u64>=[]
+    for raw in json_members(row,"impl_members") ?? return .None {
+        let k=raw.as_u64() ?? return .None
+        if k>=4294967296u64 || members.contains(k) {return .None}
+        members.push(k)
+    }
+    // Access verifies the typed op graphs in ascending declared ordinal,
+    // not the order of written methods in the impl header.
+    members.sort_by(|a:u64,b:u64| a.cmp(b))
+    .Some(ImplInterface{trait_path:path,self_ty:header_ty(row,"impl_for") ?? return .None,trait_args:types,members})
+}
+
+pub struct MethodParam {pub name:str,pub local:u64,pub mode:str,pub ty:str}
+pub struct ImplMethod {
+    pub owner:str,pub caller:str,pub member:u64,pub params:Vec<MethodParam>,pub result:str
+}
+
+priv fn method_identity(file:str,owner:str,member:u64) -> str {"${caller_identity(file,owner)}:$member"}
+priv fn exact_impl_access(doc:std.json.Value,h:HeaderReceipt) -> bool {
+    let rows=json_members(doc,"access_body_kinds") ?? return false
+    let found=0u64
+    for r in rows {
+        if jstr(r,"caller")!=h.caller {continue}
+        if jstr(r,"file")!=h.file || jstr(r,"body")!="${h.caller}#cfg" || jstr(r,"kind")!="solved_impl_ops" ||
+           jnum(r,"id_hi")!=.Some(h.id_hi) || jnum(r,"id_lo")!=.Some(h.id_lo) || header_bool(r,"identity_match")!=.Some(true) {return false}
+        found+=1
+    }
+    found==1
+}
+
+priv fn method_projection(doc:std.json.Value,h:HeaderReceipt,key:str,body:str,phase:str) -> Option<(Vec<MethodParam>,str)> {
+    let chosen:Option<std.json.Value>=.None
+    let rows=doc.get_view("declarations") ?? return .None
+    let .List{items}=rows else{return .None}
+    for row in items.view_of() {
+        if jstr(row,"caller")!=key || jstr(row,"phase")!=phase {continue}
+        if chosen is .Some(_) || jstr(row,"file")!=h.file || jstr(row,"body")!=body || jstr(row,"kind")!="impl" ||
+           jnum(row,"start")!=.Some(h.start) || jnum(row,"end")!=.Some(h.end) {return .None}
+        chosen=.Some(row.clone())
+    }
+    let row=chosen ?? return .None
+    let result=jtext(row,"result") ?? return .None
+    if result=="" || (json_members(row,"fails") ?? return .None).len()!=0 {return .None}
+    let params:Vec<MethodParam>=[]
+    for raw in json_members(row,"params") ?? return .None {
+        let name=jstr(raw,"name")
+        let mode=jstr(raw,"mode")
+        let ty=jstr(raw,"ty")
+        let local=jnum(raw,"local") ?? return .None
+        if name=="" || ty=="" || !wire_binder(mode) || params.any(|p| p.local==local || p.name==name) {return .None}
+        params.push(MethodParam{name,local,mode,ty})
+    }
+    .Some((params,result))
+}
+
+priv fn load_impl_methods(doc:std.json.Value,file:str,mut ix:SemanticIndex) -> bool {
+    if doc.get_view("method_access") is .None {return true}
+    let rows=json_members(doc,"method_access") ?? return false
+    for r in rows {
+        let owner=jstr(r,"owner")
+        let caller=jstr(r,"caller")
+        let body=jstr(r,"body")
+        let member=jnum(r,"member") ?? return false
+        let graph_index=jnum(r,"graph_index") ?? return false
+        let h=ix.headers.get_cloned(caller_identity(file,owner)) ?? return false
+        let interface=h.implementation ?? return false
+        if h.kind!="impl" || jstr(r,"file")!=file || jnum(r,"id_hi")!=.Some(h.id_hi) || jnum(r,"id_lo")!=.Some(h.id_lo) ||
+           caller!="$owner#method:$member" || body!="$caller#cfg" || graph_index>=interface.members.len() ||
+           interface.members[graph_index]!=member || !exact_impl_access(doc,h) {return false}
+        let id=method_identity(file,owner,member)
+        if ix.impl_methods.contains(id) {return false}
+        if header_bool(r,"facts_complete")!=.Some(true) {return false}
+        let (src_params,src_ret)=method_projection(doc,h,caller,body,"typed") ?? return false
+        let (params,result)=method_projection(doc,h,caller,body,"checked") ?? return false
+        if src_ret!=result || src_params.len()!=params.len() {return false}
+        for i in 0..params.len() {
+            let a=src_params[i];let b=params[i]
+            if a.name!=b.name || a.local!=b.local || a.mode!=b.mode || a.ty!=b.ty {return false}
+        }
+        let bodies=doc.get_view("checked_bodies") ?? return false
+        let .List{items}=bodies else{return false}
+        let matches=0u64
+        for b in items.view_of() {if jstr(b,"caller")==caller {matches+=1}}
+        if matches!=1 || !ix.place_graphs.contains(place_graph_key(file,caller,body,"typed")) ||
+           !ix.place_graphs.contains(place_graph_key(file,caller,body,"checked")) {return false}
+        let _=ix.impl_methods.put(id,ImplMethod{owner,caller,member,params,result})
+    }
+    true
+}
+
+priv fn authored_impl_header(s:State,d:heme_b2r_wire.Decl) -> Option<HeaderReceipt> {
+    let candidates:Vec<HeaderReceipt>=[]
+    for h in s.semantics.headers.values_view() {
+        if h.kind=="impl" && h.file==d.origin_file && h.start<=d.origin_start && h.end==d.origin_end {
+            candidates.push(h.clone())
+        }
+    }
+    if candidates.len()!=1 {.None}else{.Some(candidates[0].clone())}
+}
+
+priv fn impl_trait_decl(s:State,d:heme_b2r_wire.Decl,h:HeaderReceipt,interface:ImplInterface) -> Option<heme_b2r_wire.Decl> {
+    let node=d.trait_ty ?? return .None
+    if node>=s.source.types.len() {return .None}
+    let t=s.source.types[node]
+    let provider=type_decl_id(s,t.name) ?? return .None
+    let tr=s.source.declarations[provider]
+    let key=caller_identity(d.origin_file,h.caller)
+    let anchors=s.semantics.contract_slots.get_view(key) ?? return .None
+    let path=interface.trait_path
+    let matched=anchors.filter(|a| a.slot==path.slots[0])
+    if matched.len()!=1 || t.kind!="path" || tr.kind!="trait" || full_name(tr)!=path.name ||
+       t.children.len()!=interface.trait_args.len() || !nominal_generic_arity(tr,t.children.len()) {return .None}
+    let a=matched[0]
+    let th=s.semantics.headers.get_view(caller_identity(a.file,a.name)) ?? return .None
+    if a.name!=path.name || a.kind!="trait" || a.file!=tr.origin_file || a.start>tr.origin_start || a.end!=tr.origin_end ||
+       th.kind!="trait" || th.start!=a.start || th.end!=a.end || th.id_hi!=path.id_hi || th.id_lo!=path.id_lo || th.sig_hash!=path.sig_hash {return .None}
+    for i in 0..t.children.len() {if !contract_type_matches(s,t.children[i],interface.trait_args[i],0) {return .None}}
+    .Some(tr.clone())
+}
+
+priv fn impl_method_body(mut s:State,d:heme_b2r_wire.Decl,m:heme_b2r_wire.Decl,tr:heme_b2r_wire.Decl,formal:heme_b2r_wire.Decl,checked:ImplMethod,self_type:str,self_name:str) -> Option<str> {
+    if m.kind!="fn" || formal.kind!="sig" || m.name!=formal.name || m.params.len()!=checked.params.len() ||
+       m.params.len()!=formal.params.len() || m.has_needs || m.has_fails || m.generic_count!=0 || m.has_contracts ||
+       m.from_clause is .Some(_) || m.has_param_attrs || m.extern_binding is .Some(_) || m.intrinsic_name is .Some(_) || m.attrs.len()!=0 {
+        return bad(mut s,m.start,m.end,"trait implementation method signature or effects are unsupported")
+    }
+    let env:Vec<Binding>=[]
+    let args:Vec<str>=[]
+    let previous_scope=s.current.clone()
+    s.current=checked.caller.clone()
+    s.trait_self=.Some(self_type.clone())
+    s.self_rust_type=.Some(self_name.clone())
+    let ret=if m.ret is .Some(id) {
+        if !contract_type_matches(s,id,checked.result,0) {return bad(mut s,m.start,m.end,"trait method result disagrees with checked body")}
+        rust_ty(mut s,id,0) ?? return .None
+    } else {
+        if checked.result!="()" {return bad(mut s,m.start,m.end,"trait method result disagrees with checked body")}
+        "()"
+    }
+    for i in 0..m.params.len() {
+        let p=m.params[i]
+        let row=checked.params[i]
+        if p.name!=row.name || p.mode!=row.mode || p.mode!=formal.params[i].mode || p.default_value is .Some(_) ||
+           !contract_type_matches(s,p.ty,row.ty,0) {return bad(mut s,p.start,p.end,"trait method parameter disagrees with checked body")}
+        let t=rust_ty(mut s,p.ty,0) ?? return .None
+        s.trait_self=.Some(full_name(tr));s.self_rust_type=.None
+        let abstract=rust_ty_in(mut s,tr,formal.params[i].ty) ?? return .None
+        s.trait_self=.Some(self_type.clone());s.self_rust_type=.Some(self_name.clone())
+        let name=ident(p.name) ?? return .None
+        let mode="value"
+        let rust=t.clone()
+        if p.mode=="mut" {
+            rust="&mut $t"
+            mode=if copy_ty(s,t) {"mutcopy"}else{"mutref"}
+        } else if p.mode=="view" && !copy_ty(s,abstract) {
+            if t=="String" {rust="&str";mode="strview"}
+            else if t.starts_with("&") {mode="ref"}
+            else {rust="&$t";mode=if copy_ty(s,t) {"refcopy"}else{"ref"}}
+        }
+        env.push(Binding{name:p.name.clone(),ty:t,mode})
+        args.push("$name: $rust")
+    }
+    if std.text.contains(ret,"&") {return bad(mut s,m.start,m.end,"trait method returning a loan requires explicit lifetime lowering")}
+    s.ret=ret.clone();s.ret_type_id=m.ret
+    let root=m.root ?? return .None
+    let body=expr(mut s,root,env,ret,0) ?? return .None
+    s.current=previous_scope;s.trait_self=.None;s.self_rust_type=.None
+    let name=ident(m.name) ?? return .None
+    .Some("${rust_docs(m.doc_lines)}fn $name(${join(args,", ")}) -> $ret ${wrap_block(body)}")
+}
+
+priv fn lower_authored_impl(mut s:State,d:heme_b2r_wire.Decl) -> Option<str> {
+    s.current=full_name(d);s.current_ns=d.ns.clone();s.current_file=d.origin_file.clone();s.current_label=decl_label(s,d)
+    s.abstract_capability=.None;s.service_capabilities=[];s.declared_failures=[];s.failure_scopes=[];s.semantics.active_template=""
+    s.trait_self=.None;s.self_rust_type=.None;s.wrapping=false;s.current_is_test=false
+    let h=authored_impl_header(s,d) ?? return bad(mut s,d.start,d.end,"unsupported trait implementation: no exact compiler Contract")
+    let interface=h.implementation ?? return bad(mut s,d.start,d.end,"unsupported trait implementation: no checked method Access projection")
+    if d.generic_count!=0 || h.generic_count!=0 || d.attrs.len()!=0 || h.needs.len()!=0 || h.fails.len()!=0 || d.linear || d.has_contracts ||
+       d.member_ids.len()!=interface.members.len() {return bad(mut s,d.start,d.end,"unsupported trait implementation contract")}
+    s.current=h.caller.clone()
+    let tr=impl_trait_decl(s,d,h,interface) ?? return bad(mut s,d.start,d.end,"trait implementation target disagrees with checked trait binding")
+    let for_id=d.for_ty ?? return .None
+    if !contract_type_matches(s,for_id,interface.self_ty,0) {return bad(mut s,d.start,d.end,"trait implementation receiver type disagrees with checked header")}
+    let for_ty=rust_ty(mut s,for_id,0) ?? return .None
+    let trait_type=d.trait_ty ?? return .None
+    let parts:Vec<str>=[]
+    for arg in s.source.types[trait_type].children {parts.push(rust_ty(mut s,arg,0) ?? return .None)}
+    let name=rust_name(s,tr) ?? return .None
+    let head=if parts.len()==0 {name.clone()}else{"$name<${join(parts,", ")}>"}
+    enqueue(mut s,tr.id)
+    let methods:Vec<str>=[]
+    let traits=s.semantics.headers.get_cloned(caller_identity(tr.origin_file,full_name(tr))) ?? return .None
+    if traits.ops.len()!=tr.member_ids.len() || traits.ops.len()!=d.member_ids.len() {
+        return bad(mut s,d.start,d.end,"trait implementation defaults require checked inherited method lowering")
+    }
+    let seen=Set.new<str>()
+    for id in d.member_ids {
+        let m=s.source.members[id]
+        if !seen.insert(m.name.clone()) {return bad(mut s,m.start,m.end,"duplicate implemented trait member")}
+        let ordinal=for i in 0..traits.ops.len() {if traits.ops[i].name==m.name {break i}}else{return .None}
+        let checked=s.semantics.impl_methods.get_cloned(method_identity(d.origin_file,h.caller,ordinal)) ??
+            return bad(mut s,m.start,m.end,"trait method has no complete checked Access result")
+        methods.push(impl_method_body(mut s,d,m,tr,s.source.members[tr.member_ids[ordinal]],checked,interface.self_ty,for_ty) ?? return .None)
+    }
+    .Some("impl $head for $for_ty {\n${join(methods,"\n")}\n}")
+}

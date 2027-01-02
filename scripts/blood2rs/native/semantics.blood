@@ -100,6 +100,7 @@ pub struct SemanticIndex {
     pub pending_projected_views:Map<str,Vec<OwnershipViewSite>> = Map.new<str,Vec<OwnershipViewSite>>()
     pub transient_typed_effects:Map<str,Vec<ClosedEffectTerm>> = Map.new<str,Vec<ClosedEffectTerm>>()
     pub nominal_headers: Map<str,NominalHeader> = Map.new<str,NominalHeader>()
+    pub impl_methods: Map<str,ImplMethod> = Map.new<str,ImplMethod>()
     pub enum_default_source_literals: Set<str> = Set.new<str>()
     pub scalar_const_source_tokens: Set<str> = Set.new<str>()
     pub scalar_const_checked_bodies: Set<str> = Set.new<str>()
@@ -643,6 +644,7 @@ priv fn append_semantics_tail(doc:std.json.Value,source:heme_b2r_wire.SurfaceRep
         let _=ix.const_initializer_types.put(identity,ty)
     }
     ix.pending_const_evidence=ConstEvidence{}
+    if !load_impl_methods(doc,source.file,mut ix) {return false}
     let checked=doc.get_view("checked_bodies") ?? return false
     let .List { items }=checked else {return false}
     for item in items.view_of() {
@@ -2984,6 +2986,7 @@ pub struct HeaderReceipt {
     pub def_hash:str
     pub generic_count:u64
     pub trait_generics:Option<Vec<NominalGeneric>>=.None
+    pub implementation:Option<ImplInterface>=.None
     pub params:Vec<HeaderParam>=[]
     pub result:str=""
     pub needs:Vec<HeaderPath>=[]
@@ -3105,8 +3108,9 @@ priv fn header_row(v:std.json.Value,file:str,src:str) -> Option<HeaderReceipt> {
     let trait_generics:Option<Vec<NominalGeneric>>=if kind=="trait" {
         nominal_generic_rows(v,count,jnum(v,"type_count") ?? return .None)
     }else{.None}
+    let implementation:Option<ImplInterface>=if kind=="impl" {impl_interface(v)}else{.None}
     .Some(HeaderReceipt{file:file.clone(),caller:who,kind,start,end,id_hi:jnum(v,"id_hi") ?? return .None,id_lo:jnum(v,"id_lo") ?? return .None,
-        sig_hash:jstr(v,"sig_hash"),def_hash:jstr(v,"def_hash"),generic_count:count,trait_generics,
+        sig_hash:jstr(v,"sig_hash"),def_hash:jstr(v,"def_hash"),generic_count:count,trait_generics,implementation,
         params:header_params(v) ?? return .None,result,needs:header_paths(v,"needs") ?? return .None,
         fails:header_paths(v,"fails") ?? return .None,foreign:header_bool(v,"foreign"),
         capability:jnum(v,"capability"),service_shareable:header_bool(v,"service_shareable"),default_ops:defaults,

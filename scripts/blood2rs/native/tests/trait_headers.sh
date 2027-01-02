@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 set -euo pipefail
-[[ $# == 5 ]] || { echo 'usage: trait_headers.sh CONVERTER FACTS SYNTAX PINNED_SOURCE NEW_SCRATCH' >&2; exit 2; }
-converter=$1 facts=$2 syntax=$3 pinned=$4 scratch=$5
+[[ $# == 5 || $# == 6 ]] || { echo 'usage: trait_headers.sh CONVERTER FACTS SYNTAX PINNED_SOURCE NEW_SCRATCH [METHOD_FACTS]' >&2; exit 2; }
+converter=$1 facts=$2 syntax=$3 pinned=$4 scratch=$5 method_facts=${6:-}
 heavy=${B2R_HEAVY:-$HOME/.cache/b2r/bin/heavy}
 here=$(cd "$(dirname "$0")" && pwd)
 mkdir "$scratch"
@@ -50,3 +50,35 @@ impl_id=$(jq -er '.declarations[] | select(.kind=="impl") | .id' "$scratch/synta
 if "$converter" "$ws/$rel" "$scratch/syntax.json" "$scratch/facts.json" "$scratch/unchecked-impl.rs" "$rel::@impl:$impl_id" 2> "$scratch/impl.stderr"; then exit 1; fi
 grep 'unsupported trait implementation' "$scratch/impl.stderr"
 test ! -e "$scratch/unchecked-impl.rs"
+
+[[ -n $method_facts ]] || exit 0
+"$heavy" "$method_facts" "$ws" "$scratch/method-db" --batch "$rel" > "$scratch/method-raw.jsonl"
+jq -ce 'select(.kind=="facts").report' "$scratch/method-raw.jsonl" > "$scratch/method-facts.json"
+impl_root="$rel::@impl:$impl_id"
+"$converter" "$ws/$rel" "$scratch/syntax.json" "$scratch/method-facts.json" "$scratch/implementation.rs" "$impl_root"
+"$heavy" rustc --edition=2024 --crate-name trait_probe --crate-type=lib "$scratch/implementation.rs" -o "$scratch/libtrait_methods.rlib"
+cat > "$scratch/methods.rs" <<'EOF'
+use trait_probe::{Measure, Sample};
+fn main() {
+    let mut input = Sample { base: 8 };
+    assert_eq!(Sample::score(&input, 5), 13);
+    Sample::reset(&mut input);
+    assert_eq!(Sample::score(&input, 3), 3);
+}
+EOF
+"$heavy" rustc --edition=2024 --extern "trait_probe=$scratch/libtrait_methods.rlib" "$scratch/methods.rs" -o "$scratch/verify-methods"
+"$scratch/verify-methods"
+refuse_method() {
+    local label=$1 edit=$2
+    jq -c "$edit" "$scratch/method-facts.json" > "$scratch/$label.json"
+    if "$converter" "$ws/$rel" "$scratch/syntax.json" "$scratch/$label.json" "$scratch/$label.rs" "$impl_root" 2> "$scratch/$label.stderr"; then
+        echo "accepted corrupt method Access: $label" >&2; exit 1
+    fi
+    grep 'facts schema/source identity mismatch' "$scratch/$label.stderr"
+    test ! -e "$scratch/$label.rs"
+}
+refuse_method wrong_owner_id '.method_access[0].id_lo += 1'
+refuse_method duplicate_access '.method_access += [.method_access[0]]'
+refuse_method incomplete_access '.method_access[0].facts_complete = false'
+refuse_method missing_checked_body 'del(.declarations[] | select((.caller|endswith("#method:0")) and .phase=="checked"))'
+refuse_method wrong_method_type '(.declarations[] | select((.caller|endswith("#method:0")) and .phase=="checked") | .params[1].ty) = "u32"'

@@ -45,6 +45,7 @@ priv struct State {
     current_ns: str = ""
     current_label: str = ""
     trait_self: Option<str> = .None
+    self_rust_type: Option<str> = .None
     ret: str = "()"
     ret_type_id: Option<u64> = .None
     abstract_capability:Option<AbstractCapability>=.None
@@ -326,7 +327,9 @@ priv fn rust_ty(mut s: State, id: u64, depth: u64) -> Option<str> {
         "unit" => .Some("()")
         "path" => {
             let name = n.name
-            if name=="Self" && s.trait_self is .Some(_) && args.len()==0 {return .Some("Self")}
+            if name=="Self" && s.trait_self is .Some(_) && args.len()==0 {
+                return .Some(if s.self_rust_type is .Some(t) {t.clone()}else{"Self"})
+            }
             if declaration_generic(s,name) is .Some(_) {
                 if args.len()!=0 {return bad(mut s,n.start,n.end,"type parameter cannot take type arguments")}
                 return ident(name)
@@ -3693,6 +3696,7 @@ priv fn emit_decl(mut s: State, d: heme_b2r_wire.Decl) -> Option<str> {
     s.current_ns=d.ns.clone()
     s.current_label=decl_label(s,d)
     s.trait_self=.None
+    s.self_rust_type=.None
     if needs_canonical(d) {return bad(mut s,d.start,d.end,"dotted binding requires compiler canonical identity")}
     s.abstract_capability=.None
     s.service_capabilities=[]
@@ -3919,7 +3923,7 @@ pub fn emit_rust(source: heme_b2r_wire.SurfaceReport, semantics: SemanticIndex, 
             s.errors.push(Diagnostic{item:decl_label(s,d),start:d.start,end:d.end,reason:"declaration requested by lowering is outside the resolved compiler cone"})
             i+=1u64;continue
         }
-        let rn=rust_name(s,d) ?? ""
+        let rn=if anonymous_impl(d) {impl_audit_root(d)}else{rust_name(s,d) ?? ""}
         if rn=="" || emitted_names.contains(rn) {
             let reason=if rn!="" {"generated identifier collision"}else if anonymous_impl(d) {"unsupported trait implementation"}else if d.kind=="unsupported" {"unsupported declaration kind"}else{"unsupported Rust identifier"}
             s.errors.push(Diagnostic{item:decl_label(s,d),start:d.start,end:d.end,reason})
@@ -3927,7 +3931,8 @@ pub fn emit_rust(source: heme_b2r_wire.SurfaceReport, semantics: SemanticIndex, 
         }
         let _=emitted_names.insert(rn)
         let before=s.errors.len()
-        if emit_decl(mut s,d) is .Some(code) {
+        let result=if anonymous_impl(d) {lower_authored_impl(mut s,d)}else{emit_decl(mut s,d)}
+        if result is .Some(code) {
             rust.push(rust_docs(d.doc_lines));rust.push(code);rust.push("\n\n");emitted.push(decl_label(s,d))
         } else if s.errors.len()==before {
             s.errors.push(Diagnostic{item:decl_label(s,d),start:d.start,end:d.end,reason:"unsupported or malformed checked syntax"})
