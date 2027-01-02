@@ -14,6 +14,11 @@ priv fn rust_bir_host_set(mut out: str, reg: u32, value: str) {
 priv fn rust_bir_checked_host_inst(mut out: str, mut work: RustBirWork, prog: blood.query.ClosedBundle, c: RustBirPlaceCtx, inst: compiler.BirInst, mut orders: compiler.RustBirAtomOrders, at: compiler.InstPosition, const_u8: [(u32, u8)], cells: RustBirHostCells, args_ready: bool = false, start: Option<blood.emit.RustBirNativeStartup> = .None) -> bool fails { HostRefusal } {
     if rust_bir_host_runtime_call(mut out, prog, c, inst.op)? { return true }
     if rust_bir_cell_io_inst(mut out, mut work, prog, c, inst.op, at)? { return true }
+    if inst.op is .RtFreeGuarded { addr } {
+        let drop = rust_bir_runtime_name(prog, mut work, "std.rt.rt_free", c.site)?
+        out.push("            let _ = $drop(${rust_bir_reg(addr)});\n")
+        return true
+    }
     if inst.op is .SiteHere { dst } {
         let word = rust_bir_site_word(mut work.sites, prog, c.u, c.origin)?
         rust_bir_host_set(mut out, dst, word)
