@@ -91,7 +91,7 @@ run_case() {
         entry_param) entry_refusal "$name" "program parameters: a program's entry takes none"; return;;
         sequence_growth) refusal "$name" 'unsupported BIR op StrPush'; return;;
          stack_closure) refusal "$name" 'needs checked captured-environment storage'; return;;
-         failure_owned) refusal "$name" 'requires typed drop glue'; return;;
+         failure_owned) refusal "$name" 'requires Blood drop/retain glue'; return;;
     esac
     fixture "$name"
     case $name in
