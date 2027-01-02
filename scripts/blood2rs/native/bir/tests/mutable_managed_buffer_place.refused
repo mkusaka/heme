@@ -1,0 +1,1 @@
+src/probe.blood:21:18 (probe_probe.main): BIR ownership unannotated store requires typed ownership glue
