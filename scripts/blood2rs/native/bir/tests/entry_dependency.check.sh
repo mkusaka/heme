@@ -7,4 +7,8 @@ jq -e '(.entry_linked_ready | not) and .entry_body_blockers == [] and
     (.entry_dependency_blocker.path[1] | contains("probe_probe.forward")) and
     (.entry_dependency_blocker.path[2] | contains("probe_probe.grow")) and
     (.entry_dependency_blocker.blocker.example | contains("unsupported BIR op StrPush"))' coverage/coverage.json
+if grep -Eq '^pub\(crate\) fn f_[0-9]+_probe_probe_(main|forward|grow)\(' coverage/fragment.rs.unit_*.rs; then
+    echo 'refused dependency or caller appeared in the fragment' >&2
+    return 1
+fi
 [[ -s coverage/libblood_fragment.rlib ]]
