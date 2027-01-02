@@ -1,0 +1,41 @@
+namespace std.rt;
+
+@budget(max_heap_allocs: 1, max_buffer_copies: 1, runtime: true)
+fn bir_charge_once() {
+    buf_heap_charge(0u64)
+    buf_copy_charge(0u64)
+}
+
+@budget(max_heap_allocs: 2, max_buffer_copies: 2, runtime: true)
+fn bir_charge_twice() {
+    bir_charge_once()
+    bir_charge_once()
+}
+
+@budget(max_heap_allocs: 0, runtime: true)
+fn bir_zero_heap() { bir_charge_once() }
+
+@budget(max_buffer_copies: 0)
+fn bir_zero_copies() { bir_charge_once() }
+
+namespace std.host_probe;
+
+pub fn nested_deadlines() -> u8 {
+    let before_heap = std.perf.heap_allocs()
+    let before_copy = std.perf.buffer_copies()
+    std.rt.bir_charge_twice()
+    std.rt.bir_charge_once()
+    if std.perf.heap_allocs() - before_heap != 3u64 { return 1u8 }
+    if std.perf.buffer_copies() - before_copy != 3u64 { return 2u8 }
+    35u8
+}
+
+pub fn exhausted_heap() -> u8 {
+    std.rt.bir_zero_heap()
+    1u8
+}
+
+pub fn exhausted_copies() -> u8 {
+    std.rt.bir_zero_copies()
+    1u8
+}
