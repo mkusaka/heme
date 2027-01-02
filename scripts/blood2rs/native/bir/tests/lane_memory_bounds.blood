@@ -1,0 +1,7 @@
+namespace probe;
+
+pub fn main() -> u8 {
+    let bytes = [std.u8.black_box(1u8); 20]
+    let vec = std.simd.u32x4.load(bytes, std.u64.black_box(5u64))
+    vec.lane(0).to_u8()
+}
