@@ -35,6 +35,10 @@ if ! "$jq" -es --slurpfile selection "$out/selection.json" '
     ($selection[0].choices | map({id, name}) | sort_by(.id, .name)) as $picked |
     ($selection | length) == 1 and $audited == $picked and
     ($audited | length) == $selection[0].picked and
+    all(.[];
+        (.dispatch.entry_linked_ready | type) == "boolean" and
+        all(.cases[]; (.body_linked_ready | type) == "boolean") and
+        (.dispatch.entry_linked_ready == false or all(.cases[]; .body_linked_ready))) and
     ($selection[0] | .refused == .picked and .executed == 0 and .cached == 0 and .passed == 0 and
         all(.choices[]; .refusal == "Rust BIR test audit only; no test was executed"))
 ' "${reports[@]}" > /dev/null; then
@@ -54,4 +58,10 @@ if [[ -n ${BLOOD_BIR_NATIVE_TEST_SELECTION:-} ]]; then
         exit 1
     fi
 fi
-"$jq" -cs '{audited: ([.[].cases[]] | length), body_linked_ready: ([.[].cases[] | select(.body_linked_ready)] | length), executed: 0}' "${reports[@]}"
+"$jq" -cs '{
+    audited: ([.[].cases[]] | length),
+    body_linked_ready: ([.[].cases[] | select(.body_linked_ready)] | length),
+    dispatches: length,
+    dispatch_linked_ready: ([.[] | select(.dispatch.entry_linked_ready)] | length),
+    executed: 0
+}' "${reports[@]}"
