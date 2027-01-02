@@ -45,7 +45,10 @@ paired_budget() (
     bir_step ./rust/program > rust.stdout 2> rust.stderr || rs=$?
     diff -u ref.stdout rust.stdout
     diff -u ref.stderr rust.stderr
-    [[ $ref == "$expected" && $rs == "$expected" ]]
+    if [[ $ref != "$expected" || $rs != "$expected" ]]; then
+        printf '%s: expected status %s, Blood exited %s, Rust exited %s\n' "$name" "$expected" "$ref" "$rs" >&2
+        return 1
+    fi
     if [[ -n $diagnostic ]]; then grep -F "$diagnostic" ref.stderr; fi
     if [[ $group == cells ]]; then
         grep -Fq 'rt::recursive_cell::alloc' rust/*.rs
