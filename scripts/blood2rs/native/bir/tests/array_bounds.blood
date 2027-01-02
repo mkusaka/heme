@@ -1,0 +1,8 @@
+namespace probe;
+
+@inline(never)
+fn at(xs: [u8; 3], index: u64) -> u8 { xs[index] }
+
+pub fn main() -> u8 {
+    at([2u8, 4u8, 8u8], (3u64).black_box())
+}
