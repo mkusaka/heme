@@ -1,6 +1,22 @@
 /// Clone the physical buffer, then schedule retains for the native kept slots.
 namespace blood.drive;
 
+/// The native COW helper schedules each kept cyclic element as a root job.
+/// This is distinct from a single ordinary by-value element copy (BufGet).
+priv fn rust_bir_cow_element_retain(mut work: RustBirWork, prog: blood.query.ClosedBundle,
+    c: RustBirPlaceCtx, elem: u32, ptr: str,
+) -> str fails { HostRefusal } {
+    if !rust_bir_owned_value(c, elem) { return "" }
+    let .Some(data) = work.physical else { fail HostRefusal { text: "${c.site}: missing BIR COW element layout" } }
+    let ty = rust_bir_global_type(data, c.u.row, elem)
+    let cyclic = compiler.rust_bir_drop_needs_queue(data.tables.module, data.memo, ty)
+    if !cyclic { return rust_bir_slot_glue(prog, mut work, c, elem, ptr, c.site, .Retain)? }
+    rust_bir_require_cell_allocator(work.index.target, c.site)?
+    if !(prog.rt_mode is .Program) { fail HostRefusal { text: "${c.site}: BIR cyclic buffer COW requires native Program scheduling" } }
+    let child = rust_bir_slot_glue(prog, mut work, c, elem, "slot.project::<B2T$ty>(0)", c.site, .Retain)?
+    "rt::recursive_clone::schedule(($ptr).project::<()>(0), |slot| { $child });"
+}
+
 priv fn rust_bir_retain_cyclic_buffer(prog: blood.query.ClosedBundle, mut work: RustBirWork,
     mut data: RustBirLayouts, ty: u32, elem: u32, site: str, queued: Vec<RustBirDropReentry>,
 ) -> str fails { HostRefusal } {
