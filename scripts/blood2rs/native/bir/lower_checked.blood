@@ -165,14 +165,15 @@ priv fn rust_bir_emit_fn(mut out: str, mut work: RustBirWork, prog: blood.query.
     let plan = rust_bir_frame_plan(f)
     let dispatch = plan.order.len() == 0u64
     let many = f.blocks.len() > 1u64
-    let reorder = !dispatch && (many || plan.header is .Some)
+    let chains = if dispatch { rust_bir_dispatch_chains(f) } else { RustBirDispatchChains {} }
+    let reorder = chains.next.len() != 0u64 || (!dispatch && (many || plan.header is .Some))
     rust_bir_frame_shell(mut out, dispatch)
     let prefix = if reorder { std.mem.take(mut out) } else { "" }
     let bodies: Vec<str> = []
     // Lower in original checked position order even when Rust presents the blocks in a different order.
     for bi in 0..f.blocks.len() {
         let b = f.blocks[bi]
-        rust_bir_frame_block(mut out, b, dispatch, many)
+        rust_bir_frame_block(mut out, b, dispatch && !rust_bir_dispatch_scoped(chains, bi), many)
         rust_bir_header_block_entry(mut out, mut work, prog, frame, bi)?
         for i in 0..b.insts.len() {
             let inst = b.insts[i]
@@ -185,7 +186,7 @@ priv fn rust_bir_emit_fn(mut out: str, mut work: RustBirWork, prog: blood.query.
         if counted { rust_bir_step_term(mut out, u, b.term) }
         let edges = rust_bir_frame_edges(plan, b.id)
         match b.term {
-            .Jump { target } => rust_bir_frame_jump(mut out, target, edges)
+            .Jump { target } => if !rust_bir_dispatch_fuses(chains, bi) { rust_bir_frame_jump(mut out, target, edges) }
             .Branch { cond, then_bb, else_bb } => rust_bir_frame_branch(mut out, rust_bir_local_read(locals, cond), then_bb, else_bb, edges)
             .Switch { discr, discr_ty, cases, default_bb } => rust_bir_switch_term(mut out, rust_bir_local_read(locals, discr), discr_ty, cases, default_bb, site, edges)?
             .Return { value, origin } => {
@@ -203,7 +204,8 @@ priv fn rust_bir_emit_fn(mut out: str, mut work: RustBirWork, prog: blood.query.
     }
     if reorder {
         out = move prefix
-        rust_bir_frame_link(mut out, plan, bodies)
+        if dispatch { rust_bir_dispatch_link(mut out, chains, bodies) }
+        else { rust_bir_frame_link(mut out, plan, bodies) }
     }
     rust_bir_frame_shell_end(mut out, dispatch)
     rust_bir_emit_c_export(mut out, mut work, name, u, f, prog.target)?
