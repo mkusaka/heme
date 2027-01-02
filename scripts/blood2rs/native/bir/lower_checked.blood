@@ -162,10 +162,10 @@ priv fn rust_bir_emit_fn(mut out: str, mut work: RustBirWork, prog: blood.query.
     rust_bir_failure_frame(mut out, mut work, prog, f, u, layout)?
     if counted { rust_bir_step_enter(mut out, f) }
     rust_bir_allocation_enter(mut out, deadlines)
-    let order = rust_bir_frame_order(f)
-    let dispatch = order.len() == 0u64
+    let plan = rust_bir_frame_plan(f)
+    let dispatch = plan.order.len() == 0u64
     let many = f.blocks.len() > 1u64
-    let reorder = !dispatch && many
+    let reorder = !dispatch && (many || plan.header is .Some)
     rust_bir_frame_shell(mut out, dispatch)
     let prefix = if reorder { std.mem.take(mut out) } else { "" }
     let bodies: Vec<str> = []
@@ -183,10 +183,11 @@ priv fn rust_bir_emit_fn(mut out: str, mut work: RustBirWork, prog: blood.query.
             rust_bir_header_inst_done(mut out, mut work, prog, ctx, bi, i)?
         }
         if counted { rust_bir_step_term(mut out, u, b.term) }
+        let edges = rust_bir_frame_edges(plan, b.id)
         match b.term {
-            .Jump { target } => rust_bir_frame_jump(mut out, target, dispatch)
-            .Branch { cond, then_bb, else_bb } => rust_bir_frame_branch(mut out, rust_bir_local_read(locals, cond), then_bb, else_bb, dispatch)
-            .Switch { discr, discr_ty, cases, default_bb } => rust_bir_switch_term(mut out, rust_bir_local_read(locals, discr), discr_ty, cases, default_bb, site, dispatch)?
+            .Jump { target } => rust_bir_frame_jump(mut out, target, edges)
+            .Branch { cond, then_bb, else_bb } => rust_bir_frame_branch(mut out, rust_bir_local_read(locals, cond), then_bb, else_bb, edges)
+            .Switch { discr, discr_ty, cases, default_bb } => rust_bir_switch_term(mut out, rust_bir_local_read(locals, discr), discr_ty, cases, default_bb, site, edges)?
             .Return { value, origin } => {
                 let ctx = RustBirPlaceCtx { f, types, site: rust_bir_site(u, origin), u, origin, layout }
                 out.push("            let result = ${rust_bir_local_read(locals, value)};\n")
@@ -202,7 +203,7 @@ priv fn rust_bir_emit_fn(mut out: str, mut work: RustBirWork, prog: blood.query.
     }
     if reorder {
         out = move prefix
-        rust_bir_frame_link(mut out, order, bodies)
+        rust_bir_frame_link(mut out, plan, bodies)
     }
     rust_bir_frame_shell_end(mut out, dispatch)
     rust_bir_emit_c_export(mut out, mut work, name, u, f, prog.target)?
