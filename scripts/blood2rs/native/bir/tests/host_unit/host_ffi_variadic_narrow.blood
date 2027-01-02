@@ -1,0 +1,12 @@
+namespace probe;
+
+shareable extern service Native {
+    fn check(tag: u64, ...a: i8, b: f64, c: u64, d: f64, e: std.ffi.CStr) -> u64 = "check_variadic";
+}
+
+pub fn main() -> u8 {
+    provide { Native } {
+        if Native.check(733u64, -71i8, 2.5, 0xf123456789abcdefu64, -37.25, c"w") != 46u64 { return 4u8 }
+        Native.check(733u64, -71i8, 2.5, 0xf123456789abcdefu64, -37.25, c"x").to_u8()
+    }
+}

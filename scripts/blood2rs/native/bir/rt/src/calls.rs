@@ -22,11 +22,28 @@ impl FnValue {
         unsafe { core::mem::transmute_copy(&self.code) }
     }
 
+    /// Publish both pointer fields of a checked callable before the scheduler
+    /// transports its header through integer words. This does not touch the environment.
+    pub fn task_words(self) -> [u64; 2] {
+        [
+            self.code.expose_provenance() as u64,
+            self.env.expose_provenance() as u64,
+        ]
+    }
+
+    /// Recover the callable header from the same words. The checked capture
+    /// guarantees that any referenced environment lives through dispatch.
+    pub fn from_task_words([code, env]: [u64; 2]) -> Self {
+        Self {
+            code: core::ptr::with_exposed_provenance(code as usize),
+            env: core::ptr::with_exposed_provenance_mut(env as usize),
+        }
+    }
+
     /// The native tuple from `RtJobParts` (only the checked `|| -> ()` type).
     /// A non-null environment is a packet with a size word immediately before it.
     pub fn job_parts(self) -> [u64; 3] {
-        let code = self.code.expose_provenance() as u64;
-        let env = self.env.expose_provenance() as u64;
+        let [code, env] = self.task_words();
         let size = if self.env.is_null() {
             0
         } else {
@@ -40,10 +57,7 @@ impl FnValue {
 /// Invoke the checked zero-argument/unit thunk transported by `RtJobParts`.
 /// The program-mode scheduler adapter restores the shared arena afterward.
 pub fn invoke_packet(code: u64, env: u64) {
-    let task = FnValue {
-        code: core::ptr::with_exposed_provenance(code as usize),
-        env: core::ptr::with_exposed_provenance_mut(env as usize),
-    };
+    let task = FnValue::from_task_words([code, env]);
     let thunk: fn(*mut ()) = task.thunk();
     thunk(task.env);
 }
@@ -83,6 +97,29 @@ pub fn task_packet_payload<const N: usize>(
 mod tests {
     use super::*;
     use crate::Slot;
+
+    #[test]
+    fn scheduler_words_transport_callable_without_a_task_header() {
+        use core::sync::atomic::{AtomicU64, Ordering};
+        fn read_capture(env: *mut (), n: u64) -> u64 {
+            if env.is_null() {
+                n + 1
+            } else {
+                P::from_raw(env.cast::<u64>()).read() + n
+            }
+        }
+        let mut capture = 29u64;
+        for (env, expected) in [(core::ptr::null_mut(), 14), ((&raw mut capture).cast(), 42)] {
+            let original = FnValue {
+                code: read_capture as *const (),
+                env,
+            };
+            let stored = original.task_words().map(AtomicU64::new);
+            let reconstructed = FnValue::from_task_words(stored.map(|w| w.load(Ordering::Relaxed)));
+            let thunk: fn(*mut (), u64) -> u64 = reconstructed.thunk();
+            assert_eq!(thunk(reconstructed.env, 13), expected);
+        }
+    }
 
     #[test]
     fn callable_header_preserves_code_and_environment_words() {

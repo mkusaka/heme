@@ -53,6 +53,12 @@ priv fn rust_bir_task_env(mut data: RustBirLayouts, c: RustBirPlaceCtx, row: u64
                 fail HostRefusal { text: "${c.site}: contradictory native task packet string layout" }
             }
             setup.push("payload.project::<[u64; 3]>($offset).write(${cell.addr}.read().task_words(${std.rt.SSO_CEIL}u64)); ")
+        } else if m.types[ty.to_u64()] is .Fn | .Closure {
+            let callable = rust_bir_task_callable_capture(mut data, ty, layout, cell, indirect, i, c.site)?
+            setup.push(callable.setup)
+            thunk_setup.push(callable.thunk_setup)
+            args.push("${callable.arg}, ")
+            continue
         } else {
             if compiler.rust_bir_packet_carries_ptr(m, mut data.memo, ty) {
                 fail HostRefusal { text: "${c.site}: task packet value needs typed provenance transport through scheduler words" }

@@ -1,33 +1,148 @@
+--- a/compiler/drive/test_run/graph.blood
++++ b/compiler/drive/test_run/graph.blood
+@@ -193,6 +193,7 @@
+     ReleaseGuardedUnderflow
+     Sanitized(compiler.Sanitizer)
+     ReleaseSanitized(compiler.Sanitizer)
++    RustReport
+ }
+
+ fn k2_cohort_lane_for_mode(release: bool, guard: blood.runner.GuardMode, sanitizer: compiler.Sanitizer) -> K2CohortLane {
+--- a/compiler/drive/test_run/replay.blood
++++ b/compiler/drive/test_run/replay.blood
+@@ -608,7 +608,7 @@
+ /// remembering verification, no cache bypass, and no `BLOOD_BUDGET_AUDIT` or
+ /// `BLOOD_VERIFY_INCREMENTAL=1` emit-time pass. `--frozen` reads without writing.
+ fn k2_run_request(inv: CliInvocation, req: TestRequest) -> bool needs { std.os.Libc } {
+-    inv.db != "" && req.exact_targets.len() == 0u64 && k2_verdict_request(req) &&
++    !rust_bir_test_report_active() && inv.db != "" && req.exact_targets.len() == 0u64 && k2_verdict_request(req) &&
+         k2_cache_env_ok() && !budget_audit_active() && !blood.emit.emit_receipt_verify_enabled()
+ }
+
+--- a/compiler/drive/test_run/verdicts.blood
++++ b/compiler/drive/test_run/verdicts.blood
+@@ -976,6 +976,8 @@
+ /// verdicts across `dev_image`/`engine`/span shifts (and `--timeout` when combined with them).
+ fn k2_verdicts_for(inv: CliInvocation, req: TestRequest, identity: blood.emit.BinaryIdentity, library: blood.Hash, target: str, p: blood.runner.TestPolicy, direct: bool) -> K2Verdicts needs { std.os.Libc } {
+     let db = inv.db.clone()
++    // A Rust report is not a native Blood test verdict for cache purposes.
++    if rust_bir_test_report_active() { return .Off }
+     if db == "" || blood.drive_core.env_is_one("BLOOD_RT_NOCACHE") ||
+         blood.drive_core.env_is_one("BLOOD_QUERY_V2_COLD") ||
+         budget_audit_active() ||
+--- a/compiler/drive/test_run/exec/batch.blood
++++ b/compiler/drive/test_run/exec/batch.blood
+@@ -36,6 +36,7 @@
+         .Image(.X64(ia), _, _) => match b { .Image(.X64(ib), _, _) => k2_same_x64_image(ia, ib), _ => false }
+         .Image(.Arm64(ia), _, _) => match b { .Image(.Arm64(ib), _, _) => ia.path == ib.path, _ => false }
+         .Binary(ba, _) => match b { .Binary(bb, _) => ba == bb, _ => false }
++        .RustReport(ba, _) => match b { .RustReport(bb, _) => ba == bb, _ => false }
+         .Bundle(_, _, _) => false
+     }
+ }
+@@ -43,7 +44,7 @@
+ fn k2_exec_validated(exec: K2Exec) -> blood.runner.ValidatedNativeCase {
+     match exec {
+         .Image(_, _, v) => v
+-        .Binary(_, v) => v
++        .Binary(_, v) | .RustReport(_, v) => v
+         .Bundle(_, v, _) => v
+     }
+ }
+@@ -465,6 +466,7 @@
+                 && k2_arm64_batch_eligible(std.os.macos(), tier.cacheable(), policy.jit)
+         }
+         .Binary(_, _) => true
++        .RustReport(_, _) => rust_bir_test_report_active() && rust_bir_test_report_supported(t, policy)
+         .Bundle(_, _, _) => false
+     }
+ }
+@@ -570,7 +572,7 @@
+     match rep_exec {
+         .Image(.X64(img), _, _) => "cohort:${img.provider.hex()}"
+         .Image(.Arm64(a), _, _) => blood.runner.abs_against(a.path, cwd)
+-        .Binary(bin, _) => blood.runner.abs_against(bin, cwd)
++        .Binary(bin, _) | .RustReport(bin, _) => blood.runner.abs_against(bin, cwd)
+         .Bundle(_, _, _) => ""
+     }
+ }
+@@ -614,7 +616,7 @@
+     let cwd = provide { std.sys.FsSys } { std.sys.cwd() ?? "" }
+     for group in groups {
+         if r.stopped { break }
+-        if group.len() == 1u64 && !(queued[group[0]].exec is .Image(.X64(_), _, _)) {
++        if group.len() == 1u64 && !(queued[group[0]].exec is .Image(.X64(_), _, _) | .RustReport(_, _)) {
+             let item = queued[group[0]]
+             try {
+                 let obs = k2_observe(mut disk, owner, pin, mut h, cold, mut native_memo, item.path, item.exec.clone(), item.t.clone(), .None, mut prof, mut phase)?
+@@ -712,7 +714,10 @@
+             let item_gib = blood.runner.test_jobserver_gib_per_worker(item_guard, item_san)
+             if item_gib > group_gib { group_gib = item_gib }
+             blood.runner.apply_selected_child_env(mut cmd, item_guard, item_san)
+-            if item.t.abi.kind is .SeedRing { .. } {
++            if item.exec is .RustReport {
++                // The generated dispatcher authenticates this lineage against its closed table.
++                cmd.args = [k2_def_id_text(blood.query.as_id(v.test_def))]
++            } else if item.t.abi.kind is .SeedRing { .. } {
+                 cmd.args = k2_seed_ring_args(v.dispatch, item.t.span.start, item.t.span.count)
+             }
+             cmds.push(cmd)
+@@ -734,7 +739,10 @@
+             continue
+         }
+         defer blood.runner.cleanup_test_done_paths(done_paths)
+-        let width = k2_parallel_dispatch_width(std.os.cpu_count(), h.policy.jobs, cmds.len())
++        let jobs = if rep_exec is .RustReport {
++            if h.policy.jobs == 0 || h.policy.jobs > 8 { 8u64 } else { h.policy.jobs }
++        } else { h.policy.jobs }
++        let width = k2_parallel_dispatch_width(std.os.cpu_count(), jobs, cmds.len())
+         let step_w = if width < 1u64 { 1u64 } else { width }
+         let _ = blood.drive_core.advance_span(mut prof, mut phase, .TestRun)
+         if rep_exec is .Image(.X64(img), _, _) {
 --- a/compiler/drive/test_run/exec/core.blood
 +++ b/compiler/drive/test_run/exec/core.blood
-@@ -905,6 +905,12 @@
+@@ -585,6 +585,7 @@
+ enum K2Exec {
+     Image(blood.emit.DevImage, blood.emit.NativeLinkSpec, blood.runner.ValidatedNativeCase),
+     Binary(str, blood.runner.ValidatedNativeCase),
++    RustReport(str, blood.runner.ValidatedNativeCase),
+     Bundle(blood.query.ClosedBundle, blood.runner.ValidatedNativeCase, K2BundleSources),
+ }
+
+@@ -905,6 +906,12 @@
 
  fn k2_observe(mut disk: blood.drive_core.Disk, owner: blood.store_v2.Session, pin: blood_core.PublishFence, mut h: K2TestHost, cold: bool, mut native_memo: Map<(str, str), blood.emit.NativeLinkSpec>, path: str, move exec: K2Exec, move t: blood.runner.SelectedTest, cut: Option<str>, mut prof: blood.drive_core.RunProfile, mut phase: blood.drive_core.ProfileSpan) -> blood.runner.TestObservation needs { std.os.Libc, std.sys.Fs } fails { HostRefusal } {
      if !k2_live(owner, pin) { fail HostRefusal { text: K2_SUPERSEDED_EXEC_MSG } }
 +    let bir_test_audit = blood.drive_core.env_text("BLOOD_B2R_TEST_AUDIT_DIR")
 +    let bir_test_build = blood.drive_core.env_text("BLOOD_B2R_TEST_BUILD")
 +    if bir_test_audit != "" && bir_test_build != "" { fail HostRefusal { text: "Rust BIR test audit and execution are mutually exclusive" } }
-+    if (bir_test_audit != "" || bir_test_build != "") && !(exec is .Bundle) {
-+        fail HostRefusal { text: "Rust BIR testing requires a closed test bundle" }
++    if bir_test_audit != "" && !(exec is .Bundle) || bir_test_build != "" && !(exec is .Bundle | .RustReport) {
++        fail HostRefusal { text: "Rust BIR testing requires a closed test bundle or validated Rust report" }
 +    }
      let (closed, validated, bundle_sources) = match move exec {
          .Image(done, native, validated) => {
              if t.target != blood.drive_core.host_target_triple() { fail HostRefusal { text: "cannot run a foreign native test" } }
-@@ -927,7 +933,38 @@
+@@ -925,9 +932,39 @@
+             k2_obs_finish(mut h, mut prof, t.name, o.stop, t0, "binary", true)
+             o.cutover = cut.clone()
              return o
++        }
++        .RustReport(bin, validated) => {
++            if bir_test_build == "" || !rust_bir_test_report_supported(t, h.policy) || validated.test_def != t.cone.test_def {
++                fail HostRefusal { text: "$path: Rust cohort report does not match its test selection" }
++            }
++            return rust_bir_observe_report(move bin, validated, t, mut h, mut prof, mut phase, cut)
          }
          .Bundle(prog, validated, bundle_sources) => (prog, validated, bundle_sources),
-+    }
+     }
 +    if bir_test_audit != "" {
 +        if !blood.runner.matches_selected_test(closed, t) { fail HostRefusal { text: "closed test does not match its selection" } }
 +        let sources = k2_resolve_bundle_sources(mut disk, owner, pin, mut h, move bundle_sources)
 +        rust_bir_audit_tests(bir_test_audit, closed, sources)?
 +        fail HostRefusal { text: "Rust BIR test audit only; no test was executed" }
-     }
++    }
 +    if bir_test_build != "" {
-+        if !blood.runner.plain_native_mode(t, h.policy) || !(h.policy.source is .Default) ||
-+            !(t.abi.kind is .Single) || t.abi.has_tape || t.abi.uses_fibers || !(t.prop is .None) ||
-+            t.span.start != 0u64 || t.span.count != 1u64 || h.policy.trace || h.policy.strict || h.policy.jit {
++        if !rust_bir_test_report_supported(t, h.policy) {
 +            fail HostRefusal { text: "$path: Rust BIR reports require one plain native case without seeds, tape, fibers, tracing or a forced direct backend" }
 +        }
 +        if validated != blood.runner.ValidatedNativeCase.singleton(t) || !blood.runner.matches_singleton_test(closed, t) {
@@ -42,27 +157,169 @@
 +        let sources = k2_resolve_bundle_sources(mut disk, owner, pin, mut h, move bundle_sources)
 +        rust_bir_link_test_report(mut disk, closed, sources, native, bir_test_build, dir, bin, path)?
 +        if !k2_live(owner, pin) { fail HostRefusal { text: K2_SUPERSEDED_NATIVE_MSG } }
-+        let _ = blood.drive_core.advance_span(mut prof, mut phase, .TestRun)
-+        let t0 = k2_obs_start(h, prof)
-+        let o = blood.runner.observe_selected_native(t, h.policy, validated, .Binary(bin))
-+        k2_obs_finish(mut h, mut prof, t.name, o.stop, t0, "rust-report", true)
-+        o.cutover = cut.clone()
-+        return o
++        return rust_bir_observe_report(move bin, validated, t, mut h, mut prof, mut phase, cut)
 +    }
      let cutover: Option<str> = cut.clone()
      if t.engine is .Vm {
          let _ = blood.drive_core.advance_span(mut prof, mut phase, .TestRun)
 --- a/compiler/drive/test_run/exec/cohort.blood
 +++ b/compiler/drive/test_run/exec/cohort.blood
-@@ -4,7 +4,7 @@
- /// plans and cohort images, reverting to singleton per-test links. Cohort mode is on by default;
- /// `BLOOD_TEST_COHORT=1` also forces sibling widening below `K2_COHORT_WIDEN_MIN`.
- fn k2_test_cohort_enabled() -> bool needs { std.os.Libc } {
--    blood.drive_core.env_text("BLOOD_TEST_COHORT") != "0"
-+    !rust_bir_test_report_active() && blood.drive_core.env_text("BLOOD_TEST_COHORT") != "0"
+@@ -11,7 +11,8 @@
+     blood.drive_core.env_text("BLOOD_TEST_COHORT") == "1"
  }
 
- fn k2_test_cohort_force_widen() -> bool needs { std.os.Libc } {
+-fn k2_cohort_lane(t: blood.runner.SelectedTest, step: K2DirectStep, policy: blood.runner.TestPolicy) -> Option<K2CohortLane> {
++fn k2_cohort_lane(t: blood.runner.SelectedTest, step: K2DirectStep, policy: blood.runner.TestPolicy, rust_report: bool = false) -> Option<K2CohortLane> {
++    if rust_report { return if rust_bir_test_report_supported(t, policy) { .Some(.RustReport) } else { .None } }
+     if policy.trace || policy.source is .Search | .Replay { return .None }
+     if blood.runner.selected_test_vm_only(t) || t.span.count == 0 { return .None }
+     let rel = t.effective_release() || policy.effective_release()
+@@ -36,6 +37,7 @@
+ enum K2CohortArtifact {
+     Image(blood.emit.DevImage, blood.emit.NativeLinkSpec)
+     Binary(str)
++    RustReport(str)
+     /// Cohort-wide failure (shard-receipt reuse conflict or package-wide native C/ObjC compile
+     /// error); every cohort member refuses with the rendered fault without singleton fallback.
+     Refused(str)
+@@ -55,6 +57,7 @@
+     cone: blood.query.TestConeSpec
+     abi: blood.query.TestCasePlan
+     target: str
++    refusal: Option<str> = .None
+ }
+
+ struct K2PreparedCohort {
+@@ -359,8 +362,10 @@
+     let eligible_ids: Vec<blood_core.DefId> = Vec.with_capacity(env.roots.len())
+     let eligible_tests: Vec<blood.runner.SelectedTest> = Vec.with_capacity(env.roots.len())
+     let has_pick = false
++    let rust_report = env.key.lane is .RustReport
+     for ri in 0..env.roots.len() {
+         let cand = env.roots[ri]
++        if rust_report && !env.picked_ids.contains(cand.id) { continue }
+         let .Some(row) = env.row_by_lin.get_view(blood.query.as_lineage(cand.id)) else { continue }
+         // Keep step-budgeted (`counted`) tests singleton so indirect-call expansion cannot widen
+         // countedness into unrelated sibling units.
+@@ -371,7 +376,7 @@
+         }
+         let .Some(sib_prop) = (try k2_prop_meta_for(env.owner, cand.id, cand.name, row.plan)).ok() else { continue }
+         let .Some(sib_t) = (try blood.runner.resolve_selected_test_row(cand.name, cand.id, h.target, env.manifest_target, row, cohort_policy, .Implicit, sib_prop)).ok() else { continue }
+-        let .Ok(sib_step) = k2_direct_step(K2DirectInputs {
++        let .Ok(sib_step) = if rust_report { Result<K2DirectStep, str>.Ok(.NotAttempted) } else { k2_direct_step(K2DirectInputs {
+             engine: sib_t.engine
+             direct: h.direct
+             system_disk: disk.is_system()
+@@ -379,8 +384,8 @@
+             auto: auto.clone()
+             strict: h.policy.strict
+             jit: h.policy.jit
+-        }) else { continue }
+-        let .Some(sib_lane) = k2_cohort_lane(sib_t, sib_step, cohort_policy) else { continue }
++        }) } else { continue }
++        let .Some(sib_lane) = k2_cohort_lane(sib_t, sib_step, cohort_policy, rust_report) else { continue }
+         if sib_lane != env.key.lane { continue }
+         if cand.id == env.pick_id { has_pick = true }
+         eligible_ids.push(cand.id)
+@@ -469,11 +474,18 @@
+     let .Some(bundle_idx) = blood.runner.ValidatedCohortIndex.from_bundle(closed) else {
+         return K2PreparedCohort.singleton()
+     }
++    let link_idx: Option<blood.runner.ValidatedCohortIndex> = if rust_report { blood.runner.ValidatedCohortIndex.from_link(batch.link) } else { .None }
++    if rust_report && (link_idx is .None || !(closed.entry is .Tests { cases: rows, .. } && rows.len() == eligible_tests.len())) {
++        return K2PreparedCohort.singleton()
++    }
+     let cases = Map.with_capacity<blood.ingest.Lineage, K2CohortMember>(eligible_tests.len())
+     for sib_t in eligible_tests {
+         let .Some(validated) = bundle_idx.lookup_bundle(closed, sib_t) else {
+             return K2PreparedCohort.singleton()
+         }
++        if link_idx is .Some(idx) && idx.lookup_link(batch.link, sib_t) != .Some(validated) {
++            return K2PreparedCohort.singleton()
++        }
+         cases.insert(sib_t.cone.test_def, K2CohortMember { validated, cone: sib_t.cone, abi: sib_t.abi.clone(), target: sib_t.target.clone() })
+     }
+     let rep = eligible_tests[0].clone()
+@@ -486,6 +498,67 @@
+         .Some(s) => s
+         .None => k2_collect_unit_sources(mut disk, env.owner, env.pin, mut h, batch.link.units)
+     }
++    if rust_report {
++        let builder = blood.drive_core.env_text("BLOOD_B2R_TEST_BUILD")
++        if builder == "" { return K2PreparedCohort.singleton() }
++        let _ = blood.drive_core.advance_span(mut prof, mut phase, .Emit)
++        let partition = rust_bir_test_report_shared_only() || eligible_ids.len() > K2_COHORT_MAX_ROOTS ||
++            blood.drive_core.env_is_one("BLOOD_B2R_REPORT_PREFLIGHT")
++        let report_closed = move closed
++        let report_sources = move sources
++        if partition {
++            let mode = rust_bir_native_crc_mode(report_closed.target)
++            let gaps = try { rust_bir_test_report_refusals(report_closed, report_sources, mode)? } catch {
++                HostRefusal { text, .. } => return K2PreparedCohort { artifact: .Refused(text), cases }
++            }
++            if gaps.len() != 0 {
++                let ready: Vec<blood_core.DefId> = []
++                for t in eligible_tests {
++                    if gaps.get_view(t.cone.test_def) is .Some(text) {
++                        let .Some(m) = cases.get_cloned(t.cone.test_def) else { return K2PreparedCohort.singleton() }
++                        m.refusal = .Some(text.to_owned())
++                        cases.insert(t.cone.test_def, move m)
++                    } else { ready.push(blood.query.as_id(t.cone.test_def)) }
++                }
++                if ready.len() == 0 { return K2PreparedCohort { artifact: .Singleton, cases } }
++                let admitted = try { cs.selected_test_batch(env.prod, ready)? } catch {
++                    fault => return K2PreparedCohort { artifact: .Refused(qv2_query_fault_text(fault)), cases }
++                }
++                let smaller = try { cs.closed_test_batch(admitted)? } catch {
++                    fault => return K2PreparedCohort { artifact: .Refused(qv2_query_fault_text(fault)), cases }
++                }
++                let .Some(link) = blood.runner.ValidatedCohortIndex.from_link(admitted.link) else {
++                    return K2PreparedCohort { artifact: .Refused("${rep.name}: inadmissible filtered test link"), cases }
++                }
++                let .Some(index) = blood.runner.ValidatedCohortIndex.from_bundle(smaller) else {
++                    return K2PreparedCohort { artifact: .Refused("${rep.name}: inadmissible filtered closed test selection"), cases }
++                }
++                if !(smaller.entry is .Tests { cases: rows, .. } && rows.len() == ready.len()) {
++                    return K2PreparedCohort { artifact: .Refused("${rep.name}: incorrect filtered test selection size"), cases }
++                }
++                for t in eligible_tests {
++                    if gaps.contains(t.cone.test_def) { continue }
++                    let .Some(slot) = index.lookup_bundle(smaller, t) else {
++                        return K2PreparedCohort { artifact: .Refused("${t.name}: missing checked filtered test"), cases }
++                    }
++                    if link.lookup_link(admitted.link, t) != .Some(slot) {
++                        return K2PreparedCohort { artifact: .Refused("${t.name}: filtered test dispatch does not match its link"), cases }
++                    }
++                    cases.insert(t.cone.test_def, K2CohortMember { validated: slot, cone: t.cone, abi: t.abi.clone(), target: t.target.clone() })
++                }
++                report_sources = k2_collect_unit_sources(mut disk, env.owner, env.pin, mut h, admitted.link.units)
++                report_closed = move smaller
++            }
++        }
++        try { rust_bir_link_test_report(mut disk, report_closed, report_sources, env.native, builder, dir, bin, rep.name)? } catch {
++            HostRefusal { text, .. } => {
++                if partition { return K2PreparedCohort { artifact: .Refused(text), cases } }
++                return K2PreparedCohort.singleton()
++            }
++        }
++        if !k2_live(env.owner, env.pin) { return K2PreparedCohort.singleton() }
++        return K2PreparedCohort { artifact: .RustReport(bin), cases }
++    }
+     if !k2_record_cohort_release_dbg(mut cs, env.prod, env.picked_ids, eligible_ids.view_of(), batch.link, closed, rep, mut h.release_dbg) {
+         return K2PreparedCohort.singleton()
+     }
+@@ -611,9 +684,11 @@
+     if member.target != t.target || member.cone != t.cone || member.abi != t.abi || member.validated.test_def != t.cone.test_def {
+         return .None
+     }
++    if member.refusal is .Some(text) { fail HostRefusal { text: text.clone() } }
+     match prepared.artifact {
+         .Image(done, nat) => .Some(.Image(done.clone(), nat.clone(), member.validated))
+         .Binary(bin) => .Some(.Binary(bin.clone(), member.validated))
++        .RustReport(bin) => .Some(.RustReport(bin.clone(), member.validated))
+         .Refused(text) => fail HostRefusal { text: text.clone() }
+         .Singleton => .None
+     }
 --- a/compiler/drive/test_run/exec/entry.blood
 +++ b/compiler/drive/test_run/exec/entry.blood
 @@ -4,6 +4,7 @@
@@ -103,25 +360,103 @@
      for c in choices {
          if c.refusal is .Some || c.cached || h.witness_kept.contains(c.id) { continue }
          let .Some(o) = c.observation else { continue }
---- a/compiler/drive/test_run/replay.blood
-+++ b/compiler/drive/test_run/replay.blood
-@@ -608,7 +608,7 @@
- /// remembering verification, no cache bypass, and no `BLOOD_BUDGET_AUDIT` or
- /// `BLOOD_VERIFY_INCREMENTAL=1` emit-time pass. `--frozen` reads without writing.
- fn k2_run_request(inv: CliInvocation, req: TestRequest) -> bool needs { std.os.Libc } {
--    inv.db != "" && req.exact_targets.len() == 0u64 && k2_verdict_request(req) &&
-+    !rust_bir_test_report_active() && inv.db != "" && req.exact_targets.len() == 0u64 && k2_verdict_request(req) &&
-         k2_cache_env_ok() && !budget_audit_active() && !blood.emit.emit_receipt_verify_enabled()
- }
-
---- a/compiler/drive/test_run/verdicts.blood
-+++ b/compiler/drive/test_run/verdicts.blood
-@@ -976,6 +976,8 @@
- /// verdicts across `dev_image`/`engine`/span shifts (and `--timeout` when combined with them).
- fn k2_verdicts_for(inv: CliInvocation, req: TestRequest, identity: blood.emit.BinaryIdentity, library: blood.Hash, target: str, p: blood.runner.TestPolicy, direct: bool) -> K2Verdicts needs { std.os.Libc } {
-     let db = inv.db.clone()
-+    // A Rust report is not a native Blood test verdict for cache purposes.
-+    if rust_bir_test_report_active() { return .Off }
-     if db == "" || blood.drive_core.env_is_one("BLOOD_RT_NOCACHE") ||
-         blood.drive_core.env_is_one("BLOOD_QUERY_V2_COLD") ||
-         budget_audit_active() ||
+@@ -523,6 +524,9 @@
+         }
+     }
+     t.rerun_scope = env.hit.rerun_scope.clone()
++    if rust_bir_test_report_shared_only() && !rust_bir_test_report_supported(t, h.policy) {
++        fail HostRefusal { text: "${env.path}: Rust BIR report needs one plain native invocation without seed, tape, fibers, trace or forced direct backend" }
++    }
+     k2_retire_orphan_witnesses(mut h, env.hit.id, !(t.abi.kind is .SeedRing { .. }), env.listing)
+     let bypass = k2_verdict_bypass(h, env.hit.id, is_seeded, replay_witness is .Some)
+     let remembered = k2_prepare_probe(mut disk, mut h, mut native_memo, env.hit.id, t, env.path, env.listing, mut c, bypass) ?? return true
+@@ -530,13 +534,16 @@
+     if env.row.counted_group != 0u32 { return false }
+     let (cut, step) = k2_resolve_direct_step(disk, h, remembered.cut, mut t)?
+     let cohort_exec: Option<K2Exec> = if cut is .None && t.target == blood.drive_core.host_target_triple() {
+-        if k2_cohort_lane(t, step, h.policy) is .Some(lane) {
++        if k2_cohort_lane(t, step, h.policy, rust_bir_test_report_active()) is .Some(lane) {
+             k2_try_cohort_exec(env, mut disk, mut cs, mut h, mut native_memo, mut cohorts, t, lane, mut session_state, mut prof, mut phase)?
+         } else { .None }
+     } else { .None }
+     let scratch_c: Option<str> = .None
+     defer { if scratch_c is .Some(tmp) { std.os.remove_all(tmp) ?? () } }
+     let from_cohort = cohort_exec is .Some(_)
++    if !from_cohort && rust_bir_test_report_shared_only() {
++        fail HostRefusal { text: "${env.path}: no checked shared Rust report for ${env.hit.name}; singleton builds are disabled" }
++    }
+     let exec = if move cohort_exec is .Some(ready) {
+         ready
+     } else {
+@@ -692,6 +699,9 @@
+         }
+     }
+     t.rerun_scope = hit.rerun_scope.clone()
++    if rust_bir_test_report_shared_only() {
++        fail HostRefusal { text: "$path: no checked shared Rust report for ${hit.name}; singleton builds are disabled" }
++    }
+     k2_retire_orphan_witnesses(mut h, hit.id, !(t.abi.kind is .SeedRing { .. }), listing)
+     let bypass = k2_verdict_bypass(h, hit.id, is_seeded, replay_witness is .Some)
+     let remembered = k2_prepare_probe(mut disk, mut h, mut native_memo, hit.id, t, path, listing, mut c, bypass) ?? return
+@@ -895,9 +905,10 @@
+         let queued: Vec<K2QueuedNative> = Vec.with_capacity(g.picks.len())
+         let row_by_lin = Map.with_capacity<blood.ingest.Lineage, blood.query.TestManifestRow>(manifest.rows.len())
+         for row in move manifest.rows { row_by_lin.insert(row.test_def, move row) }
+-        // Cohort builds read `picked_ids` both for release debug warnings and to capture
+-        // a native link proof when a later picked sibling is cacheable.
+-        let need_picked_ids = h.policy.effective_release() || (!r.listing && !cold && k2_verdicts_can_capture_native(disk, h))
++        // Rust reports use the actual picks rather than widening executable membership.
++        // Native builds also read `picked_ids` for release diagnostics and cache proofs.
++        let need_picked_ids = rust_bir_test_report_active() || h.policy.effective_release() ||
++            (!r.listing && !cold && k2_verdicts_can_capture_native(disk, h))
+         let need_pick_ids = is_last_group && !r.listing
+         let picked_ids = Set.with_capacity<blood_core.DefId>(if need_picked_ids { g.picks.len() } else { 0u64 })
+         let pick_ids: Vec<Option<blood_core.DefId>> = Vec.with_capacity(if need_pick_ids { g.picks.len() } else { 0u64 })
+@@ -1417,7 +1428,7 @@
+     force_widen: bool,
+     mut home_by_path: Map<str, str>,
+ ) -> (K2CohortScopeMode, Vec<K2CohortRoot>) needs { std.os.Libc, std.sys.Fs } {
+-    if !k2_cohort_widen_package(allow_widen, sel.count, force_widen) {
++    if rust_bir_test_report_active() || !k2_cohort_widen_package(allow_widen, sel.count, force_widen) {
+         return (.SelectedOnly, k2_cohort_picked_roots(mut disk, mut h, selection, r, root_info, info.dependency, norm_pkg, pkg_home, mut home_by_path))
+     }
+     let pkg_root = k2_pkg_home_root(pkg_home)
+@@ -1504,9 +1515,11 @@
+     let deferred_ids = Set.new<blood_core.DefId>()
+     let group_idx = Map.new<blood.Hash, u64>()
+     // Mode inputs count every selected pick (cached + uncached) so cold and warm runs agree.
+-    let force_widen = k2_test_cohort_force_widen()
++    let report = rust_bir_test_report_active()
++    let root_cap = if report { r.choices.len() } else { K2_COHORT_MAX_ROOTS }
++    let force_widen = !report && k2_test_cohort_force_widen()
+     let home_by_path = Map.new<str, str>()
+-    let pkg_selected = if k2_cohort_widen_package(allow_widen, selection.plan.picks.len(), force_widen) {
++    let pkg_selected = if !report && k2_cohort_widen_package(allow_widen, selection.plan.picks.len(), force_widen) {
+         k2_cohort_selected_by_pkg(mut disk, mut h, selection, root_info, mut home_by_path)
+     } else { Map.new<(bool, str, str), K2PkgSelection>() }
+     let pkg_modes = Map.new<(bool, str, str), K2CohortScopeMode>()
+@@ -1537,13 +1550,13 @@
+             resolved_mode
+         }
+         let .Some(all_pkg) = cohorts.pkg_roots.get_view(pkg_key) else { continue }
+-        let (scope, slice) = if k2_cohort_scope_needs_index(all_pkg.len(), mode, K2_COHORT_MAX_ROOTS) {
++        let (scope, slice) = if k2_cohort_scope_needs_index(all_pkg.len(), mode, root_cap) {
+             if !scope_indices.contains(pkg_key) {
+                 let pkg_root = k2_pkg_home_root(pkg_home).clone()
+                 scope_indices.insert(pkg_key.clone(), k2_cohort_index_roots(all_pkg.view_of(), pkg_root))
+             }
+             let .Some(idx) = scope_indices.get_view(pkg_key) else { continue }
+-            k2_cohort_plan_scope(all_pkg.view_of(), idx, info.path, hit.id, mode, K2_COHORT_MAX_ROOTS)
++            k2_cohort_plan_scope(all_pkg.view_of(), idx, info.path, hit.id, mode, root_cap)
+         } else {
+             k2_cohort_plan_whole_scope(all_pkg.len(), mode)
+         }
+@@ -2605,7 +2618,7 @@
+     mut r: K2Receipt,
+     cap: u64,
+ ) -> bool needs { std.os.Libc, std.sys.Fs } {
+-    if !k2_test_cohort_enabled() || h.frozen || h.db == "" || (q.mode is .Cold) || (h.mode is .Cold) || r.listing { return false }
++    if !k2_test_cohort_enabled() || rust_bir_test_report_active() || h.frozen || h.db == "" || (q.mode is .Cold) || (h.mode is .Cold) || r.listing { return false }
+     if !k2_is_only_wide_refusal(r.refusals.view_of()) { return false }
+     let (orig_access, verdict_dir, runs_dir): (VerdictAccess, str, str) = match h.verdicts {
+         .Off => return false,

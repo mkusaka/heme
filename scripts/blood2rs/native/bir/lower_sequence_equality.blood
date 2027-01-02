@@ -1,0 +1,56 @@
+/// The native string compare specializes a known literal's byte extent.
+namespace blood.drive;
+
+/// A preceding literal in this verified block is usable across reads and other
+/// text comparisons, but not across an arbitrary operation or a redefinition.
+priv fn rust_bir_eq_local_literal(c: RustBirPlaceCtx, reg: u32, at: Option<compiler.InstPosition>) -> Option<str> {
+    if !(c.types[c.f.reg_types[reg.to_u64()].to_u64()] is .Str) { return .None }
+    let .Some(pos) = at else { return .None }
+    let row = pos.block.to_u64()
+    if row >= c.f.blocks.len() { return .None }
+    let block: view compiler.BirBlock = c.f.blocks[row]
+    if block.id != pos.block || pos.index >= block.insts.len() { return .None }
+    let i = pos.index
+    while i > 0 {
+        i -= 1
+        let inst = block.insts[i]
+        if inst.ownership is .Some(own) {
+            match own {
+                .Read { dst, .. } | .Copy { dst, .. } if dst != reg => continue
+                .End => continue
+                _ => return .None
+            }
+        }
+        let (first, second) = compiler.op_defs(inst.op)
+        if first == .Some(reg) || second == .Some(reg) {
+            if inst.op is .StrConst { dst, value } && dst == reg { return .Some(value.clone()) }
+            return .None
+        }
+        if !(inst.op is .StrConst | .StrLen | .StrEq | .LoadPlace) { return .None }
+    }
+    .None
+}
+
+priv fn rust_bir_eq_literal_bytes(value: str) -> str {
+    let out = "b\""
+    for i in 0..value.len() { rust_baked_push_byte(mut out, value.byte(i)) }
+    out.push("\"")
+    out
+}
+
+priv fn rust_bir_str_equal(work: RustBirWork, c: RustBirPlaceCtx, dst: u32, lhs: u32, rhs: u32, at: Option<compiler.InstPosition>) -> str fails { HostRefusal } {
+    if !(c.types[c.f.reg_types[dst.to_u64()].to_u64()] is .Bool) {
+        fail HostRefusal { text: "${c.site}: contradictory BIR text equality result type" }
+    }
+    let a = rust_bir_text_reg(c, lhs)?
+    let b = rust_bir_text_reg(c, rhs)?
+    let left = rust_bir_eq_local_literal(c, lhs, at)
+    let right = rust_bir_eq_local_literal(c, rhs, at)
+    let max = compiler.max_type_bytes(compiler.target_ptr_width(work.index.target))
+    match (left, right) {
+        (.Some(x), .Some(y)) => if x == y { "true" } else { "false" }
+        (_, .Some(y)) if y.len() <= max => "$a.byte_eq_literal(${rust_bir_eq_literal_bytes(y)})"
+        (.Some(x), _) if x.len() <= max => "$b.byte_eq_literal(${rust_bir_eq_literal_bytes(x)})"
+        _ => "$a.byte_eq($b)"
+    }
+}
