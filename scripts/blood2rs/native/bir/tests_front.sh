@@ -14,10 +14,13 @@ mkdir "$4"
 work=$(realpath "$4")
 export BLOOD2RS_BIR="$bundle/blood-bir" BLOOD2RS_STD_STORE="$bundle/std-store"
 export BLOOD2RS_BIR_RT="${BLOOD2RS_BIR_RT:-$bundle/rt}"
-# Positive fixture covers the project C source, private header and flags.
-cp -R "$here/tests/host_ffi" "$work/project with spaces"
+# The independent fixture covers a frozen lock, unmodified workspace,
+# C package flags, and the Objective-C source and framework on macOS.
+fixture="$here/tests/front_native"
+cp -R "$fixture" "$work/project with spaces"
 project="$work/project with spaces"
-mkdir "$work/clean"
+mkdir "$work/clean" "$work/empty-pkg-cache"
+export BLOOD2RS_PKG_CACHE="$work/empty-pkg-cache"
 cp -R "$project" "$work/reference-src"
 git -C "$work/reference-src" init -q
 (cd "$work/reference-src" && bir_step "$blood" build --offline --dev --db "$work/ref-db" -o "$work/reference" probe.main)
@@ -30,7 +33,12 @@ ref_rc=0 rs_rc=0
 diff -u "$work/ref.out" "$work/rs.out"
 diff -u "$work/ref.err" "$work/rs.err"
 [[ $ref_rc == 47 && $rs_rc == "$ref_rc" ]]
-diff -ru "$here/tests/host_ffi" "$project"
+diff -ru "$fixture" "$project"
+staged="$work/cargo with spaces/.blood2rs/workspace"
+cmp "$project/workspace.blood" "$staged/workspace.blood"
+cmp "$project/package.lock" "$staged/package.lock"
+cmp "$project/native/numeric.c" "$staged/native/numeric.c"
+cmp "$project/native/numeric_objc.m" "$staged/native/numeric_objc.m"
 printf 'Cargo native fixture: exit %s and stdout/stderr match\n' "$rs_rc"
 # A standalone Cargo rebuild uses the copied runtime and native artifacts,
 # not absolute paths to the original Cargo export or the Blood compiler.
