@@ -1,0 +1,24 @@
+namespace probe;
+
+@derive(Copy)
+struct WideError { first: u64, second: u64, third: u64 }
+
+@inline(never)
+fn choose(accept: bool) -> (u64, u64, u64) fails { WideError } {
+    if !accept { fail WideError { first: 2u64, second: 4u64, third: 8u64 } }
+    (1u64, 3u64, 9u64)
+}
+
+@inline(never)
+fn extract(accept: bool) -> u64 {
+    try {
+        let (first, second, third) = choose(accept)?
+        first + second + third
+    } catch {
+        WideError { first, second, third } => first + second + third
+    }
+}
+
+pub fn main() -> u8 {
+    (extract(std.bool.black_box(true)) + extract(std.bool.black_box(false))).to_u8()
+}

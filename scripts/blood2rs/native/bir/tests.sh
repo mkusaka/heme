@@ -90,6 +90,8 @@ fixture physical_values
 paired physical_values 17
 fixture failure_rows
 paired failure_rows 41
+fixture failure_large_row
+paired failure_large_row 27
 fixture function_value
 paired function_value 31
 fixture indirect_conventions

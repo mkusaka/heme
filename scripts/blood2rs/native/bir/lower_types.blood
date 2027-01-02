@@ -31,18 +31,21 @@ priv fn rust_bir_place_layout(work: RustBirWork, row: u64) -> Option<RustBirPlac
 
 priv fn rust_bir_layouts(prog: blood.query.ClosedBundle, index: RustBirIndex, sources: Map<blood.link.UnitId, compiler.UnitSource>) -> RustBirLayouts fails { HostRefusal } {
     let build = blood.link.RustLayoutBuilder.new(prog.nominals)
+    let const_by_hash = blood.emit.rust_bir_type_const_index(prog)
     for row in 0..prog.units.len() {
         let u = prog.units[row]
         let site = rust_bir_site(rust_bir_context(u, row, sources), .None)
         let f = rust_bir_read_fn(u.unit, site)?
-        try { build.register_failure(u.unit, f)? } catch { e => fail HostRefusal { text: "$site: ${e.reason}" } }
+        let refs = blood.emit.rust_bir_type_refs(u.unit, prog, const_by_hash)
+        try { build.register_failure(u.unit, f, refs)? } catch { e => fail HostRefusal { text: "$site: ${e.reason}" } }
     }
     let units: Vec<blood.link.RustUnitTypes> = Vec.with_capacity(prog.units.len())
     for row in 0..prog.units.len() {
         let u = prog.units[row]
         let site = rust_bir_site(rust_bir_context(u, row, sources), .None)
         let f = rust_bir_read_fn(u.unit, site)?
-        let unit = try { build.unit(u.unit, f)? } catch { e => fail HostRefusal { text: "$site: ${e.reason}" } }
+        let refs = blood.emit.rust_bir_type_refs(u.unit, prog, const_by_hash)
+        let unit = try { build.unit(u.unit, f, refs)? } catch { e => fail HostRefusal { text: "$site: ${e.reason}" } }
         units.push(move unit)
     }
     let consts: Vec<u32> = Vec.with_capacity(prog.consts.len())
