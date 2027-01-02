@@ -1,0 +1,18 @@
+namespace probe;
+
+const ORIGINAL: buf<u8> = std.buf.filled<u8>(3u64, 10u8)
+
+@inline(never)
+fn replace(mut byte: u8, next: u8) { byte = next }
+
+@inline(never)
+fn update(mut bytes: buf<u8>, at: u64) -> u8 {
+    replace(mut bytes[at], 42u8)
+    bytes[at]
+}
+
+pub fn main() -> u8 {
+    let bytes = ORIGINAL
+    let changed = update(mut bytes, (1u64).black_box())
+    if ORIGINAL[1u64] != 10u8 { 1u8 } else { changed }
+}

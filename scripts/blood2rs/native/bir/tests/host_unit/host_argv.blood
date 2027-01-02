@@ -1,0 +1,18 @@
+namespace std.host_probe;
+
+priv fn state(id: u8) -> u64 = @intrinsic("rt_state_get");
+priv fn set_state(id: u8, value: u64) = @intrinsic("rt_state_set");
+priv fn word(base: u64, off: u64) -> u64 = @intrinsic("rt_load_u64");
+priv fn byte(base: u64, off: u64) -> u8 = @intrinsic("rt_load_u8");
+
+pub fn probe() -> u8 {
+    let argc = state(std.rt.STATE_ARGC)
+    let argv = state(std.rt.STATE_ARGV)
+    if argc != 3u64 || argv == 0u64 || word(argv, 24u64) != 0u64 { return 1u8 }
+    let second = word(argv, 16u64)
+    if byte(second, 0u64) != 116u8 || byte(second, 3u64) != 32u8 { return 2u8 }
+    set_state(std.rt.STATE_ARGC, 0x1_0000_0007u64)
+    let count = state(std.rt.STATE_ARGC)
+    set_state(std.rt.STATE_ARGC, argc)
+    if count == 7u64 && state(std.rt.STATE_ARGV) == argv { 33u8 } else { 3u8 }
+}

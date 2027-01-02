@@ -1,0 +1,22 @@
+namespace probe;
+
+const ORIGINAL: buf<str> = std.buf.filled<str>(2u64, "A")
+
+@inline(never)
+fn replace(mut text: str, scalar: u32) { text = std.text.from_scalar(scalar) }
+
+@inline(never)
+fn read_text(text: view str) -> u8 { text.byte(0u64) }
+
+@inline(never)
+fn update(mut texts: buf<str>, at: u64, scalar: u32) -> u8 {
+    replace(mut texts[at], scalar)
+    read_text(texts[at])
+}
+
+pub fn main() -> u8 {
+    let texts = ORIGINAL
+    let changed = update(mut texts, (1u64).black_box(), (90u32).black_box())
+    let before = ORIGINAL
+    if read_text(before[1u64]) != 65u8 { 1u8 } else { changed }
+}

@@ -18,6 +18,7 @@ unsafe extern "C" {
     fn fflush(stream: *mut c_void) -> c_int;
     fn dup2(from: c_int, to: c_int) -> c_int;
     fn printf(format: *const c_char, ...) -> c_int;
+    fn dprintf(fd: c_int, format: *const c_char, ...) -> c_int;
 }
 
 #[cfg(target_os = "macos")]
@@ -136,9 +137,55 @@ pub fn diagnostic(message: core::fmt::Arguments<'_>) {
 }
 
 #[cfg(unix)]
+fn diagnostic_text(text: &str) -> Option<(c_int, *const c_char)> {
+    let size = c_int::try_from(text.len()).ok()?;
+    if text.as_bytes().contains(&0) {
+        return None;
+    }
+    let ptr = if size == 0 {
+        c"".as_ptr()
+    } else {
+        text.as_ptr().cast::<c_char>()
+    };
+    Some((size, ptr))
+}
+
+/// Contract diagnostics use the original stderr descriptor, not a Rust stream lock.
+#[cfg(unix)]
+#[cold]
+pub fn contract_blame(caller: bool, owner: &str, expression: i32) {
+    let role = if caller { c"caller" } else { c"callee" };
+    if let Some((size, ptr)) = diagnostic_text(owner) {
+        // SAFETY: The role and format are NUL-terminated, and the checked label is
+        // readable for the full precision. The only other substitution is an int.
+        unsafe {
+            dprintf(
+                2,
+                c"blood blame: %s %.*s (expr %d)\n".as_ptr(),
+                role.as_ptr(),
+                size,
+                ptr,
+                expression,
+            )
+        };
+    } else {
+        let role = if caller { "caller" } else { "callee" };
+        diagnostic(format_args!(
+            "blood blame: {role} {owner} (expr {expression})"
+        ));
+    }
+}
+
+#[cfg(unix)]
 #[cold]
 pub fn trap(message: &str) -> ! {
-    diagnostic(format_args!("{message}"));
+    if let Some((size, ptr)) = diagnostic_text(message) {
+        // SAFETY: The format is static and the message is readable for the full
+        // precision. Native software traps write directly to descriptor 2.
+        unsafe { dprintf(2, c"%.*s\n".as_ptr(), size, ptr) };
+    } else {
+        diagnostic(format_args!("{message}"));
+    }
     // SAFETY: Program-mode BIR traps are terminal. _exit needs no pointer and does not
     // unwind, run atexit handlers, or flush pending C streams after the trap.
     unsafe { _exit(101) }
