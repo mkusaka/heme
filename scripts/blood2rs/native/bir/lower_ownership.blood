@@ -204,16 +204,11 @@ priv fn rust_bir_header_inst_done(mut out: str, mut work: RustBirWork, prog: blo
     if !call {
         for reg in info.dead_uses {
             if !rust_bir_owned_value(c, c.f.reg_types[reg.to_u64()]) || own.regs[reg.to_u64()].borrowed { continue }
-<<<<<<< HEAD
             // The sequence emitter has already isolated any conditional element or
             // header move, marking that register absent before this ordinary kill.
-            if inst.ownership is .None && !(inst.op is .StrLen | .StrEq | .StrByte | .StrSlice | .SliceSub | .StrConcat | .StrFromUtf8Unchecked
+            if inst.ownership is .None && !marker_call && !(inst.op is .StrLen | .StrEq | .StrByte | .StrSlice | .SliceSub | .StrConcat | .StrFromUtf8Unchecked
                 | .StorePlace | .BufFilled | .BufPush | .BufSet | .BufPushWithinCap | .StrPush | .BufIntoStr | .BufCopyBytes | .LoadLe
                 | .RtStrParts | .MakeStruct | .MakeTuple | .MakeEnum | .MakeArrayRepeat | .ConstructRec | .ExtractEnumTag | .ExtractField | .ExtractEnumField) {
-=======
-            if inst.ownership is .None && !marker_call && !(inst.op is .StrLen | .StrEq | .StrByte | .StrSlice | .SliceSub | .StrConcat | .StrFromUtf8Unchecked
-                | .RtStrParts | .MakeStruct | .MakeTuple | .MakeEnum | .MakeArrayRepeat | .ExtractEnumTag | .ExtractField | .ExtractEnumField) {
->>>>>>> b2r/birffi
                 fail HostRefusal { text: "${c.site}: BIR ${compiler.bir_op_name(inst.op)} lacks an owning use rule" }
             }
             rust_bir_kill_header_reg(mut out, mut work, prog, c, own, reg)?
