@@ -1,0 +1,11 @@
+/// Emit each checked register as a fresh, typed, initially vacant slot.
+namespace blood.drive;
+
+priv fn rust_bir_emit_register_storage(mut out: str, work: RustBirWork, u: RustBirUnit, f: compiler.BirFunction,
+    types: Vec<compiler.BirTypeNode>, site: str,
+) fails { HostRefusal } {
+    for i in 0..f.reg_types.len() {
+        let ty = rust_bir_frame_type(work, u, types, f.reg_types[i], site)?
+        out.push("    let r$i = S::<$ty>::EMPTY;\n")
+    }
+}

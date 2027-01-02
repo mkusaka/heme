@@ -10,11 +10,15 @@ pub struct Slot<T: Copy> {
 }
 
 impl<T: Copy> Slot<T> {
+    /// A value initializer, not shared storage. Each binding is its own empty slot.
+    #[allow(clippy::declare_interior_mutable_const)]
+    pub const EMPTY: Self = Self {
+        storage: UnsafeCell::new(MaybeUninit::uninit()),
+        present: Cell::new(false),
+    };
+
     pub const fn uninit() -> Self {
-        Self {
-            storage: UnsafeCell::new(MaybeUninit::uninit()),
-            present: Cell::new(false),
-        }
+        Self::EMPTY
     }
 
     pub const fn with(value: T) -> Self {
@@ -200,6 +204,17 @@ mod tests {
         field.swap_bool(other.ptr().project::<bool>(0));
         assert_eq!(slot.ptr().read(), 0);
         assert_eq!(other.ptr().read(), 1);
+    }
+
+    #[test]
+    fn empty_slot_constants_have_independent_storage_and_presence() {
+        let left = Slot::<u64>::EMPTY;
+        let right = Slot::<u64>::EMPTY;
+        assert_ne!(left.ptr().as_raw(), right.ptr().as_raw());
+        left.write(3);
+        assert!(!right.is_present());
+        right.write(7);
+        assert_eq!((left.read(), right.read()), (3, 7));
     }
 
     #[test]
