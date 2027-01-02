@@ -38,6 +38,8 @@ The corpus runner tries every package, retains per-package conversion/replay log
 
 To check only the physical type representations, run `layouts.sh BLOOD_BIR DATABASE ENTRY NEW_OUTPUT_DIRECTORY` from the same workspace. It compiles generated size and alignment assertions with rustc. This does not check behavior, native link inputs, or the C ABI for aggregate parameters.
 
+To measure rustc without closing the program again, run `./profile-fragment.sh EXISTING_FRAGMENT_DIR NEW_SCRATCH 0:16 0:64`. Each `OPT_LEVEL:CGUS` combination recompiles the same emitted files against the existing runtime archive and records wall/user/system time, peak RSS in bytes, and archive size. Use the same Rust toolchain and scheduler for the comparison. A fragment profile does not measure executable linking, runtime behavior, or conversion coverage.
+
 For closed test bundles, run `test-inventory.sh BLOOD_BIR DATABASE NEW_OUTPUT_DIRECTORY TEST_TARGET ...` from a private Blood workspace. For example, from the compiler copy, select `std/text/bytes_tests.blood`. This uses normal `blood test` selection, but **does not execute any tests**. It checks each audit against the original selection receipt and reports body and dispatch coverage separately. Passing the audit does not imply the test entry ABI or test behavior is implemented.
 
 ## Lowering seams
