@@ -28,11 +28,40 @@ pub fn release_cell(cell: P<()>) -> bool {
     true
 }
 
+/// Clear physical storage where a solved move/drop row requires blank bytes. This
+/// does not construct a Rust T or mark a logical slot occupied.
+pub fn clear_place<T>(place: P<T>) {
+    let n = core::mem::size_of::<T>();
+    if n != 0 {
+        // SAFETY: The checked drop/move supplies exclusive writable storage of this extent.
+        // Byte writes support packed layouts; no typed value is constructed or read here.
+        unsafe { place.as_raw().cast::<u8>().write_bytes(0, n) };
+    }
+}
+
+/// Native affine arena retain has no diagnostic and must not run exit handlers.
+#[cfg(unix)]
+#[cold]
+pub fn illegal_arena_retain() -> ! {
+    unsafe extern "C" {
+        fn _exit(status: core::ffi::c_int) -> !;
+    }
+    // SAFETY: The native affine-cell retain path terminates the process with this status.
+    unsafe { _exit(101) }
+}
+
 #[cfg(test)]
 mod tests {
-    use super::{release_cell, retain_cell};
+    use super::{clear_place, release_cell, retain_cell};
     use crate::P;
     use core::sync::atomic::AtomicU64;
+
+    #[test]
+    fn clearing_a_packed_field_touches_only_its_bytes() {
+        let storage = crate::Slot::with([0xffu8; 10]);
+        clear_place(storage.ptr().project::<u64>(1));
+        assert_eq!(storage.ptr().read(), [0xff, 0, 0, 0, 0, 0, 0, 0, 0, 0xff]);
+    }
 
     #[test]
     fn one_disposer_for_two_owned_references_and_none_for_null() {
