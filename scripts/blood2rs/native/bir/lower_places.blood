@@ -228,7 +228,7 @@ priv fn rust_bir_places_inst(mut out: str, ctx: RustBirPlaceCtx, op: compiler.Bi
     let (dst, code) = match op {
         .Copy { dst, src } => {
             rust_bir_plain(ctx, f.reg_types[dst.to_u64()], "unannotated copy")?
-            (dst, rust_bir_reg(src))
+            (dst, rust_bir_lane_copy(ctx, dst, src)? ?? rust_bir_reg(src))
         }
         .LoadPlace { dst, place } => {
             let (ptr, ty) = rust_bir_read_place(ctx, place)?
@@ -330,7 +330,8 @@ priv fn rust_bir_emit_ownership(mut out: str, ctx: RustBirPlaceCtx, op: compiler
         .CopyReg { dst, src } => {
             let reg = compiler.operand_reg(src)
             if src is .Acquire && !rust_bir_static_header(f, reg) { rust_bir_plain(ctx, f.reg_types[reg.to_u64()], "acquire")? }
-            out.push("            r$dst.ptr().write(${rust_bir_reg(reg)});\n")
+            let value = rust_bir_lane_copy(ctx, dst, reg)? ?? rust_bir_reg(reg)
+            out.push("            r$dst.ptr().write($value);\n")
         }
         .Fill { access, src } | .Replace { access, src } => {
             let place = compiler.access_place(access)

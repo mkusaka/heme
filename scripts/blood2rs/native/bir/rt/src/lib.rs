@@ -16,6 +16,7 @@ pub mod budget;
 pub mod calls;
 pub mod ffi;
 pub mod memory;
+pub mod numeric;
 pub mod ownership;
 pub mod park;
 pub mod process;

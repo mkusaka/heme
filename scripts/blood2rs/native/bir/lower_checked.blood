@@ -74,7 +74,8 @@ priv fn rust_bir_type(types: Vec<compiler.BirTypeNode>, ty: u32, site: str) -> s
     match types[ty.to_u64()] {
         .Unit => "()"
         .Bool => "bool"
-        .Scalar { scalar } if !(scalar is .F16) => compiler.scalar_spelling(scalar)
+        .Scalar { scalar: .F16 } => "u16"
+        .Scalar { scalar } => compiler.scalar_spelling(scalar)
         .Slice { elem } => "rt::Slice<${rust_bir_type(types, elem, site)?}>"
         .Str => "rt::Str"
         .Buf { elem } => "rt::Buf<${rust_bir_type(types, elem, site)?}>"
