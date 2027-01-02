@@ -1,0 +1,19 @@
+namespace probe;
+
+fn count_and_divide(limit: u8, denominator: u8) -> u8 {
+    let i = 0u8
+    let sum = 0u8
+    while i < limit {
+        i = i.wrapping_add(1u8)
+        sum = sum.wrapping_add(i)
+    }
+    while i > 0u8 {
+        sum = sum.wrapping_add(i)
+        i = i.wrapping_sub(1u8)
+    }
+    sum / denominator
+}
+
+pub fn main() -> u8 {
+    count_and_divide(std.u8.black_box(9u8), std.u8.black_box(0u8))
+}
