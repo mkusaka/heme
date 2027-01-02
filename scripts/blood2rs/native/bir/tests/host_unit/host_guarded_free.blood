@@ -1,0 +1,11 @@
+namespace std.host_probe;
+
+priv fn alloc(n: u64) -> u64 = @intrinsic("rt_alloc");
+priv fn guarded_free(addr: u64) = @intrinsic("rt_free_guarded");
+
+pub fn probe() -> u8 {
+    let addr = alloc(16u64)
+    if addr == 0u64 { return 1u8 }
+    guarded_free(addr)
+    40u8
+}

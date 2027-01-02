@@ -27,7 +27,7 @@ diff -u ref.err rs.err
 [[ $ref_rc == 47 && $rs_rc == 47 ]]
 printf 'host_ffi_record_ptr: status 47 and stdout/stderr match\n'
 
-cp "$here/tests/host_ffi_writable_tagged_record.blood" src/probe.blood
+cp "$here/tests/host_unit/host_ffi_writable_tagged_record.blood" src/probe.blood
 bir_step "$blood" build --offline --dev --db ref-db probe.main -o reference
 ref_rc=0
 ./reference || ref_rc=$?

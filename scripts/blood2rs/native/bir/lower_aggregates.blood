@@ -97,6 +97,9 @@ priv fn rust_bir_inline_aggregate(mut data: RustBirLayouts, u: RustBirUnit, f: c
         }
         .MakeStruct { dst, fields } => {
             let ty = rust_bir_global_type(data, u.row, f.reg_types[dst.to_u64()])
+            if m.types[ty.to_u64()] is .Struct { def } && compiler.struct_at(m, def) is .Some(row) && m.structs[row.to_u64()].repr is .Union {
+                return .Some((dst, rust_bir_make_union(mut data, u, f, ty, fields, site)?))
+            }
             .Some((dst, rust_bir_make_record(mut data, ty, fields, site)?))
         }
         .CarryArith { dst, scalar, op, lhs, rhs, carry } =>

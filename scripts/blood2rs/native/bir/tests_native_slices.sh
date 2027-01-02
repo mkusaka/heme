@@ -28,7 +28,7 @@ diff -u ref.err rs.err
 printf 'host_ffi_slices: status %s and stdout/stderr match\n' "$rs_rc"
 
 # A writable C bool slice needs post-call validation before Rust can load a bool.
-cp "$here/tests/host_ffi_writable_bool.blood" src/probe.blood
+cp "$here/tests/host_unit/host_ffi_writable_bool.blood" src/probe.blood
 bir_step "$blood" build --offline --dev --db ref-db probe.main -o reference_bool
 ref_rc=0
 ./reference_bool || ref_rc=$?
