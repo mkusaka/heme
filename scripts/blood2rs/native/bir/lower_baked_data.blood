@@ -3,20 +3,51 @@ namespace blood.drive;
 
 priv struct RustBakedSymbol { name: str, address_value: Option<str> = .None, expose_cells: str = "" }
 
-priv fn rust_bir_load_const(mut work: RustBirWork, prog: blood.query.ClosedBundle, c: RustBirPlaceCtx, lu: blood.link.LinkUnit, dst: u32, def: u32) -> str fails { HostRefusal } {
+/// Authenticate the same closed reference and destination in value and ownership lowering.
+priv fn rust_bir_const_row(prog: blood.query.ClosedBundle, index: RustBirIndex, layouts: RustBirLayouts, c: RustBirPlaceCtx, dst: u32, def: u32) -> (u64, u32) fails { HostRefusal } {
     let site = c.site
+    let unit = c.u.row
+    if unit >= prog.units.len() || unit >= layouts.units.len() || dst.to_u64() >= c.f.reg_types.len() {
+        fail HostRefusal { text: "$site: LoadConstDef has an out-of-range frame or destination" }
+    }
     let dst_ty = c.f.reg_types[dst.to_u64()]
-    let .Some(layouts) = work.physical else { fail HostRefusal { text: "$site: packed constants require physical layouts" } }
-    let ty = rust_bir_global_type(layouts, c.u.row, dst_ty)
-    let owns = layouts.own[ty.to_u64()]
+    if dst_ty.to_u64() >= layouts.units[unit].types.len() { fail HostRefusal { text: "$site: LoadConstDef has no mapped destination type" } }
+    let ty = rust_bir_global_type(layouts, unit, dst_ty)
+    let lu = prog.units[unit].unit
     if def.to_u64() >= lu.refs.len() { fail HostRefusal { text: "$site: BIR constant reference $def is out of range" } }
     let h = lu.refs[def.to_u64()] ?? fail HostRefusal { text: "$site: unresolved BIR constant reference $def" }
-    let row = work.index.consts.get_cloned(h) ?? fail HostRefusal { text: "$site: missing baked BIR constant for reference $def" }
+    let row = index.consts.get_cloned(h) ?? fail HostRefusal { text: "$site: missing baked BIR constant for reference $def" }
+    if row >= prog.consts.len() || row >= layouts.consts.len() { fail HostRefusal { text: "$site: missing linked BIR constant row" } }
     let constant = prog.consts[row]
-    if layouts.consts[row] != ty {
+    if constant.baked.def != h || constant.slice.id != constant.id { fail HostRefusal { text: "$site: contradictory linked BIR constant identity" } }
+    if ty.to_u64() >= layouts.tables.module.types.len() || layouts.consts[row] != ty {
         fail HostRefusal { text: "$site: LoadConstDef destination does not match the linked constant type" }
     }
     if constant.baked.root.to_u64() >= constant.baked.nodes.len() { fail HostRefusal { text: "$site: baked constant has no root node" } }
+    (row, ty)
+}
+
+/// Prove only the backing of the result. The caller still checks all definitions/writes,
+/// rules out recursive buffer elements, and emits and validates the actual native image.
+priv fn rust_bir_baked_static_header(prog: blood.query.ClosedBundle, index: RustBirIndex, layouts: RustBirLayouts, c: RustBirPlaceCtx, dst: u32, def: u32) -> bool fails { HostRefusal } {
+    let (row, ty) = rust_bir_const_row(prog, index, layouts, c, dst, def)?
+    if prog.const_trap is .Trapped { return false }
+    let constant = prog.consts[row]
+    let root = constant.baked.nodes[constant.baked.root.to_u64()]
+    match (layouts.tables.module.types[ty.to_u64()], root) {
+        (.Str, .Str { value }) => constant.slice.static_text is .Some(text) && text == value
+        (.Buf, .Array) => true
+        _ => false
+    }
+}
+
+priv fn rust_bir_load_const(mut work: RustBirWork, prog: blood.query.ClosedBundle, c: RustBirPlaceCtx, dst: u32, def: u32) -> str fails { HostRefusal } {
+    let site = c.site
+    let .Some(layouts) = work.physical else { fail HostRefusal { text: "$site: packed constants require physical layouts" } }
+    let (row, ty) = rust_bir_const_row(prog, work.index, layouts, c, dst, def)?
+    let dst_ty = c.f.reg_types[dst.to_u64()]
+    let owns = layouts.own[ty.to_u64()]
+    let constant = prog.consts[row]
     match (constant.baked.nodes[constant.baked.root.to_u64()], layouts.tables.module.types[ty.to_u64()]) {
         (.Unit, .Unit) => return "()"
         (.Bool { value }, .Bool) => return if value { "true" } else { "false" }
