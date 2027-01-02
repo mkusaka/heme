@@ -69,6 +69,11 @@ priv fn rust_bir_dispatch_scoped(chain: RustBirDispatchChains, block: u64) -> bo
 
 priv fn rust_bir_dispatch_link(mut out: str, chain: RustBirDispatchChains, regions: RustBirRegions, bodies: Vec<str>) {
     for i in 0..bodies.len() {
+        if rust_bir_outer_region(regions, i) is .Some(group) {
+            let span = regions.outer_groups[group]
+            if span.order[0] == i { rust_bir_nested_link(mut out, regions, span, bodies) }
+            continue
+        }
         if rust_bir_in_region(regions, i) {
             let span = regions.groups[regions.owner[i]]
             if span.order[0] == i { rust_bir_region_link(mut out, span, bodies) }

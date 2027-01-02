@@ -1,13 +1,17 @@
 /// Plan bounded lexical control flow from checked block edges.
 namespace blood.drive;
 
-// Bound both the planner and the depth of generated Rust labels.
+// Keep the loop planner bounded separately from the one-word DAG census.
 priv const RUST_BIR_FORWARD_LIMIT: u64 = 32u64
+priv const RUST_BIR_DAG_LIMIT: u64 = 64u64
+priv const RUST_BIR_FRAME_LABEL_LIMIT: u64 = 32u64
 
 priv struct RustBirFramePlan {
     order: Vec<u64> = [],
     header: Option<u32> = .None,
     labels: u64 = 0u64,
+    opens: Vec<Vec<u64>> = [],
+    closes: Vec<bool> = [],
 }
 
 priv fn rust_bir_frame_edge(mut pred: Vec<u64>, from: u32, to: u32) -> bool {
@@ -20,7 +24,7 @@ priv fn rust_bir_frame_edge(mut pred: Vec<u64>, from: u32, to: u32) -> bool {
 /// or a single-entry suffix whose only backedges target its loop header.
 priv fn rust_bir_frame_plan(f: compiler.BirFunction) -> RustBirFramePlan {
     let n = f.blocks.len()
-    if n == 0u64 || n > RUST_BIR_FORWARD_LIMIT { return RustBirFramePlan {} }
+    if n == 0u64 || n > RUST_BIR_DAG_LIMIT { return RustBirFramePlan {} }
     let pred: Vec<u64> = [0u64 for _ in 0..n]
     for i in 0..n {
         let b = f.blocks[i]
@@ -52,7 +56,7 @@ priv fn rust_bir_frame_plan(f: compiler.BirFunction) -> RustBirFramePlan {
             }
         }
         if next == n {
-            if header is .Some { return RustBirFramePlan {} }
+            if n > RUST_BIR_FORWARD_LIMIT || header is .Some { return RustBirFramePlan {} }
             // The sorted prefix cannot have predecessors in the remainder.
             // The only edge from that prefix into the loop must enter its header.
             if done == 0u64 { next = 0u64 }
@@ -74,13 +78,18 @@ priv fn rust_bir_frame_plan(f: compiler.BirFunction) -> RustBirFramePlan {
         order.push(next)
     }
     let labels = 0u64
+    let label_count = 0u64
     let prefix = 1u64
     for i in 1..n {
         let id = order[i]
         // Only earlier blocks can break here. The immediately preceding one
         // falls through instead; edges from the loop suffix to its header continue.
         let other = prefix ^ (1u64 << order[i - 1u64])
-        if (pred[id] & other) != 0u64 { labels |= 1u64 << id }
+        if (pred[id] & other) != 0u64 {
+            labels |= 1u64 << id
+            label_count += 1u64
+            if label_count > RUST_BIR_FRAME_LABEL_LIMIT { return RustBirFramePlan {} }
+        }
         prefix |= 1u64 << id
     }
     RustBirFramePlan { order: move order, header, labels }
@@ -93,6 +102,8 @@ priv struct RustBirFrameEdge {
     span_id: Option<u64> = .None,
     dispatch_exit: bool = false,
     span_exit: Option<u32> = .None,
+    outer_head: Option<u32> = .None,
+    outer_members: Vec<u64> = [],
 }
 
 priv fn rust_bir_frame_edges(plan: RustBirFramePlan, from: u32) -> RustBirFrameEdge {
