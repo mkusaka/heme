@@ -1,0 +1,1 @@
+src/probe.blood:19:18 (probe_probe.main): cyclic BIR ownership requires scheduled drop glue

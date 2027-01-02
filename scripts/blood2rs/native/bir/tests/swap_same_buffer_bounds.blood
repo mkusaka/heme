@@ -1,0 +1,15 @@
+namespace probe;
+
+const ORIGINAL: buf<u16> = std.buf.filled<u16>(3u64, 10u16)
+
+@budget(max_heap_allocs: 0)
+@inline(never)
+fn exchange(mut values: buf<u16>, left: u64, right: u64) {
+    std.buf.swap(mut values, left, right)
+}
+
+pub fn main() -> u8 {
+    let values = ORIGINAL
+    exchange(mut values, (0u64).black_box(), (3u64).black_box())
+    0u8
+}
