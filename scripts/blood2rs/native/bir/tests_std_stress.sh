@@ -20,6 +20,10 @@ for file in "$fixtures/"*.blood; do
     for want in "$@"; do if [[ $name == $want ]]; then cases+=("$name"); break; fi; done
 done
 if (( ${#cases[@]} == 0 )); then echo 'no matching std stress fixtures' >&2; exit 2; fi
+if ! time_limit=$(command -v timeout || command -v gtimeout); then
+    echo 'std stress replay needs timeout or gtimeout to bound child execution' >&2
+    exit 2
+fi
 mkdir "$out"
 work=$(realpath "$out")
 export BLOOD_BACKTRACE=0 BLOOD_THREADS=2
@@ -29,7 +33,9 @@ run_case() {
     local name=$1 expected native=0 rust=0 same=1
     local case_dir=$work/$name fixture=$fixtures/$name
     expected=$(<"$fixture.exit")
-    [[ $expected =~ ^([0-9]|[1-9][0-9]|1[0-9][0-9]|2[0-4][0-9]|25[0-5])$ ]]
+    if ! [[ $expected =~ ^([0-9]|[1-9][0-9]|1[0-9][0-9]|2[0-4][0-9]|25[0-5])$ && $expected != 124 && $expected != 137 ]]; then
+        echo "$name: invalid expected status (124 and 137 are reserved for timeouts)"; return 1
+    fi
     export BLOOD_CACHE_DIR="$work/.$name.cache" TMPDIR="$work/.$name.tmp"
     mkdir -p "$TMPDIR" "$case_dir/src" "$case_dir/native-files" "$case_dir/rust-files"
     cd "$case_dir"
@@ -41,8 +47,11 @@ run_case() {
     if ! bir_step "$blood" build --offline --dev --db ref-db probe.main -o reference > native.log 2>&1; then
         echo "$name: native build failed"; return 1
     fi
-    (cd native-files; bir_step ../reference) > native.stdout 2> native.stderr || native=$?
+    (cd native-files; bir_step "$time_limit" -k 5s 30s ../reference) > native.stdout 2> native.stderr || native=$?
     printf '%s\n' "$native" > native.exit
+    if [[ $native == 124 || $native == 137 ]]; then
+        echo "$name: native execution timed out or was killed (status $native)"; return 1
+    fi
     if [[ $native != "$expected" ]]; then
         echo "$name: native status $native, expected $expected"; return 1
     fi
@@ -54,8 +63,11 @@ run_case() {
         fi
         return 1
     fi
-    (cd rust-files; bir_step ../rust/program) > rust.stdout 2> rust.stderr || rust=$?
+    (cd rust-files; bir_step "$time_limit" -k 5s 30s ../rust/program) > rust.stdout 2> rust.stderr || rust=$?
     printf '%s\n' "$rust" > rust.exit
+    if [[ $rust == 124 || $rust == 137 ]]; then
+        echo "$name: Rust execution timed out or was killed (status $rust)"; return 1
+    fi
     diff -u native.stdout rust.stdout > stdout.diff || same=0
     diff -u native.stderr rust.stderr > stderr.diff || same=0
     diff -ru native-files rust-files > files.diff || same=0
