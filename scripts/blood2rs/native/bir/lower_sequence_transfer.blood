@@ -18,7 +18,7 @@ priv fn rust_bir_str_push(mut work: RustBirWork, prog: blood.query.ClosedBundle,
     let (push, row, ret) = rust_bir_sequence_helper(prog, mut work, "std.rt.str_push_bytes", 4, .None, c.site)?
     if !(prog.units[row].unit.unit.types[ret.to_u64()] is .Str) { fail HostRefusal { text: "${c.site}: contradictory string append runtime result" } }
     let parts = rust_bir_text_reg(c, src)?
-    let site = rust_bir_sequence_runtime_site(c)
+    let site = rust_bir_sequence_runtime_site(mut work, prog, c)?
     let append = "let bytes = $parts; if bytes.len != 0 { home.write($push(home.expose_address(), bytes.data.expose_address(), bytes.len, $site)); }"
     let sty = c.f.reg_types[src.to_u64()]
     let own = c.f.counted ?? fail HostRefusal { text: "${c.site}: missing solved string append ownership" }

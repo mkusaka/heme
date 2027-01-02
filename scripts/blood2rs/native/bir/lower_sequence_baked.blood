@@ -21,7 +21,6 @@ priv fn rust_bir_baked_buf_get(mut work: RustBirWork, prog: blood.query.ClosedBu
     let h = prog.units[c.u.row].unit.refs[def.to_u64()] ?? fail HostRefusal { text: "${c.site}: unresolved baked BIR buffer reference" }
     let row = work.index.consts.get_cloned(h) ?? fail HostRefusal { text: "${c.site}: missing baked BIR buffer row" }
     let dst_ty = c.f.reg_types[dst.to_u64()]
-    rust_bir_plain(c, dst_ty, "constant buffer element retain")?
     let data = work.physical ?? fail HostRefusal { text: "${c.site}: missing baked BIR buffer layout" }
     let ty = data.consts[row]
     let off = 0u64
@@ -45,5 +44,8 @@ priv fn rust_bir_baked_buf_get(mut work: RustBirWork, prog: blood.query.ClosedBu
         }
     }
     let guard = if bounds is .Proved { "" } else { rust_bir_index_guard(rust_bir_bounds_message(c), "idx", "${len}u64") }
-    "{ let idx = ${rust_bir_reg(index)}; $guard let base = rt::P::from_raw((&raw const ${baked.name}).cast_mut()); base.project::<B2T$ty>($off).read().data.element(idx as usize).read() }"
+    let load = "base.project::<B2T$ty>($off).read().data.element(idx as usize).read()"
+    let retain = rust_bir_sequence_element_glue(mut work, prog, c, dst_ty, "temp.ptr()", .Retain)?
+    let value = if retain.len() == 0 { load.clone() } else { "let temp = rt::Slot::with($load); $retain temp.ptr().read()" }
+    "{ let idx = ${rust_bir_reg(index)}; $guard let base = rt::P::from_raw((&raw const ${baked.name}).cast_mut()); $value }"
 }
