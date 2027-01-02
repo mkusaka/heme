@@ -26,7 +26,7 @@ cp "$here/native_syntax_entry.blood.in" "$out/src/compiler/drive/native_syntax_e
 # revision is an explicit reviewed source extension, not an arbitrary patch.
 case "${BLOOD_SYNTAX_PROJECTION:-budget-v23}" in
  budget-v23) extension=() ;;
- control-v24|catalog-v25|capability-v26|derive-paths-v27)
+ control-v24|catalog-v25|capability-v26|derive-paths-v27|simd-layout-v28)
   ext="$here/control-surface-extension.patch"
   [ "$(sha256sum "$ext"|cut -d' ' -f1)" = 28045db93edae9cbc61618f9b02cf75305f4cae26aa88a54cf1b4763d0c26612 ]
   (cd "$out/src";git apply --check "$ext";git apply "$ext")
@@ -39,17 +39,22 @@ case "${BLOOD_SYNTAX_PROJECTION:-budget-v23}" in
    (cd "$out/src/compiler/drive";printf '%s\n' '45e1e9cc016df907392106cd98d4172d675f068f6bb921093a0d0d08249192a2  native_surface.blood' '81f967ad292ae9d44d1c522d7409e61be1cf9f1ff10c40bb3006cb90951f57b5  native_surface_wire.blood' |sha256sum -c -)
    extension+=("$catalog")
   fi
-  if [[ "${BLOOD_SYNTAX_PROJECTION:-budget-v23}" == capability-v26 || "${BLOOD_SYNTAX_PROJECTION:-budget-v23}" == derive-paths-v27 ]]; then
+  if [[ "${BLOOD_SYNTAX_PROJECTION:-budget-v23}" == capability-v26 || "${BLOOD_SYNTAX_PROJECTION:-budget-v23}" == derive-paths-v27 || "${BLOOD_SYNTAX_PROJECTION:-budget-v23}" == simd-layout-v28 ]]; then
    capability="$here/capability-surface-extension.patch"
    [ "$(sha256sum "$capability"|cut -d' ' -f1)" = 38b554eaa6da7a3efb4464e63a160496588315541dae896dd964ef494244dcab ]
    (cd "$out/src";git apply --check "$capability";git apply "$capability")
    (cd "$out/src/compiler/drive";printf '%s\n' 'b56052d6e0e9d8f763d0222a9301313bf055bae3106b64692e27b11f504c3340  native_surface.blood' '6154302dd826bf5f1e2ac28e4baac27b57c12e690b06813367d1031c9bdb3921  native_surface_wire.blood' |sha256sum -c -)
    extension+=("$capability")
   fi
-  if [[ "${BLOOD_SYNTAX_PROJECTION:-budget-v23}" == derive-paths-v27 ]]; then
+  if [[ "${BLOOD_SYNTAX_PROJECTION:-budget-v23}" == derive-paths-v27 || "${BLOOD_SYNTAX_PROJECTION:-budget-v23}" == simd-layout-v28 ]]; then
    derive_paths="$here/derive-path-surface-extension.patch"
    (cd "$out/src";git apply --check "$derive_paths";git apply "$derive_paths")
    extension+=("$derive_paths")
+  fi
+  if [[ "${BLOOD_SYNTAX_PROJECTION:-budget-v23}" == simd-layout-v28 ]]; then
+   simd="$here/simd-surface-extension.patch"
+   (cd "$out/src";git apply --check "$simd";git apply "$simd")
+   extension+=("$simd")
   fi ;;
  *) echo 'unknown reviewed syntax projection revision' >&2;exit 2 ;;
 esac

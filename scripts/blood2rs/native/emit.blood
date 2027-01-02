@@ -3456,11 +3456,13 @@ priv fn derived_impls(mut s:State,d:heme_b2r_wire.Decl,n:str,g:GenericNominal) -
     s.uses_rt=true
     .Some("$out$order$defaults")
 }
-priv fn fields(mut s: State, owner:heme_b2r_wire.Decl, fs: Vec<heme_b2r_wire.Field>, public_fields: bool, variant:str="") -> Option<str> {
+priv fn fields(mut s: State, owner:heme_b2r_wire.Decl, fs: Vec<heme_b2r_wire.Field>, public_fields: bool, variant:str="",checked_storage:Vec<str>=[]) -> Option<str> {
+    if checked_storage.len()!=0 && checked_storage.len()!=fs.len() {return .None}
     let parts:Vec<str>=[]
-    for f in fs {
+    for i in 0..fs.len() {
+        let f=fs[i]
         let n=ident(f.name) ?? return .None
-        let t=rust_ty(mut s,f.ty,0) ?? return .None
+        let t=if checked_storage.len()!=0 {checked_storage[i].clone()}else{rust_ty(mut s,f.ty,0) ?? return .None}
         if f.default_value is .Some(_) {
             if !public_fields {
                 let _=enum_field_default(mut s,owner,variant,f,t) ?? return .None
@@ -3787,20 +3789,24 @@ priv fn emit_decl(mut s: State, d: heme_b2r_wire.Decl) -> Option<str> {
             if has_stored_view(s.source.types,d) {return lower_stored_view_struct(mut s,d,n,vis)}
             let repr=""
             let layout=""
+            let vector_fields:Vec<str>=[]
             let header=checked_nominal_header(s.semantics,d.origin_file,full_name(d),d.origin_start,d.origin_end)
             if d.attrs.any(|a| a=="repr") {
                 let h=header ?? return bad(mut s,d.start,d.end,"repr(C) struct lacks an exact compiler nominal Contract")
                 if d.written_c_nopad is .None {return bad(mut s,d.start,d.end,"repr(C) struct has unsupported or unprojected attributes or field types")}
                 let names:Vec<str>=[]
                 for f in d.fields {names.push(ident(f.name) ?? return .None)}
-                layout=c_record_assertions(d,s.source.types,h,n,names) ?? return bad(mut s,d.start,d.end,"repr(C) struct needs matching scalar or array layout and ownership without overrides")
+                let checked=c_record_assertions(d,s.source.types,h,n,names) ?? return bad(mut s,d.start,d.end,"repr(C) struct needs matching scalar, array or vector storage layout and ownership without overrides")
+                layout=checked.assertions
+                vector_fields=checked.vector_fields
+                if vector_fields.len()!=0 {s.uses_rt=true}
                 repr="#[repr(C)]\n"
             } else if header is .Some(h) && h.repr is .Some(mode) && mode!="default" {
                 return bad(mut s,d.start,d.end,"compiler struct representation missing from Surface")
             }
             let generics=lower_generic_nominal(mut s,d) ?? return .None
             let attr=derive_attr(mut s,d) ?? return .None
-            let f=fields(mut s,d,d.fields,true) ?? return bad(mut s,d.start,d.end,"unsupported struct field")
+            let f=fields(mut s,d,d.fields,true,"",vector_fields) ?? return bad(mut s,d.start,d.end,"unsupported struct field")
             let impls=derived_impls(mut s,d,n,generics) ?? return .None
             let literal=literal_derived_impls(mut s,d,n) ?? return .None
             .Some("$repr${attr}$vis struct $n${generics.decl} { $f }$layout$impls$literal")

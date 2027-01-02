@@ -136,6 +136,7 @@ pub mod text;
 mod threads;
 pub use threads::{pool, tasks};
 pub mod trap;
+pub mod vector_storage;
 pub use hot::{BoxClaim, BoxKey, BoxLease, BoxTicket};
 pub mod json;
 #[allow(

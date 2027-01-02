@@ -215,6 +215,17 @@ records; it does not add SIMD layouts or evaluate a deriver inside the
 converter. `tests/literal_derives.sh` checks a custom deriver and refusal of
 missing, duplicate, and contradictory evidence.
 
+For short vectors stored in a C-layout record, use the `simd-layout-v28`
+Surface projection and the impl facts reader's `--simd-layout` option.
+The lowering joins the physical lane spelling, packed checked type tree,
+and the compiler's macOS arm64 record layout plan. Rust assertions check
+record offsets, size and alignment, as well as vector or vector-array field
+size and alignment. The Heme runtime carriers preserve memory bytes,
+including binary16 bits, but are **not** foreign by-value vector ABI types.
+This rule does not lower vector values in expressions or function signatures.
+`tests/c_simd_layouts.sh` checks the layout against Blood and Clang and
+exercises missing and contradictory evidence.
+
 For incremental coverage, ask the same native emitter to audit a checked
 manifest without writing a Rust file. Specify roots or omit them to attempt
 all parsed declarations in that manifest:
