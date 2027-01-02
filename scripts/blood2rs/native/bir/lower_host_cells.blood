@@ -1,0 +1,113 @@
+/// Runtime singleton layout and the native thread-attachment sites in a checked body.
+namespace blood.drive;
+
+priv struct RustBirHostCells {
+    sizes: Map<u32, compiler.TypeLayout> = Map.new()
+    tls_addresses: Set<u32> = Set.new()
+    words: Map<u32, u64> = Map.new()
+}
+
+/// Native codegen propagates TLS addresses through physical register copies and
+/// registers teardown on literal cache offsets. Dynamic offsets do not gain an
+/// attachment merely because a runtime word happens to hold the same value.
+priv fn rust_bir_host_cell_plan(module: compiler.BirModule, mut memo: compiler.AbiMemo, ids: [u32], f: compiler.BirFunction, prog: blood.query.ClosedBundle, index: RustBirIndex, lu: blood.link.LinkUnit) -> RustBirHostCells {
+    let facts = RustBirHostCells {}
+    let queue: Vec<u32> = []
+    for b in f.blocks {
+        for i in b.insts {
+            if i.op is .RtCellAddr { dst, ty, cell } {
+                if cell is .Tls && facts.tls_addresses.insert(dst) { queue.push(dst) }
+                if !facts.sizes.contains(ty) && ty.to_u64() < ids.len() {
+                    if compiler.type_layout(module, mut memo, ids[ty.to_u64()]) is .Some(shape) {
+                        facts.sizes.insert(ty, shape)
+                    }
+                }
+            }
+        }
+    }
+    if queue.len() == 0 { return facts }
+    let edges = Map.new<u32, Vec<u32>>()
+    for b in f.blocks {
+        for i in b.insts {
+            match i.op {
+                .Copy { dst, src } | .RtBindBorrow { dst, src, .. } if dst != src => {
+                    let next = edges.remove(src) ?? Vec.new<u32>()
+                    next.push(dst)
+                    edges.insert(src, move next)
+                }
+                .Const { dst, value } => {
+                    let _ = facts.words.remove(dst)
+                    if value is .Scalar { scalar: .U64, bits } { facts.words.insert(dst, bits) }
+                }
+                _ => ()
+            }
+        }
+    }
+    // Native binds baked scalar loads after the direct Const pass, under the
+    // linked reference identity. Those instructions also create literal offsets.
+    for b in f.blocks {
+        for i in b.insts {
+            if i.op is .LoadConstDef { dst, def_hash } && lu.unit.types[f.reg_types[dst.to_u64()].to_u64()] is .Scalar(.U64) {
+                let h = lu.refs[def_hash.to_u64()] ?? continue
+                let row = index.consts.get_cloned(h) ?? continue
+                let c = prog.consts[row]
+                if c.baked.nodes[c.baked.root.to_u64()] is .Scalar { scalar: .U64, bits } {
+                    facts.words.insert(dst, bits)
+                }
+            }
+        }
+    }
+    let at = 0u64
+    while at < queue.len() {
+        let src = queue[at]
+        at += 1u64
+        if edges.get_cloned(src) is .Some(next) {
+            for dst in next { if facts.tls_addresses.insert(dst) { queue.push(dst) } }
+        }
+    }
+    facts
+}
+
+priv fn rust_bir_tls_adopts(facts: RustBirHostCells, base: u32, off: u32, val: u32) -> bool {
+    if !facts.tls_addresses.contains(base) || facts.words.get_cloned(val) == .Some(0u64) { return false }
+    let word = facts.words.get_cloned(off) ?? return false
+    word == std.rt.TLS_BUF_EXT || word == std.rt.TLS_BUF_HEAD_0 || word == std.rt.TLS_BUF_HEAD_1 || word == std.rt.TLS_BOX_HEAD_16 || word == std.rt.TLS_FLAGS
+}
+
+priv fn rust_bir_linked_exit_call(mut work: RustBirWork, prog: blood.query.ClosedBundle, key: str, site: str) -> str fails { HostRefusal } {
+    let id = prog.rt_by_name.get_cloned(key) ?? return ""
+    let row = prog.unit_by_id.get_cloned(id) ?? fail HostRefusal { text: "$site: thread-exit runtime '$key' has no closed function" }
+    let unit = prog.units[row].unit
+    let header = rust_bir_callee_header(mut work, unit, row, site)?
+    if header.params.len() != 0 { fail HostRefusal { text: "$site: thread-exit runtime '$key' has parameters" } }
+    rust_bir_enqueue(mut work, row)
+    "let _ = ${rust_bir_name(row, rust_bir_label(unit))}(${rust_bir_host_caller(work, row)});"
+}
+
+priv fn rust_bir_host_cell_inst(mut out: str, mut work: RustBirWork, prog: blood.query.ClosedBundle, facts: RustBirHostCells, op: compiler.BirOp, site: str) -> bool fails { HostRefusal } {
+    match op {
+        .RtStoreU64 { base, off, val } => {
+            if !rust_bir_tls_adopts(facts, base, off, val) { return false }
+            let on = compiler.target_from_triple(prog.target) ?? fail HostRefusal { text: "$site: unrecognized closed target ${prog.target}" }
+            if compiler.target_is_wasm(on) { return false }
+            if !(prog.rt_mode is .Program) || (!compiler.target_is_darwin(on) && compiler.target_os_tag(on) != 0u8) {
+                fail HostRefusal { text: "$site: RtStoreU64 needs the native runtime thread-exit ABI" }
+            }
+            // The arena-free program path cannot have adopted an arena block; the
+            // arena entry/state setters remain refused until their teardown is wired.
+            let flush = rust_bir_linked_exit_call(mut work, prog, "std.rt.buf_flush", site)?
+            out.push("            { let value = ${rust_bir_reg(val)}; rt::memory::store_u64(${rust_bir_reg(base)}, ${rust_bir_reg(off)}, value); if value != 0 { rt::thread::exit::attach(|| { $flush }); } }\n")
+        }
+        .RtCellAddr { dst, ty, cell } => {
+            let row = compiler.rt_singleton(if cell is .Root { .Root } else { .Tls })
+            let shape = facts.sizes.get_cloned(ty) ?? fail HostRefusal { text: "$site: RtCellAddr '${row.sym}' has no checked target layout" }
+            if shape.size > row.bytes || shape.align > row.align {
+                fail HostRefusal { text: "$site: RtCellAddr '${row.sym}' needs ${shape.size} bytes aligned to ${shape.align}; runtime reserves ${row.bytes} aligned to ${row.align}" }
+            }
+            let method = if row.tls { "thread_address" } else { "root_address" }
+            rust_bir_host_set(mut out, dst, "rt::memory::cells::$method::<${row.bytes}, ${row.align}>()")
+        }
+        _ => return false
+    }
+    true
+}
