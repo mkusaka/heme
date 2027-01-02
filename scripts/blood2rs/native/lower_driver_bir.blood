@@ -6,18 +6,27 @@ namespace heme_b2r_native
 priv struct ConvertBirReceipt {path:str,entry:str,emitted:u64,closed:u64,mode:str,view_clones:u64}
 @derive(std.Json)
 priv struct ConvertBirNative {linker:str,args:Vec<str>,macos_deployment_target:Option<str>=.None}
+@derive(std.Json)
+priv struct ConvertBirCompilerRefusal {route:str,ok:bool,error:str,message:str}
 
-priv fn convert_bir_step(tool:ConvertTool,cwd:str,args:Vec<str>,env:Option<Vec<str>>=.None) -> str needs {std.sys.Fs,std.sys.Env,std.sys.Process,std.sys.Stdio} fails {ConvertFault} {
+/// Preserve the exact compiler diagnostic, without fabricating source spans
+/// or treating crashes, truncated output or other subprocess errors as BIR.
+priv fn convert_bir_save_refusal(path:str,text:str) needs {std.sys.Fs,std.sys.Stdio} {
+    let row=(try std.json.decode<ConvertBirCompilerRefusal>(text)).ok() ?? return
+    if row.ok || row.route!="query-v2" || row.error=="" || row.message=="" {return}
+    if !(try std.sys.Fs.write_atomic(path,text)).is_ok() {std.sys.Stdio.eprintln("cannot retain BIR refusal receipt: $path")}
+}
+
+priv fn convert_bir_step(tool:ConvertTool,cwd:str,args:Vec<str>,env:Option<Vec<str>>=.None,refusal:Option<str>=.None) -> str needs {std.sys.Fs,std.sys.Env,std.sys.Process,std.sys.Stdio} fails {ConvertFault} {
     if std.sys.Env.var_non_empty("BLOOD_BIR_HEAVY") is .Some(_) {
         let scheduler=convert_tool("BLOOD_BIR_HEAVY","heavy")?
         let argv:Vec<str>=[tool.path.clone()]
         for arg in args {argv.push(arg.clone())}
-        verify_convert_tool(tool,"before invocation")?
-        let result=try convert_child(scheduler,cwd,argv,env,true)
-        verify_convert_tool(tool,"during invocation")?
-        return result.ok() ?? fail convert_fault("scheduled process refused: ${tool.path}")
+        return try {convert_child(scheduler,cwd,argv,env,true,refusal,.Some(tool.clone()))?}catch{
+            ConvertFault{reason}=>fail convert_fault("scheduled ${tool.path}: $reason")
+        }
     }
-    convert_child(tool,cwd,args,env,true)?
+    convert_child(tool,cwd,args,env,true,refusal)?
 }
 
 priv fn convert_bir_write(path:str,text:str) needs {std.sys.Fs} fails {ConvertFault} {
@@ -224,7 +233,7 @@ priv fn convert_bir_project(options:ConvertOptions) -> u8 needs {std.sys.Fs,std.
     let env=convert_bir_process_env(stage,cache,store)
     convert_bir_dir("$out/src")?
     let main_path="$out/src/main.rs"
-    let response=convert_bir_step(compiler,root,["build","--offline","--emit-ir","--json","--target",target.clone(),"--db","$stage/db","-o",main_path.clone(),options.entry.clone()],.Some(env))?
+    let response=convert_bir_step(compiler,root,["build","--offline","--emit-ir","--json","--target",target.clone(),"--db","$stage/db","-o",main_path.clone(),options.entry.clone()],.Some(env),.Some("$out/bir-refusal.json"))?
     if workspace_digest(root,false,true)!=.Some(before) {fail convert_fault("compiler changed staged Blood sources or the package lock")}
     let report=(try std.json.decode<ConvertBirReceipt>(response)).ok() ?? fail convert_fault("missing Rust emission receipt; use the patched Blood compiler")
     if report.path!=main_path || report.entry=="" || report.mode!="1" || report.emitted==0u64 || report.emitted>report.closed || report.view_clones!=0u64 {

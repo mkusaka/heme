@@ -103,7 +103,8 @@ inputs. Native objects are compiled with the pinned compiler's original native
 source and header checks. Cargo's `build.rs` links those retained objects; it
 never invokes the Blood executable at program runtime. The generated Rust is
 not rewritten. An unsupported close is reported by the compiler and does not
-publish a Cargo manifest. On success use `NEW_DIR/target/debug/blood2rs-output`,
+publish a Cargo manifest. A complete query-v2 compiler refusal is also saved
+unchanged as `NEW_DIR/bir-refusal.json`. On success use `NEW_DIR/target/debug/blood2rs-output`,
 or omit `--build` to produce only the Cargo project. Run Cargo from `NEW_DIR`
 for later builds so it discovers the compiler-selected linker config. The Cargo
 target must match the native layout requested from Blood (macOS or GNU Linux);

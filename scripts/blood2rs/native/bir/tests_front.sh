@@ -123,7 +123,8 @@ if "$front" convert "$project" --entry no_such_entry.main --out "$work/unknown" 
     exit 1
 fi
 grep -F 'no_such_entry.main' "$work/unknown.log"
-[[ ! -e $work/unknown/Cargo.toml && ! -e $work/unknown/target ]]
+grep -F -x -f "$work/unknown/bir-refusal.json" "$work/unknown.log" > /dev/null
+[[ ! -e $work/unknown/bir-audit.json && ! -e $work/unknown/Cargo.toml && ! -e $work/unknown/target ]]
 
 cp -R "$project" "$work/bad-native"
 printf '\n#error native object negative control\n' >> "$work/bad-native/native/numeric.c"
@@ -133,7 +134,8 @@ if "$front" convert "$work/bad-native" --entry probe.main --out "$work/refused" 
 fi
 grep -F 'numeric.c:' "$work/refused.log"
 grep -F 'native object negative control' "$work/refused.log"
-[[ ! -e $work/refused/Cargo.toml && ! -e $work/refused/target ]]
+grep -F -x -f "$work/refused/bir-refusal.json" "$work/refused.log" > /dev/null
+[[ ! -e $work/refused/bir-audit.json && ! -e $work/refused/Cargo.toml && ! -e $work/refused/target ]]
 
 if "$front" convert "$project" --entry probe.main --out "$project/invalid" > "$work/nested.log" 2>&1; then
     echo 'expected refusal: output nested in source workspace' >&2
