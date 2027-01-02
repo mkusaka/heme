@@ -1,0 +1,25 @@
+namespace std.host_probe;
+
+@derive(Copy)
+priv struct Allocation { addr: u64 }
+priv fn allocate(size: u64) -> u64 = @intrinsic("rt_alloc");
+priv fn release(addr: u64) = @intrinsic("rt_free");
+priv fn store(addr: u64, value: u32) = @intrinsic("volatile_store_at");
+priv fn words(owner: Allocation, data: u64, len: u64) -> [u32] = @intrinsic("rt_slice_from_parts");
+priv fn address(items: [u32]) -> u64 = @intrinsic("rt_slice_ptr");
+
+pub fn probe() -> u8 {
+    let addr = allocate(8u64)
+    if addr == 0u64 { return 1u8 }
+    let owner = Allocation { addr }
+    store(addr, 7u32)
+    store(addr + 4u64, 11u32)
+    let observed = {
+        let whole = words(owner, addr, 2u64)
+        let short = words(owner, addr, 0u64)
+        let empty = words(owner, 0u64, 0u64)
+        whole.len == 2u64 && whole[1] == 11u32 && address(whole) == addr && short.len == 0u64 && address(short) == address(empty) && address(empty) != 0u64
+    }
+    release(addr)
+    if observed { 34u8 } else { 2u8 }
+}
