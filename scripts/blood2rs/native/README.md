@@ -1,15 +1,14 @@
-# Blood-native blood2rs experiment
+# Blood-native blood2rs
 
-For a repository checkout and the currently verified four external scopes,
-start with [the native conversion and verification guide](stage/DIRECT_CONVERSION.md).
-The combined Stage handles the scoped original-source workflow (including
-locked Cargo and actual paired tests); this emitter still only generates
-Rust from checked data.
-This document also preserves earlier, separate emitter and reader milestones.
+Start with [Convert a Blood project](#convert-a-blood-project). By default,
+`blood2rs convert` asks the pinned, patched Blood compiler for closed checked
+BIR and generates a Cargo project. With `--build`, it also compiles and links
+the generated Rust. The driver and BIR emitter are written in Blood and do not
+invoke the Python converter or the older Surface and facts readers.
 
-This is a native executable written in Blood 0.0.28. It generates Rust itself.
-It does not invoke the Python converter, reparse Blood text with a second
-grammar, or silently copy a previously generated Rust file.
+The separate [Stage guide](stage/DIRECT_CONVERSION.md) covers the earlier
+source/facts route. This document also preserves its reader and emitter
+milestones.
 
 For executable-level conformance, use the [Switchblade oracle](compare/README.md)
 and the [standalone Blood corpus](corpus/README.md).
@@ -94,6 +93,13 @@ configured to schedule its individual compiler and Cargo steps.
 export BLOOD2RS_BIR=/absolute/new-bir-toolchain/blood-bir
 blood2rs convert PROJECT --entry package.main --out NEW_DIR --build
 ```
+
+For the macOS arm64 acceptance run, use the unmodified
+[pinned Switchblade v0.1.25 checkout](../targets/SWITCHBLADE.md) and a cache
+that already contains its locked dependencies. Run the same command with
+`--entry switchblade.main`; use the executable reported by Cargo for the
+[behavior check](compare/README.md). Do not edit the checkout or generated
+Rust between conversion, build, and comparison.
 
 The default route is `bir` (`--route bir` is equivalent). Pass a Blood workspace
 root or standalone package directory. The driver copies it without editing its
