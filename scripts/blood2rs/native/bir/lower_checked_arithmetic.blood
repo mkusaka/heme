@@ -1,0 +1,9 @@
+/// Keep checked arithmetic's success and cold trap paths in the current Rust body.
+namespace blood.drive;
+
+priv fn rust_bir_checked_arithmetic(result: str, trap: str) -> str {
+    // A zero-argument closure at every checked operation gives rustc another body to
+    // lower and another unwrap_or_else instantiation. Matching Option is equivalent:
+    // evaluate the checked operation exactly once, then run the trap only on None.
+    "match $result { Some(value) => value, None => $trap }"
+}

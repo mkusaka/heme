@@ -2,10 +2,14 @@
 # Set BLOOD_BIR_HEAVY on shared hosts. Each step takes its own scheduler slot.
 set -euo pipefail
 source "$(dirname "$0")/steps.sh"
-if (( $# < 4 || $# > 5 )) || [[ ${5:-all} != all && ${5:-all} != traps ]]; then
-    echo 'usage: tests.sh OFFICIAL_BLOOD BLOOD_BIR PINNED_STD_SOURCE NEW_SCRATCH [all|traps]' >&2
+if (( $# < 4 || $# > 5 )); then
+    echo 'usage: tests.sh OFFICIAL_BLOOD BLOOD_BIR PINNED_STD_SOURCE NEW_SCRATCH [all|traps|checked]' >&2
     exit 2
 fi
+case ${5:-all} in
+    all|traps|checked) ;;
+    *) echo "unknown BIR test group: $5" >&2; exit 2;;
+esac
 blood=$(realpath "$1")
 bir=$(realpath "$2")
 std=$(realpath "$3")
@@ -64,16 +68,25 @@ entry_refusal() {
 
 traps() {
     local test_name
-    for test_name in trap_overflow trap_division trap_requires trap_ensures; do
+    for test_name in trap_overflow trap_division trap_requires trap_ensures utf8_boundary; do
         fixture "$test_name"
         paired "$test_name" 101
     done
 }
 
-if [[ ${5:-all} == traps ]]; then
-    traps
-    exit
-fi
+checked_arithmetic() {
+    fixture arithmetic_checked
+    paired arithmetic_checked 39
+    fixture trap_negation
+    paired trap_negation 101
+    fixture trap_signed_division
+    paired trap_signed_division 101
+}
+
+case ${5:-all} in
+    traps) traps; exit;;
+    checked) checked_arithmetic; exit;;
+esac
 
 fixture unit
 paired unit 0
@@ -111,6 +124,7 @@ fixture sequence_headers
 paired sequence_headers 5
 fixture mixed_headers
 paired mixed_headers 35
+checked_arithmetic
 traps
 entry_refusal entry_param 'program entry takes no parameters'
 refusal sequence_growth 'requires typed drop glue'

@@ -1,0 +1,12 @@
+namespace probe;
+
+pub fn main() -> u8 {
+    let a = std.i8.black_box(11i8)
+    let b = std.i8.black_box(3i8)
+    let c = -a
+    let sum = a + b
+    let product = a * b
+    let quotient = c / b
+    let remainder = c % b
+    (sum - b + product + quotient + remainder).to_u8()
+}
