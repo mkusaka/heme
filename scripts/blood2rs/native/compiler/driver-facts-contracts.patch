@@ -1,0 +1,50 @@
+--- a/compiler/drive/facts_report.blood
++++ b/compiler/drive/facts_report.blood
+@@ -244,3 +244,32 @@
+ /// Batch mode admits only exact relative or checkout-absolute site keys.
+-priv fn facts_report(mut cs: blood.query.QuerySession, sites: ImportSites, entries: Vec<blood_core.DefEntry>, file: str, source_sha256: str, exact_root: str = "") -> blood.diag.Rendered needs { std.sys.Fs } {
++priv fn facts_contract_only(c: ContractRow) -> bool {
++    c.kind == "struct" || c.kind == "enum" || c.kind == "bundle" ||
++        ((c.kind == "service" || c.kind == "trait") && c.default_ops.len() == 0)
++}
++
++/// A bodyless authored file may still have compiler-generated derived
++/// functions. Prove the authored contract inventory from the real Surface
++/// parser and the exact compiler item anchors, not the generated body count.
++priv fn facts_authored_contract_only(workspace: str, report: FactReport) -> bool needs { std.sys.Fs } {
++    let file = report.source_file
++    let text = std.sys.Fs.read_text("$workspace/$file") ?? return false
++    if std.enc.hex_32(std.crypto.sha256(text)) != report.source_sha256 { return false }
++    let surface = native_surface_report(text, file) ?? return false
++    if surface.declarations.len() == 0 { return false }
++    let seen = Set.new<blood_core.DefId>()
++    for d in surface.declarations {
++        if d.canonical == "" || d.root is .Some(_) { return false }
++        let found: Option<blood_core.DefId> = .None
++        for c in report.contracts {
++            if c.caller != d.canonical || c.kind != d.kind { continue }
++            if c.file != file || c.start > d.start || c.end != d.end || !facts_contract_only(c) || found is .Some(_) { return false }
++            found = .Some(blood_core.DefId { hi: c.id_hi, lo: c.id_lo })
++        }
++        let id = found ?? return false
++        if !seen.insert(id) { return false }
++    }
++    true
++}
++
++priv fn facts_report(mut cs: blood.query.QuerySession, sites: ImportSites, entries: Vec<blood_core.DefEntry>, file: str, source_sha256: str, workspace: str, exact_root: str = "") -> blood.diag.Rendered needs { std.sys.Fs } {
+     let report = FactReport { source_file: file.clone(), source_sha256: source_sha256.clone() }
+@@ -262,6 +291,4 @@
+     // manufacturing any CFG. Never use this exception for function bodies.
+-    let type_only = matched != 0 && report.contracts.len() == matched
+-        && report.contracts.all(|c| c.kind == "struct" || c.kind == "enum" || c.kind == "bundle" ||
+-            ((c.kind == "service" || c.kind == "trait") && c.default_ops.len() == 0))
+-    if report.expressions.len() == 0 && report.calls.len() == 0 && !type_only {
++    let type_only = matched != 0 && report.contracts.len() == matched && report.contracts.all(|c| facts_contract_only(c))
++    if report.expressions.len() == 0 && report.calls.len() == 0 && !type_only && !facts_authored_contract_only(workspace, report) {
+         return blood.diag.Rendered { text: "$file: no semantic facts; ${entries.len()} definitions; ${sites.names.len()} sites; $matched matches; ${report.bodies.len()} bodies\n", code: 1 }
+@@ -379,3 +406,3 @@
+         for input in selected {
+-            let out = facts_report(mut read.cs, read.sites, read.entries, input.file, input.source_sha256, exact_root)
++            let out = facts_report(mut read.cs, read.sites, read.entries, input.file, input.source_sha256, args[0], exact_root)
+             if out.code != 0 { std.sys.Stdio.eprintln(out.text); return out.code }

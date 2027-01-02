@@ -36,7 +36,7 @@ fi
 result=0
 "$root/converted/target/debug/blood2rs-output" || result=$?
 test "$result" = 17
-jq -e '.source_files == 2 and .entry_closure.needed_declarations == 2 and .entry_closure.emitted_declarations == 2 and .entry_closure.refused_declarations == 0' "$root/converted/audit.json"
+jq -e '.source_files == 2 and .entry_closure.compiler_definitions == 2 and .entry_closure.needed_declarations == 2 and .entry_closure.emitted_declarations == 2 and .entry_closure.refused_declarations == 0' "$root/converted/audit.json"
 if grep -l 'app/src/unused.blood' "$root/converted/.blood2rs/"facts-*.json; then
     printf '%s\n' 'unreached source unexpectedly imported' >&2
     exit 1

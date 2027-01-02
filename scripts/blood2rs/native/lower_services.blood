@@ -1,0 +1,86 @@
+//! Explicit capability parameters for checked user-defined service needs.
+namespace heme_b2r_native
+
+priv struct ServiceCapability {
+    arg:str
+    trait_name:str
+    service:u64
+    need:HeaderPath
+}
+
+/// Prepare an open, infallible function's ordered capability parameters.
+/// Contract slots are scoped to the caller, not to the service declaration.
+priv fn prepare_service_capabilities(mut s:State,d:heme_b2r_wire.Decl) -> Option<Vec<ServiceCapability>> {
+    if d.kind!="fn" || !d.has_needs || d.has_fails || d.fails_kind!="none" || d.fails_types.len()!=0 ||
+       d.generic_count!=0 || d.has_contracts || d.from_clause is .Some(_) {return .None}
+    let needs=d.needs_types ?? return .None
+    let proof=open_template_receipt(s.semantics,d.origin_file,full_name(d)) ?? return .None
+    let header=checked_header(s.semantics,d.origin_file,full_name(d),d.origin_start,d.origin_end,"fn") ?? return .None
+    if proof.id_hi!=header.id_hi || proof.id_lo!=header.id_lo || !header_signature(s,d,header.params,header.result) ||
+       needs.len()==0 || needs.len()!=header.needs.len() || header.fails.len()!=0 ||
+       !(header.from_rows is .Some(rows) && rows.len()==0) {return .None}
+    let slots=Set.new<u64>()
+    let caps:Vec<ServiceCapability>=[]
+    for j in 0..needs.len() {
+        let need=header.needs[j].clone()
+        if need.kind!="service" || need.slots.len()!=1 || !slots.insert(need.slots[0]) ||
+           need.foreign!=.Some(false) || need.capability!=.Some(0u64) || !contract_type_matches(s,needs[j],need.name,0) {return .None}
+        let i=lookup_exact(s,need.name) ?? return .None
+        let service=s.source.declarations[i].clone()
+        let h=checked_header(s.semantics,service.origin_file,full_name(service),service.origin_start,service.origin_end,"service") ?? return .None
+        if service.kind!="service" || service.service_shareable || service.service_default_layer is .Some(_) ||
+           h.id_hi!=need.id_hi || h.id_lo!=need.id_lo || h.sig_hash!=need.sig_hash || h.foreign!=.Some(false) ||
+           h.capability!=.Some(0u64) || h.service_shareable!=.Some(false) || !(h.default_ops is .Some(ops) && ops.len()==0) {return .None}
+        let arg="b2r_service_${j}__"
+        while d.params.any(|p| p.name==arg) || proof.local_names.any(|n| n==arg) {arg.push("_")}
+        caps.push(ServiceCapability{arg,trait_name:rust_name(s,service) ?? return .None,service:i,need})
+    }
+    for c in caps {enqueue(mut s,c.service)}
+    .Some(caps)
+}
+
+/// A typed or checked claim of service dispatch must not fall through to
+/// ordinary function lookup, even when the other phase is missing.
+priv fn is_service_call_site(ix:SemanticIndex,file:str,who:str,start:u64,end:u64) -> bool {
+    let rows=ix.rows.get_view(start) ?? return false
+    rows.any(|r| r.file==file && r.caller==who && r.end==end && r.kind=="call" && r.callee_kind=="service_op" &&
+        (r.phase=="typed" || scoped_checked(ix,r)))
+}
+
+priv fn infallible_service_call(mut s:State,call:heme_b2r_wire.ExprRow,env:Vec<Binding>,depth:u64) -> Option<str> {
+    if call.kind!="dotcall" || call.children.len()==0 {return .None}
+    let owner=cname(s,call.children[0]) ?? return .None
+    for cap in s.service_capabilities {
+        let op=checked_abstract_service_op(s.semantics,s.current_file,s.current,call.start,call.end,cap.need) ?? continue
+        let d=s.source.declarations[cap.service].clone()
+        if owner!=d.name && owner!=full_name(d) {return .None}
+        let h=checked_header(s.semantics,d.origin_file,full_name(d),d.origin_start,d.origin_end,"service") ?? return .None
+        if op.member>=h.ops.len() || op.member>=d.member_ids.len() {return .None}
+        let contract=h.ops[op.member]
+        let member=s.source.members[d.member_ids[op.member]].clone()
+        if member.kind!="sig" || member.name!=call.name || contract.name!=call.name || op.symbol!="${full_name(d)}.${member.name}" ||
+           !header_signature(s,member,contract.params,contract.result) || op.raw_result!=contract.result ||
+           op.arity!=member.params.len() || member.params.len()+1!=call.children.len() || call.modes.len()!=member.params.len() ||
+           member.has_fails || contract.fails.len()!=0 || contract.private_op!=.Some(false) || contract.has_default ||
+           contract.symbol is .Some(_) || !contract.variadic_projected || contract.variadic_from is .Some(_) ||
+           !(contract.from_rows is .Some(rows) && rows.len()==0) {return .None}
+        let args:Vec<str>=[]
+        let vars:Vec<str>=[]
+        for i in 0..member.params.len() {
+            let p=member.params[i]
+            let raw=contract.params[i].ty
+            if call.modes[i]!=p.mode || !exact_arg(s,call,i,raw,p.mode) {return .None}
+            let t=rust_ty_in(mut s,d,p.ty) ?? return .None
+            // Owned scalar temporaries cannot retain any provider or argument loans.
+            if p.mode=="mut" || !copy_ty(s,t) {return .None}
+            args.push(expr(mut s,call.children[i+1],env,t,depth+1) ?? return .None)
+            vars.push("b2r_op_arg_${i}__")
+        }
+        let meth=ident(member.name) ?? return .None
+        if args.len()==0 {return .Some("${cap.arg}.$meth()")}
+        // Evaluate arguments before borrowing the provider. Tuple-pattern
+        // names are not in scope in the initializer, even for nested calls.
+        return .Some("{ let (${join(vars,", ")},) = (${join(args,", ")},); ${cap.arg}.$meth(${join(vars,", ")}) }")
+    }
+    .None
+}
