@@ -125,6 +125,7 @@ priv fn closed_value_expr(mut s:State,owner:heme_b2r_wire.Decl,arena:Vec<ClosedV
     let v=arena[id]
     let e=s.source.expressions[eid]
     if e.start<owner.start || e.end>owner.end || e.start>=e.end {return .None}
+    if v.kind=="make_struct" {return lower_struct_default_value(mut s,owner,arena,e,v,ty,depth)}
     if v.kind=="make_enum" {return lower_enum_default_value(mut s,owner,arena,e,v,ty,depth)}
     if v.kind=="const" {return lower_scalar_default_reference(mut s,owner,e,v,ty)}
     if v.kind=="call" {

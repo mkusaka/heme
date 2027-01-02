@@ -1,0 +1,51 @@
+/// A closed record aggregate carries declaration-order fields, including
+/// the compiler's copies of omitted defaults from the provider Contract.
+namespace heme_b2r_native
+
+priv fn same_closed_literal(a:ClosedValue,b:ClosedValue) -> bool {
+    if a.kind!=b.kind || (a.kind!="int" && a.kind!="float" && a.kind!="typed" && a.kind!="bool" && a.kind!="unit" && a.kind!="text") {return false}
+    a.children.len()==0 && b.children.len()==0 && a.path is .None && b.path is .None &&
+        a.ty==b.ty && a.number==b.number && a.bits==b.bits && a.high==b.high && a.text==b.text && a.flag==b.flag && a.used_default==b.used_default
+}
+
+priv fn lower_struct_default_value(mut s:State,owner:heme_b2r_wire.Decl,arena:Vec<ClosedValue>,e:heme_b2r_wire.ExprRow,v:ClosedValue,ty:str,depth:u64) -> Option<str> {
+    if e.kind!="construct" || e.children.len()!=1 || e.tail is .Some(_) {return .None}
+    let used_default=v.used_default ?? return .None
+    let head=s.source.expressions[e.children[0]]
+    let spelling=cname(s,head.id) ?? return .None
+    if head.start<e.start || head.end>e.end || !checked_scalar_const_source(s.semantics,owner.origin_file,head.start,head.end,spelling) {return .None}
+    let id=type_decl_id(s,spelling) ?? return .None
+    let target=s.source.declarations[id]
+    if target.kind!="struct" || target.generic_count!=0 || full_name(target)!=v.ty || rust_name(s,target)!=.Some(ty.clone()) {return .None}
+    let h=checked_nominal_header(s.semantics,target.origin_file,full_name(target),target.origin_start,target.origin_end) ?? return .None
+    if h.kind!="struct" || h.fields.len()!=target.fields.len() || v.children.len()!=target.fields.len() || e.fields.len()>target.fields.len() ||
+       used_default!=(e.fields.len()!=target.fields.len()) {return .None}
+    let explicit_count=0u64
+    let pieces:Vec<str>=[]
+    for i in 0..target.fields.len() {
+        let field=target.fields[i]
+        let fact=h.fields[i]
+        if field.name!=fact.name || field.private_field!=fact.private_field || field.private_field || field.has_attrs ||
+           !contract_type_matches(s,field.ty,fact.ty,0) {return .None}
+        let explicit=e.fields.filter(|f| f.name==field.name)
+        let field_ty=rust_ty_in(mut s,target,field.ty) ?? return .None
+        let value=if explicit.len()==1 {
+            explicit_count+=1
+            closed_value_expr(mut s,owner,arena,v.children[i],explicit[0].value,field_ty,depth+1) ?? return .None
+        } else {
+            if explicit.len()!=0 {return .None}
+            let imported=arena[v.children[i]]
+            let default_id=fact.default_value ?? return .None
+            if default_id>=h.closed_values.len() || !same_closed_literal(imported,h.closed_values[default_id]) {return .None}
+            // Compare the imported copy to the provider before reading its
+            // physical initializer; there is no surface argument at this site.
+            let default_expr=field.default_value ?? return .None
+            closed_value_expr(mut s,target,h.closed_values,default_id,default_expr,field_ty,depth+1) ?? return .None
+        }
+        let field_name=ident(field.name) ?? return .None
+        pieces.push("$field_name: $value")
+    }
+    if explicit_count!=e.fields.len() {return .None}
+    enqueue(mut s,id)
+    .Some("$ty { ${join(pieces,", ")} }")
+}

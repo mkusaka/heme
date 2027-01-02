@@ -17,6 +17,23 @@ pub struct Panel {
 
 pub fn panel() -> Panel { Panel {} }
 
+pub struct Options {
+    style: Style,
+    size: u64 = 8u64,
+}
+
+pub struct View {
+    options: Options = Options { style: Style.Named { title: "main", level: Level.Low } },
+}
+
+pub fn view() -> View { View {} }
+
+test "record aggregate defaults agree with the provider's omitted literal" {
+    let v = view()
+    assert v.options.size == 8u64
+    assert v.options.style is Style.Named { title: "main", level: Level.Low }
+}
+
 test "named enum defaults bind fields by name and check nested variants" {
     assert panel().style is Style.Named { title: "menu", level: Level.High }
 }
