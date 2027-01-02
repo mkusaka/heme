@@ -9,7 +9,12 @@ if [[ $(uname -s)-$(uname -m) != Linux-x86_64 ]]; then
     echo 'verify-linux.sh requires a Linux x86-64 runner' >&2
     exit 2
 fi
-for tool in cargo rustc clang jq file sha256sum; do command -v "$tool" > /dev/null; done
+for tool in cargo rustc clang jq file sha256sum; do
+    if ! command -v "$tool" > /dev/null; then
+        printf 'verify-linux.sh requires %s\n' "$tool" >&2
+        exit 2
+    fi
+done
 here=$(cd "$(dirname "$0")" && pwd -P)
 root=$(git -C "$here" rev-parse --show-toplevel)
 native=$here/..
@@ -41,11 +46,14 @@ trap finish EXIT
     git -C "$root" rev-parse HEAD
 } > "$logs/toolchain.txt"
 unset BLOOD_BIR_HEAVY B2R_HEAVY B2R_CORPUS_BINARIES BLOOD_B2R_STRICT_ENTRY
+mkdir "$work/compiler-cache" "$work/packages" "$work/objects" "$work/tmp"
+export BLOOD_CACHE_DIR="$work/compiler-cache" BLOOD_PKG_CACHE="$work/packages"
+export BLOOD_OBJ_CACHE="$work/objects" TMPDIR="$work/tmp"
+export BLOOD_TOOLCHAIN=local BLOOD_TOOLCHAIN_AUTO=0 BLOOD_OFFLINE=1
 export BLOOD_JOBS=${BLOOD_JOBS:-2} BLOOD_THREADS=${BLOOD_THREADS:-2}
 HEME_BLOOD_SOURCES=1 "$root/scripts/build-blood.sh" "$work/pinned" hwc 2>&1 | tee "$logs/bootstrap.log"
 export PATH="$work/pinned/toolchain:$PATH"
-export BLOOD_STD_STORE="$work/pinned/toolchain/std-store" BLOOD_CACHE_DIR="$work/compiler-cache"
-export BLOOD_TOOLCHAIN=local BLOOD_TOOLCHAIN_AUTO=0 BLOOD_OFFLINE=1
+export BLOOD_STD_STORE="$work/pinned/toolchain/std-store"
 blood="$work/pinned/toolchain/blood"
 "$here/build.sh" "$blood" "$work/pinned/src" "$work/bundle" 2>&1 | tee "$logs/bundle.log"
 mkdir "$work/driver-src"
