@@ -138,7 +138,7 @@ priv fn rust_bir_header_inst_done(mut out: str, mut work: RustBirWork, prog: blo
     for reg in [first, second] {
         if reg is .Some(r) && rust_bir_owned_value(c, c.f.reg_types[r.to_u64()]) {
             let header = rust_bir_managed_header(c.types, c.f.reg_types[r.to_u64()])
-            let owns_result = inst.op is .MakeStruct | .MakeTuple | .MakeEnum | .MakeArrayRepeat | .ExtractField | .ExtractEnumField | .TakeSlot | .TakeRec | .ConstructRec | .Call | .CallFn | .BufGet | .BufPop
+            let owns_result = inst.op is .MakeStruct | .MakeTuple | .MakeEnum | .MakeArrayRepeat | .ExtractField | .ExtractEnumField | .TakeSlot | .TakeRec | .ConstructRec | .Call | .CallFn | .BufGet | .BufPop | .CellLoad
                 || marker_call
                 || (header && inst.op is .StrConst | .BufNew | .LoadConstDef | .StrSlice | .StrConcat | .StrFromChar | .StrFromUtf8Unchecked | .RtStrFromParts | .RtBufFromParts | .BufFilled | .BufStrView | .BufIntoStr)
             if !own.regs[r.to_u64()].borrowed && inst.ownership is .None && !owns_result {
@@ -207,7 +207,7 @@ priv fn rust_bir_header_inst_done(mut out: str, mut work: RustBirWork, prog: blo
             // The sequence emitter has already isolated any conditional element or
             // header move, marking that register absent before this ordinary kill.
             if inst.ownership is .None && !marker_call && !(inst.op is .StrLen | .StrEq | .StrByte | .StrSlice | .SliceSub | .StrConcat | .StrFromUtf8Unchecked
-                | .StorePlace | .BufFilled | .BufPush | .BufSet | .BufPushWithinCap | .StrPush | .BufIntoStr | .BufCopyBytes | .LoadLe
+                | .StorePlace | .CellStore | .BufFilled | .BufPush | .BufSet | .BufPushWithinCap | .StrPush | .BufIntoStr | .BufCopyBytes | .LoadLe
                 | .RtStrParts | .MakeStruct | .MakeTuple | .MakeEnum | .MakeArrayRepeat | .ConstructRec | .ExtractEnumTag | .ExtractField | .ExtractEnumField) {
                 fail HostRefusal { text: "${c.site}: BIR ${compiler.bir_op_name(inst.op)} lacks an owning use rule" }
             }
