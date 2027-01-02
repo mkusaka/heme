@@ -1,0 +1,61 @@
+/// A restricted checked C layout table: fixed-width scalars and nonempty
+/// arrays of the same. No packed, target-dependent or pointer elements.
+namespace heme_b2r_native
+
+pub struct CLayoutType {pub spell:str,pub size:u64,pub align:u64,pub element:Option<u64>=.None}
+
+/// Pack emits shortest-form unsigned LEB128 for TyIds and array lengths.
+priv fn c_layout_u32(bytes:Vec<u8>,mut at:u64) -> Option<u64> {
+    let n=0u64
+    for i in 0..5 {
+        if at>=bytes.len() {return .None}
+        let b=bytes[at].to_u64()
+        at+=1
+        let digit=b&127u64
+        if i==4 && digit>15 {return .None}
+        n=n | (digit<<(7*i))
+        if b<128 {return if i==0 || digit!=0 {.Some(n)}else{.None}}
+    }
+    .None
+}
+
+priv fn c_layout_array(bytes:Vec<u8>,mut at:u64,types:Vec<CLayoutType>) -> Option<CLayoutType> {
+    // TyNode.Array = 9, then length and interned element id.
+    let n=c_layout_u32(bytes,mut at) ?? return .None
+    let id=c_layout_u32(bytes,mut at) ?? return .None
+    if n==0 || id>=types.len() {return .None}
+    let item=types[id]
+    if item.size>0x7fffffffffffffffu64/n {return .None}
+    .Some(CLayoutType{spell:"[${item.spell}; $n]",size:item.size*n,align:item.align,element:.Some(id)})
+}
+
+priv fn surface_c_layout_type(types:Vec<heme_b2r_wire.TypeRow>,id:u64,depth:u64) -> Option<str> {
+    if id>=types.len() || depth>32 {return .None}
+    let t=types[id]
+    if t.kind=="path" && t.children.len()==0 && c_scalar_width(t.name) is .Some(_) {return .Some(t.name.clone())}
+    if t.kind!="array" || t.children.len()!=1 {return .None}
+    let n=t.size ?? return .None
+    if n==0 {return .None}
+    let item=surface_c_layout_type(types,t.children[0],depth+1) ?? return .None
+    .Some("[$item; $n]")
+}
+
+priv fn c_layout_compact(s:str) -> str {
+    let out=""
+    let i=0u64
+    while i<s.len() {
+        let b=s.byte(i)
+        let next=i+std.text.scalar_len(b)
+        if b!=' ' && b!='\r' && b!='\n' && b!='\t' {out.push(s[i..next])}
+        i=next
+    }
+    out
+}
+
+priv fn c_layout_mark_used(types:Vec<CLayoutType>,mut used:Set<u64>,id:u64) {
+    let at=id
+    loop {
+        if !used.insert(at) {return}
+        at=types[at].element ?? return
+    }
+}

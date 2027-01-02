@@ -84,6 +84,10 @@ priv fn register_generic_arg(mut s:State,raw:str,depth:u64) -> bool {
     }
     for t in args {if !register_generic_arg(mut s,t,depth+1) {return false}}
     if generic_type_head(raw) is .Some(g) {
+        if g.rust==box_storage_head() {
+            let provider=box_type_target(s,"std.Box") ?? return false
+            if !checked_box_storage(s,provider) {return false}
+        }
         if g.rust.starts_with("::heme_rt::") {s.uses_rt=true}
         return args.len()==g.arity
     }

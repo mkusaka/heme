@@ -335,6 +335,10 @@ priv fn rust_ty(mut s: State, id: u64, depth: u64) -> Option<str> {
                 return ident(name)
             }
             if written_collection_head(s,name) is .Some(head) {
+                if head==box_storage_head() {
+                    let provider=box_type_target(s,name) ?? return .None
+                    if !checked_box_storage(s,provider) {return bad(mut s,n.start,n.end,"box type requires checked standard storage")}
+                }
                 if head.starts_with("::heme_rt::") {s.uses_rt=true}
                 let text=render_collection(head,args) ?? return bad(mut s,n.start,n.end,"collection type argument arity differs")
                 return .Some(text)
@@ -1464,6 +1468,7 @@ priv fn fun_call(mut s: State, e: heme_b2r_wire.ExprRow, env: Vec<Binding>, expe
         }
         if rule.uses_rt {s.uses_rt=true}
         if target_os_rule(adapter) is .Some(_) {return lower_target_os_value(mut s,e,adapter,result)}
+        if box_view_rule(adapter) is .Some(_) {return lower_box_call(mut s,e,adapter,operands)}
         return lower_std_view(adapter,result,type_args,operands)
     }
     if picked is .Some(di) {
@@ -3504,6 +3509,7 @@ priv fn contract_type_matches(s:State,id:u64,raw:str,depth:u64) -> bool {
         else if t.name=="Option" || t.name=="std.Option" {"std.Option"}
         else if t.name=="Result" || t.name=="std.Result" {"std.Result"}
         else if t.name=="std.Map" || t.name=="std.Set" {t.name.clone()}
+        else if box_type_target(s,t.name) is .Some(_) {"std.Box"}
         else if (t.name=="Map" || t.name=="Set") && lookup_source(s,t.name) is .None {"std.${t.name}"}
         else if t.name=="std.bytes.Bytes" || t.name=="std.Malformed" || t.name=="std.NotFound" || t.name=="std.enc.Case" {t.name.clone()}
         else {
@@ -3736,7 +3742,7 @@ priv fn emit_decl(mut s: State, d: heme_b2r_wire.Decl) -> Option<str> {
     }
     s.wrapping=has_overflow && d.overflow_mode=="wrap"
     for a in d.attrs {
-        if a!="derive" && a!="budget" && a!="inline" && a!="inline_never" && a!="overflow" && !(a=="repr" && (d.kind=="struct" || d.kind=="enum")) {return bad(mut s,d.start,d.end,"unsupported attribute $a")}
+        if a!="derive" && a!="budget" && a!="inline" && a!="inline_never" && a!="overflow" && !(a=="repr" && (d.kind=="struct" || d.kind=="enum")) && !(a=="cold" && d.kind=="fn") {return bad(mut s,d.start,d.end,"unsupported attribute $a")}
     }
     let n=rust_name(s,d) ?? return .None
     let vis=if d.private_item {"pub(crate)"} else {"pub"}
@@ -3902,11 +3908,12 @@ priv fn emit_decl(mut s: State, d: heme_b2r_wire.Decl) -> Option<str> {
                 // allocator or guard; this is a measured test budget.
                 body="{ #[cfg(test)] let _b2r_budget_guard__=::heme_rt::testing::AllocBudget::new(${limit}u64); $body }"
             }
+            let hint=if d.attrs.contains("cold") {"#[cold]\n"}else{""}
             if d.has_needs && s.semantics.active_template!="" {
                 s.abstract_emitted.push(decl_label(s,d))
-                return .Some("/// Abstract service API from checked open template; concrete provider not verified.\n$vis fn $n$generics(${join(args,", ")}) -> $result_ty $body")
+                return .Some("/// Abstract service API from checked open template; concrete provider not verified.\n$hint$vis fn $n$generics(${join(args,", ")}) -> $result_ty $body")
             }
-            .Some("$vis fn $n$generics(${join(args,", ")}) -> $result_ty $body")
+            .Some("$hint$vis fn $n$generics(${join(args,", ")}) -> $result_ty $body")
         }
         _ => bad(mut s,d.start,d.end,"unsupported declaration kind ${d.kind}")
     }

@@ -44,6 +44,7 @@ pub enum ColorDepth {
 pub mod bytes;
 pub mod bytes_;
 mod bytes_more;
+pub mod heap_slot;
 pub mod intrinsics;
 #[cfg(test)]
 mod legacy_tests;

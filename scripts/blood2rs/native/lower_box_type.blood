@@ -1,0 +1,60 @@
+/// The source-route box is logically a single owned buffered element. Its
+/// Rust storage is deliberately separate from the native Box pointer ABI.
+namespace heme_b2r_native
+
+priv fn box_storage_head() -> str {"::heme_rt::heap_slot::HeapSlot"}
+
+priv fn box_type_target(s:State,written:str) -> Option<u64> {
+    if written!="Box" && written!="std.Box" {return .None}
+    if type_decl_id(s,written) is .Some(id) {
+        if full_name(s.source.declarations[id])=="std.Box" {return .Some(id)}
+        return .None
+    }
+    type_decl_id(s,"std.Box")
+}
+
+priv fn checked_box_storage(s:State,id:u64) -> bool {
+    if id>=s.source.declarations.len() {return false}
+    let d=s.source.declarations[id]
+    if d.origin_file!="std/mem/box.blood" || full_name(d)!="std.Box" || d.kind!="struct" || d.linear ||
+       d.generic_params.len()!=1 || d.generic_count!=1 || d.fields.len()!=1 {return false}
+    let h=checked_nominal_header(s.semantics,d.origin_file,full_name(d),d.origin_start,d.origin_end) ?? return false
+    if h.kind!="struct" || h.repr!=.Some("default") || h.fields.len()!=1 || h.variants.len()!=0 || h.generics.len()!=1 || h.generics[0].linear {return false}
+    let f=d.fields[0]
+    let c=h.fields[0]
+    if !f.private_field || !c.private_field || f.has_attrs || f.name!=c.name || f.ty>=s.source.types.len() ||
+       f.default_value is .Some(_) || c.default_value is .Some(_) {return false}
+    let node=s.source.types[f.ty]
+    if node.kind!="buf" || node.children.len()!=1 {return false}
+    let item=s.source.types[node.children[0]]
+    item.kind=="path" && item.children.len()==0 && item.name==d.generic_params[0].name && c.ty=="buf<${item.name}>"
+}
+
+priv fn box_view_rule(definition:str) -> Option<StdViewRule> {
+    let file="std/mem/box.blood"
+    match definition {
+        "std.Box.new" => .Some(StdViewRule{file,result:"std.Box<{0}>",rust_result:"",args:["{0}"],generic_arity:1u64,move_args:[0u64],owned_result_args:[0u64],uses_rt:true}),
+        "std.Box.is_empty" => .Some(StdViewRule{file,result:"bool",rust_result:"bool",args:["std.Box<{0}>"],generic_arity:1u64,uses_rt:true}),
+        _ => .None
+    }
+}
+
+priv fn lower_box_call(mut s:State,e:heme_b2r_wire.ExprRow,definition:str,args:Vec<str>) -> Option<str> {
+    let id=type_decl_id(s,"std.Box") ?? return bad(mut s,e.start,e.end,"box call lacks the checked standard storage declaration")
+    if !checked_box_storage(s,id) || args.len()!=1 {return bad(mut s,e.start,e.end,"box call disagrees with the checked single-element storage")}
+    let resolved=target_anchor(s.semantics,s.current_file,s.current,e.start,e.end,definition,"call")
+    let a=resolved.anchor ?? return bad(mut s,e.start,e.end,"box call lacks the exact standard operation anchor")
+    let h=s.semantics.headers.get_view(caller_identity(a.file,a.name)) ?? return bad(mut s,e.start,e.end,"box operation lacks its checked signature")
+    let origins=h.from_rows ?? return bad(mut s,e.start,e.end,"box operation lacks checked result origins")
+    if resolved.conflict || a.kind!="fn" || h.file!="std/mem/box.blood" || h.kind!="fn" || h.start!=a.start || h.end!=a.end ||
+       h.generic_count!=1 || h.params.len()!=1 || origins.len()!=0 || h.needs.len()!=0 || h.fails.len()!=0 {
+        return bad(mut s,e.start,e.end,"box operation needs an exact effect-free owned-result signature")
+    }
+    if definition=="std.Box.new" {
+        if h.params[0].mode!="move" || h.result!="std.Box<${h.params[0].ty}>" {return bad(mut s,e.start,e.end,"box constructor does not consume one input into its owned result")}
+        .Some("${box_storage_head()}::new(${args[0]})")
+    } else {
+        if h.params[0].mode!="view" || !h.params[0].ty.starts_with("std.Box<") || h.result!="bool" {return bad(mut s,e.start,e.end,"box observer does not read standard boxed storage")}
+        .Some("(${args[0]}).is_empty()")
+    }
+}
