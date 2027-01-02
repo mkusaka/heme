@@ -20,7 +20,7 @@ reject() {
     def choice($id; $path; $stop; $detail):
         {id:$id, name:("test " + $id), path:$path, cached:false, refusal:"", cone:"baseline",
          engine:"native", limit_ms:30000, first:0, cases:1, widths:[], tape:false, fibers:false,
-         observation:{ran:1, stop:$stop, detail:$detail, stdout:"", stderr:""}};
+         observation:{engine:"native", ran:1, stop:$stop, detail:$detail, stdout:"", stderr:""}};
     {listing:false, cached:0, target:"aarch64-apple-darwin", release:false, guard:"default", sanitizer:"none",
      picked:2, executed:2, refused:0, choices:[
          choice("7:1"; "src/example_tests.blood"; "Complete"; ""),
@@ -46,6 +46,8 @@ modify '.choices[0].path="src/unselected_tests.blood"'; reject 'different source
 modify '.cached=1 | .choices[0].cached=true'; reject 'cached report'
 modify '.executed=1'; reject 'inconsistent execution count'
 modify '.target="x86_64-unknown-linux-gnu"'; reject 'different target'
+modify '.choices[0].observation.engine="vm"'; reject 'different observed engine'
+modify '.choices[0].cases=2'; reject 'partial completion'
 
 modify '(.choices[].limit_ms)=1000 | .choices[0].observation |= (.stop="Timeout" | .detail="case timed out after 1000 ms")'
 if compare "$work/rust.json" "$work/rust.json" > /dev/null 2>&1; then
@@ -55,4 +57,4 @@ fi
 "$jq" -se --argjson scope "$paths" --argjson deadline_ms 1000 -f "$here/compare-original-tests.jq" \
     "$work/rust.json" "$work/rust.json" | "$jq" -e '.counts.equal==2 and (.rows|any(.rust_stop=="Timeout"))' > /dev/null
 
-printf '%s\n' 'Original test comparison: five behavioral controls and seven refusals passed'
+printf '%s\n' 'Original test comparison: five behavioral controls and nine refusals passed'
