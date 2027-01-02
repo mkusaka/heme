@@ -21,7 +21,7 @@ priv fn rust_bir_values_inst(mut out: str, mut work: RustBirWork, prog: blood.qu
     }
     if inst.op is .LoadConstDef { dst, def_hash } {
         let lu = prog.units[c.u.row].unit
-        let code = rust_bir_load_const(mut work, prog, c.u, lu, c.f.reg_types[dst.to_u64()], def_hash, c.site)?
+        let code = rust_bir_load_const(mut work, prog, c, lu, dst, def_hash)?
         out.push("            r$dst.ptr().write($code);\n")
         return true
     }
