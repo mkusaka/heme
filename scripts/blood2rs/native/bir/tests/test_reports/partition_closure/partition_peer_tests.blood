@@ -1,0 +1,5 @@
+namespace probe;
+
+test "ready in a second file" {
+    assert std.u8.black_box(23u8) == 23u8
+}
