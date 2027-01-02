@@ -1,0 +1,89 @@
+/// Storage ownership effects shared by solved fills/replacements and legacy stores.
+namespace blood.drive;
+
+@derive(Copy)
+priv enum RustBirOwnerWriteMode { Borrow, Acquire, Move }
+
+priv fn rust_bir_write_owner(mut out: str, mut work: RustBirWork, prog: blood.query.ClosedBundle,
+    c: RustBirPlaceCtx, own: compiler.FnOwnership, p: compiler.BirPlace, reg: u32,
+    mode: RustBirOwnerWriteMode, replace: bool,
+) fails { HostRefusal } {
+    let ty = compiler.place_ty(c.f, p)
+    let source_ty = c.f.reg_types[reg.to_u64()]
+    let l = c.layout ?? fail HostRefusal { text: "${c.site}: missing checked owned store layout" }
+    if l.ids[ty.to_u64()] != l.ids[source_ty.to_u64()] {
+        fail HostRefusal { text: "${c.site}: contradictory checked owned store type" }
+    }
+    for step in p.projections {
+        if step is .UnionField { fail HostRefusal { text: "${c.site}: owning union-field store needs validated frozen transport" } }
+    }
+    let borrowed = own.slots[p.root.to_u64()].borrowed
+    let static_src = rust_bir_immortal_reg(c.f, reg)
+    if mode is .Borrow && !static_src && !borrowed {
+        fail HostRefusal { text: "${c.site}: BIR managed inspecting store requires a borrowed destination" }
+    }
+    let (ptr, _) = rust_bir_place(c, p)?
+    let root = p.projections.len() == 0
+    let has_home = root && rust_bir_header_slot_owned_home(c.f, p.root)
+    let cleanup = if replace && !(root && rust_bir_immortal_home(mut work, c, p.root)) {
+        let drop = rust_bir_drop_header(prog, mut work, c, ty, "home", c.site)?
+        if has_home { "if h${p.root}.is_present() { $drop }" } else { drop }
+    } else { "" }
+    let moved = if mode is .Move { rust_bir_clear_header_reg(c, own, reg) } else { "" }
+    let guarded = c.f.slots[p.root.to_u64()].guarded && rust_bir_header_slot_owned_home(c.f, p.root)
+    let mark = if has_home || guarded { "h${p.root}.set_present(true);" } else { "" }
+    if mode is .Acquire && !static_src {
+        // Acquire before releasing the old value: a source loan can name that home.
+        let retain = rust_bir_slot_glue(prog, mut work, c, ty, "temp.ptr()", c.site, .Retain)?
+        out.push("            { let home = $ptr; let temp = rt::Slot::with(${rust_bir_reg(reg)}); $retain $cleanup home.write(temp.ptr().read()); $mark }\n")
+    } else {
+        out.push("            { let home = $ptr; let value = ${rust_bir_reg(reg)}; $cleanup home.write(value); $moved $mark }\n")
+    }
+}
+
+/// The legacy native StorePlace has no explicit use convention. It borrows into
+/// borrowed storage; elsewhere it consumes an independently owned single final
+/// use, or acquires. Root initialization comes from the solved entry and changes,
+/// not from a source declaration or from whether Rust can currently read the slot.
+priv fn rust_bir_store_legacy(mut out: str, mut work: RustBirWork, prog: blood.query.ClosedBundle,
+    c: RustBirPlaceCtx, p: compiler.BirPlace, src: u32, at: compiler.InstPosition,
+) -> bool fails { HostRefusal } {
+    let ty = compiler.place_ty(c.f, p)
+    if !rust_bir_owned_value(c, ty) { return false }
+    let own = c.f.counted ?? fail HostRefusal { text: "${c.site}: missing solved BIR store ownership" }
+    let bi = rust_bir_ownership_block(c.f, at, c.site)?
+    let slot = c.f.slots[p.root.to_u64()]
+    if p.projections.len() == 0 && slot.kind is .ParamBorrow {
+        fail HostRefusal { text: "${c.site}: indirect borrowed store needs a same-home lender proof" }
+    }
+    if own.slots[p.root.to_u64()].borrowed {
+        if !own.regs[src.to_u64()].borrowed && !rust_bir_immortal_reg(c.f, src) {
+            fail HostRefusal { text: "${c.site}: borrowed BIR store lacks a retained lender proof" }
+        }
+        rust_bir_write_owner(mut out, mut work, prog, c, own, p, src, .Borrow, false)?
+        return true
+    }
+    let info = own.blocks[bi].insts[at.index]
+    let state = own.blocks[bi].entry[p.root.to_u64()]
+    for j in 0..at.index {
+        for change in own.blocks[bi].insts[j].changes {
+            if change.slot == p.root { state = change.state }
+        }
+    }
+    let replace = p.projections.len() != 0 || !(state is .Uninit)
+    let mode: RustBirOwnerWriteMode = if info.single_use_dead.contains(src) && !own.regs[src.to_u64()].borrowed { .Move } else { .Acquire }
+    rust_bir_write_owner(mut out, mut work, prog, c, own, p, src, mode, replace)?
+    true
+}
+
+priv fn rust_bir_ownership_block(f: compiler.BirFunction, at: compiler.InstPosition, site: str) -> u64 fails { HostRefusal } {
+    if at.block.to_u64() < f.blocks.len() {
+        let b = f.blocks[at.block.to_u64()]
+        if b.id == at.block && at.index < b.insts.len() && b.insts[at.index].origin == at.origin { return at.block.to_u64() }
+    }
+    for bi in 0..f.blocks.len() {
+        let b = f.blocks[bi]
+        if b.id == at.block && at.index < b.insts.len() && b.insts[at.index].origin == at.origin { return bi }
+    }
+    fail HostRefusal { text: "$site: missing checked BIR ownership position" }
+}
