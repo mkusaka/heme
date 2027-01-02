@@ -16,6 +16,15 @@ def executed:
 def explicit_refusal: .cached == false and (.refusal | nonempty) and .observation == null;
 def not_run: .cached == false and .refusal == "" and (.observation == null or .observation.ran == 0);
 def plan: {engine, limit_ms, first, cases, widths, tape, fibers};
+def valid_totals:
+    [.choices[] | select(executed) | .observation.stop] as $stops |
+    ([$stops[] | select(. == "Skipped")] | length) as $runtime_skipped |
+    (.exclusions | type == "array") and
+    .passed == ([$stops[] | select(. == "Complete")] | length) and
+    .failed == ($stops | length) - .passed - $runtime_skipped and
+    .skipped == (.exclusions | length) + $runtime_skipped and
+    .ok == (.failed == 0 and .refused == 0 and .passed + $runtime_skipped == .picked) and
+    .exit_code == (if .ok then 0 elif .failed > 0 then 1 else 2 end);
 def valid_report:
     .listing == false and .cached == 0 and (.picked | count and . > 0) and (.executed | count) and
     (.refused | count) and (.choices | type == "array") and .picked == (.choices|length) and
@@ -24,7 +33,7 @@ def valid_report:
     all(.choices[]; (.id | nonempty) and (.name | nonempty) and (.path | nonempty) and
         .cached == false and (.refusal | type == "string") and
         (executed or explicit_refusal or not_run)) and
-    .refused >= ([.choices[] | select(explicit_refusal)] | length);
+    .refused >= ([.choices[] | select(explicit_refusal)] | length) and valid_totals;
 def changed($l; $r): ([($l | keys[]), ($r | keys[])] | unique |
     map(. as $key | select($l[$key] != $r[$key])));
 def classify($n; $r):
