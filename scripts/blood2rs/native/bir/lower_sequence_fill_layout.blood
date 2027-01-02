@@ -1,0 +1,88 @@
+/// The native aggregate fill zero test reads scalar leaves, never padding.
+namespace blood.drive;
+
+priv const RUST_BIR_FILL_BYTES: u64 = 128
+priv const RUST_BIR_FILL_DEPTH: u64 = 8
+priv const RUST_BIR_FILL_LEAVES: u64 = 16
+priv const RUST_BIR_FILL_VISITS: u64 = 128
+
+priv fn rust_bir_fill_leaf(mut leaves: Vec<(u64, u64)>, offset: u64, size: u64) -> bool {
+    if !(size == 1 || size == 2 || size == 4 || size == 8) || offset > RUST_BIR_FILL_BYTES - size || leaves.len() >= RUST_BIR_FILL_LEAVES { return false }
+    leaves.push((offset, size))
+    true
+}
+
+priv fn rust_bir_fill_leaves(m: compiler.BirModule, mut memo: compiler.AbiMemo, ty: u32, base: u64, depth: u64, mut visits: u64, mut out: Vec<(u64, u64)>) -> bool {
+    if visits >= RUST_BIR_FILL_VISITS || depth > RUST_BIR_FILL_DEPTH || base > RUST_BIR_FILL_BYTES || ty.to_u64() >= m.types.len() { return false }
+    visits += 1
+    match m.types[ty.to_u64()] {
+        .Unit => true
+        .Bool => rust_bir_fill_leaf(mut out, base, 1)
+        .Scalar { scalar } => {
+            let .Some(s) = compiler.type_layout(m, mut memo, ty) else { return false }
+            s.size == compiler.scalar_layout(scalar).size && rust_bir_fill_leaf(mut out, base, s.size)
+        }
+        .Enum { def } => {
+            let .Some(row) = compiler.enum_at(m, def) else { return false }
+            if m.enums[row.to_u64()].linear { return false }
+            let .Some(layout) = compiler.enum_layout(m, mut memo, def) else { return false }
+            if !(layout.encoding is .Fieldless) { return false }
+            let size = compiler.scalar_layout(layout.tag).size
+            if size != layout.tag_size || size > layout.total.size || layout.total.size > RUST_BIR_FILL_BYTES - base { return false }
+            rust_bir_fill_leaf(mut out, base, size)
+        }
+        .Array { elem, len } => {
+            if len == 0 { return true }
+            let .Some(item) = compiler.type_layout(m, mut memo, elem) else { return false }
+            if item.size == 0 { return rust_bir_fill_leaves(m, mut memo, elem, base, depth + 1, mut visits, mut out) }
+            if len.to_u64() > RUST_BIR_FILL_LEAVES || item.size > RUST_BIR_FILL_BYTES { return false }
+            for i in 0..len.to_u64() {
+                if !rust_bir_fill_leaves(m, mut memo, elem, base + i * item.size, depth + 1, mut visits, mut out) { return false }
+            }
+            true
+        }
+        .Tuple { items } => {
+            let .Some(plan) = compiler.tuple_plan(m, mut memo, ty) else { return false }
+            if plan.offsets.len() != items.len() { return false }
+            for i in 0..items.len() {
+                let offset = plan.offsets[i]
+                if offset > RUST_BIR_FILL_BYTES - base || !rust_bir_fill_leaves(m, mut memo, items[i], base + offset, depth + 1, mut visits, mut out) { return false }
+            }
+            true
+        }
+        .Struct { def } => {
+            let .Some(row) = compiler.struct_at(m, def) else { return false }
+            let s = m.structs[row.to_u64()]
+            if s.repr is .Union || s.linear { return false }
+            let .Some(plan) = compiler.struct_plan(m, mut memo, def) else { return false }
+            if plan.offsets.len() != s.fields.len() { return false }
+            for i in 0..s.fields.len() {
+                let item = s.fields[i].ty
+                let offset = plan.offsets[i]
+                if compiler.compact_c_words(m, memo, s.repr, item) is .Some || offset > RUST_BIR_FILL_BYTES - base || !rust_bir_fill_leaves(m, mut memo, item, base + offset, depth + 1, mut visits, mut out) { return false }
+            }
+            true
+        }
+        _ => false
+    }
+}
+
+priv fn rust_bir_fill_zero_aggregate(mut work: RustBirWork, c: RustBirPlaceCtx, elem_ty: u32, elem: u32, size: u64) -> str {
+    if size == 0 || size > RUST_BIR_FILL_BYTES { return "" }
+    let .Some(data) = std.mem.take(mut work.physical) else { return "" }
+    let m = data.tables.module
+    let ty = rust_bir_global_type(data, c.u.row, elem_ty)
+    let leaves: Vec<(u64, u64)> = []
+    let visits = 0u64
+    let eligible = compiler.uses_reg_cell(m, mut data.memo, ty) && !compiler.interior_mut(m, mut data.memo, ty) && !data.own[ty.to_u64()]
+        && rust_bir_fill_leaves(m, mut data.memo, ty, 0, 0, mut visits, mut leaves)
+    work.physical = .Some(move data)
+    let out = ""
+    if eligible {
+        for (off, width) in leaves {
+            if out.len() > 0 { out.push(" && ") }
+            out.push("r$elem.ptr().project::<u${width*8}>($off).read() == 0")
+        }
+    }
+    out
+}
