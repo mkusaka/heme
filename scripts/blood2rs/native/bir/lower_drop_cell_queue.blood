@@ -50,5 +50,5 @@ priv fn rust_bir_drop_queued_cell(prog: blood.query.ClosedBundle, mut work: Rust
         disposers.push("fn dispose_${ty}_$v(words: [u64; 3]) { let current = rt::P::<()>::from_address(words[0]); $body $free } ")
         arms.push("${v}u64 => { let raw = home.project::<rt::P<()>>($offset).read(); if !raw.as_raw().is_null() { rt::recursive_drop::schedule([raw.expose_address(), 0, 0], dispose_${ty}_$v, rt::recursive_drop::trap_cell_drop_oom); } }, ")
     }
-    "$disposers fn drop_enum_$ty(home: rt::P<B2T$ty>) { match $tag { $arms _ => (), } } drop_enum_$ty(home);"
+    "$disposers fn drop_queued_$ty(home: rt::P<B2T$ty>) { match $tag { $arms _ => (), } } drop_queued_$ty(home);"
 }

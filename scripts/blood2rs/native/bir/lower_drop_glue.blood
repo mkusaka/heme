@@ -16,7 +16,7 @@ priv fn rust_bir_drop_glue(prog: blood.query.ClosedBundle, mut work: RustBirWork
     rust_bir_walk_glue(prog, mut work, mut data, ty, ptr, site, op, mut active, [])?
 }
 
-/// A scheduled enum dispatcher may be reentered through checked inline storage.
+/// A scheduled dispatcher may be reentered through checked inline storage.
 /// Its enclosing Rust item owns the definition; this emits a call, not more glue.
 priv fn rust_bir_walk_glue(prog: blood.query.ClosedBundle, mut work: RustBirWork,
     mut data: RustBirLayouts, ty: u32, ptr: str, site: str, op: RustBirGlueOp, mut active: Set<u32>, queued: Vec<RustBirDropReentry>,
@@ -27,7 +27,7 @@ priv fn rust_bir_walk_glue(prog: blood.query.ClosedBundle, mut work: RustBirWork
     if !data.own[i] { return "" }
     for q in queued {
         if q.ty != ty { continue }
-        if op is .Drop && q.inline { return "drop_enum_$ty($ptr);" }
+        if op is .Drop && q.inline { return "drop_queued_$ty($ptr);" }
         fail HostRefusal { text: "$site: cyclic BIR ownership across a pointer owner requires native scheduled glue at type $ty" }
     }
     if !active.insert(ty) { fail HostRefusal { text: "$site: cyclic BIR ownership requires scheduled drop glue at type $ty" } }
@@ -44,8 +44,11 @@ priv fn rust_bir_walk_glue(prog: blood.query.ClosedBundle, mut work: RustBirWork
             }
         }
         .Buf { elem } => {
-            if op is .Drop { rust_bir_drop_buffer(prog, mut work, mut data, elem, "home", false, site, mut active, queued)? }
-            else { rust_bir_retain_buffer(prog, mut work, mut data, elem, site, mut active)? }
+            if op is .Retain { rust_bir_retain_buffer(prog, mut work, mut data, elem, site, mut active)? }
+            else if elem.to_u64() >= data.own.len() { fail HostRefusal { text: "$site: missing BIR buffer element type $elem" } }
+            else if data.own[elem.to_u64()] && compiler.rust_bir_drop_needs_queue(m, data.memo, ty) {
+                rust_bir_drop_cyclic_buffer(prog, mut work, mut data, ty, elem, site, queued)?
+            } else { rust_bir_drop_buffer(prog, mut work, mut data, elem, "home", false, site, mut active, queued)? }
         }
         .Array { elem, len } => {
             if len == 0 { "" } else {
