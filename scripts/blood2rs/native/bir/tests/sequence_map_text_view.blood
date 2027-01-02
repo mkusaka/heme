@@ -1,0 +1,19 @@
+namespace probe;
+
+@inline(never)
+fn put(mut map: Map<str, u16>, key: view str, value: u16) {
+    map.insert_str_view(key, value)
+}
+
+pub fn main() -> u8 {
+    let map: Map<str, u16> = Map.new()
+    put(mut map, "é", 17u16)
+    {
+        let long = std.text.repeat("λ", 14)
+        put(mut map, long, 31u16)
+        put(mut map, long, 32u16)
+    }
+    let short = map.get_str("é") ?? 0u16
+    let wide = map.get_str("λλλλλλλλλλλλλλ") ?? 0u16
+    (short + wide).to_u8()
+}
