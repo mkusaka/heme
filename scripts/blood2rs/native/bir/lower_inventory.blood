@@ -23,6 +23,8 @@ priv struct RustBirCoverage {
     linked_ready: u64
     entry_linked_ready: bool
     entry_body_blockers: Vec<RustBirEntryIssue>
+    entry_dependency_blocker: Option<RustBirBlockerPath> = .None
+    native_root_blocker: Option<RustBirBlockerPath> = .None
     entry_wrapper_refusal: Option<str> = .None
     blockers: Vec<RustBirBlocker>
 }
@@ -70,6 +72,7 @@ priv fn rust_bir_survey(mut work: RustBirWork, prog: blood.query.ClosedBundle, s
     let callers = Vec.filled<Vec<u64>>(n, [])
     let linked = Vec.filled(n, true)
     let blocked: Vec<u64> = []
+    let primary = Vec.filled<Option<RustBirEntryIssue>>(n, .None)
     let entry_issues: Vec<RustBirEntryIssue> = []
     let scratch = ""
     for row in 0..n {
@@ -144,6 +147,9 @@ priv fn rust_bir_survey(mut work: RustBirWork, prog: blood.query.ClosedBundle, s
             let only = if issues.len() == 1 { 1u64 } else { 0u64 }
             for key in issues.keys_view() {
                 let example = issues.get_cloned(key) ?? fail HostRefusal { text: "$site: missing BIR coverage issue" }
+                if primary[row] is .None || (primary[row] is .Some(prior) && std.text.cmp(key, prior.key) is .Less) {
+                    primary[row] = .Some(RustBirEntryIssue { key: key.clone(), example: example.clone() })
+                }
                 let old = rows.get_cloned(key) ?? RustBirBlocker { key: key.clone(), units: 0, only: 0, example: example.clone() }
                 // Checked unit order can differ between a staged and a fresh close.
                 let chosen = if std.text.cmp(example, old.example) is .Less { example.clone() } else { old.example.clone() }
@@ -160,13 +166,22 @@ priv fn rust_bir_survey(mut work: RustBirWork, prog: blood.query.ClosedBundle, s
     let local_ready = n - blocked.len()
     // Propagate refusal along all actual emitted call relocations. Starting from local
     // refusals (rather than starting with leaves) preserves fully supported recursive SCCs.
+    let depth = Vec.filled(n, 0u64)
+    let next = Vec.filled<Option<u64>>(n, .None)
     let i = 0u64
     while i < blocked.len() {
         let row = blocked[i]
+        let distance = depth[row] + 1
         for caller in callers[row] {
-            if !linked[caller] { continue }
-            linked[caller] = false
-            blocked.push(caller)
+            if linked[caller] {
+                linked[caller] = false
+                depth[caller] = distance
+                next[caller] = .Some(row)
+                blocked.push(caller)
+            } else if depth[caller] == distance && next[caller] is .Some(prior)
+                && rust_bir_app_unit_before(prog.units[row].id, prog.units[prior].id) {
+                next[caller] = .Some(row)
+            }
         }
         i += 1
     }
@@ -174,12 +189,26 @@ priv fn rust_bir_survey(mut work: RustBirWork, prog: blood.query.ClosedBundle, s
     for key in compiler.sorted_text(rows.keys_view()) {
         blockers.push(rows.get_cloned(key) ?? fail HostRefusal { text: "$name: missing BIR inventory row" })
     }
-    let entry_ready = linked[entry_unit]
-    for id in prog.native_roots { if !linked[rust_bir_c_root_row(prog, id, name)?] { entry_ready = false } }
+    let root: Option<u64> = .None
+    for id in prog.native_roots {
+        let row = rust_bir_c_root_row(prog, id, name)?
+        if linked[row] { continue }
+        if root is .None || (root is .Some(prior) && (depth[row] < depth[prior]
+            || (depth[row] == depth[prior] && rust_bir_app_unit_before(prog.units[row].id, prog.units[prior].id)))) {
+            root = .Some(row)
+        }
+    }
+    let entry_path = if next[entry_unit] is .Some {
+        Option<RustBirBlockerPath>.Some(rust_bir_app_blocker_path(prog, sources, entry_unit, next, primary)?)
+    } else { Option<RustBirBlockerPath>.None }
+    let root_path = if root is .Some(row) {
+        Option<RustBirBlockerPath>.Some(rust_bir_app_blocker_path(prog, sources, row, next, primary)?)
+    } else { Option<RustBirBlockerPath>.None }
     let report = RustBirCoverage {
         entry: name.clone(), target: prog.target.clone(), units: n, local_ready,
-        linked_ready: n-blocked.len(), entry_linked_ready: entry_ready,
-        entry_body_blockers: move entry_issues, blockers: move blockers,
+        linked_ready: n-blocked.len(), entry_linked_ready: linked[entry_unit] && root is .None,
+        entry_body_blockers: move entry_issues, entry_dependency_blocker: move entry_path,
+        native_root_blocker: move root_path, blockers: move blockers,
     }
     RustBirSurvey { report: move report, linked: move linked }
 }
