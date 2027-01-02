@@ -1,0 +1,12 @@
+namespace probe;
+
+struct Labels { left: str, right: str }
+struct Envelope { labels: Labels, code: u8 }
+
+@inline(never)
+fn inspect(value: Envelope) -> u8 { value.code }
+
+pub fn main() -> u8 {
+    let envelope = Envelope { labels: Labels { left: "static left", right: "static right" }, code: 61u8 }
+    inspect(envelope)
+}

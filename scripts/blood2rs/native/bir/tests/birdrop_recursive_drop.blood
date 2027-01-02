@@ -1,0 +1,15 @@
+namespace probe;
+
+enum List { Nil, Cons { head: u8, tail: List } }
+
+@inline(never)
+fn cons(head: u8, move tail: List) -> List { .Cons { head, tail } }
+
+pub fn main() -> u8 {
+    let nil: List = .Nil
+    let list = cons(7u8, move nil)
+    match list {
+        .Nil => 0u8,
+        .Cons { head, tail: _ } => head,
+    }
+}
