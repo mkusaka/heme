@@ -7,6 +7,16 @@ pub struct Record {
     number: u64 = pick(40u64, flag("on")),
 }
 
+pub enum Level { Low, High }
+
+pub enum Tagged { Data { level: Level = Level.High } }
+
+pub fn tagged() -> Tagged { Tagged.Data {} }
+
+test "qualified unit enum defaults use the checked variant" {
+    assert tagged() is Tagged.Data { level: Level.High }
+}
+
 pub enum Message {
     Data { label: str = "data", enabled: bool = true, size: u64 = pick(3u64, false) },
 }

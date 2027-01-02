@@ -5,7 +5,7 @@ namespace heme_b2r_native
 
 pub struct ClosedValue {
     pub kind:str,pub children:Vec<u64>=[],pub path:Option<HeaderPath>=.None
-    pub ty:str="",pub number:Option<u64>=.None,pub bits:Option<u64>=.None
+    pub ty:str="",pub number:Option<u64>=.None,pub bits:Option<u64>=.None,pub used_default:Option<bool>=.None
     pub high:Option<i64>=.None,pub text:Option<str>=.None,pub flag:Option<bool>=.None
 }
 
@@ -30,7 +30,7 @@ priv fn closed_value_table(rows:Vec<std.json.Value>) -> Option<Vec<ClosedValue>>
         }else{.None}
         let high:Option<i64>=if row.get_view("high") is .Some(v) {v.as_i64()}else{.None}
         out.push(ClosedValue{kind,children,path,ty:header_ty(row,"ty") ?? "",number:jnum(row,"number"),bits:jnum(row,"bits"),
-            high,text:jtext(row,"text"),flag:header_bool(row,"bool_value")})
+            high,text:jtext(row,"text"),flag:header_bool(row,"bool_value"),used_default:header_bool(row,"used_default")})
     }
     .Some(out)
 }
@@ -125,6 +125,7 @@ priv fn closed_value_expr(mut s:State,owner:heme_b2r_wire.Decl,arena:Vec<ClosedV
     let v=arena[id]
     let e=s.source.expressions[eid]
     if e.start<owner.start || e.end>owner.end || e.start>=e.end {return .None}
+    if v.kind=="make_enum" {return lower_unit_enum_default(mut s,owner,e,v,ty)}
     if v.kind=="const" {return lower_scalar_default_reference(mut s,owner,e,v,ty)}
     if v.kind=="call" {
         let h=closed_target(s,owner,v.path ?? return .None,"fn") ?? return .None

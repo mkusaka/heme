@@ -1,0 +1,26 @@
+/// Match a checked closed enum constructor's ordinal against both the
+/// referenced enum Contract and the variant actually written in the source.
+namespace heme_b2r_native
+
+priv fn lower_unit_enum_default(mut s:State,owner:heme_b2r_wire.Decl,e:heme_b2r_wire.ExprRow,v:ClosedValue,ty:str) -> Option<str> {
+    if v.used_default!=.Some(false) || v.children.len()!=0 || e.kind!="field" || e.children.len()!=1 {return .None}
+    let ordinal=v.number ?? return .None
+    let spelling=cname(s,e.id) ?? return .None
+    if !checked_scalar_const_source(s.semantics,owner.origin_file,e.start,e.end,spelling) {return .None}
+    let written=cname(s,e.children[0]) ?? return .None
+    let id=type_decl_id(s,written) ?? return .None
+    let target=s.source.declarations[id]
+    if target.kind!="enum" || target.generic_count!=0 || full_name(target)!=v.ty || rust_name(s,target)!=.Some(ty.clone()) ||
+       ordinal>=target.variants.len() {return .None}
+    let h=checked_nominal_header(s.semantics,target.origin_file,full_name(target),target.origin_start,target.origin_end) ?? return .None
+    if h.kind!="enum" || h.variants.len()!=target.variants.len() {return .None}
+    for i in 0..h.variants.len() {
+        if h.variants[i].name!=target.variants[i].name || h.variants[i].private_variant!=target.variants[i].private_variant ||
+           h.variants[i].fields.len()!=target.variants[i].fields.len() {return .None}
+    }
+    let chosen=target.variants[ordinal]
+    if chosen.name!=e.name || chosen.private_variant || chosen.has_attrs || chosen.fields.len()!=0 {return .None}
+    let name=ident(chosen.name) ?? return .None
+    enqueue(mut s,id)
+    .Some("$ty::$name")
+}

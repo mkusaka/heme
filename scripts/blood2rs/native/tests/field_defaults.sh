@@ -18,11 +18,11 @@ cp "$here/field_defaults_probe.blood" "$ws/$rel"
 "$heavy" "$facts" "$ws" "$scratch/db" --batch "$rel" > "$scratch/raw.jsonl"
 jq -ce 'select(.kind=="facts").report' "$scratch/raw.jsonl" > "$scratch/facts.json"
 "$heavy" "$syntax" "$ws/$rel" "$rel" > "$scratch/syntax.json"
-roots=(defaults_probe.record defaults_probe.message defaults_probe.literal_defaults)
+roots=(defaults_probe.record defaults_probe.message defaults_probe.literal_defaults defaults_probe.tagged)
 "$converter" "$ws/$rel" "$scratch/syntax.json" "$scratch/facts.json" "$scratch/generated.rs" "${roots[@]}"
 "$heavy" rustc --edition=2024 --crate-name defaults_probe --crate-type=lib "$scratch/generated.rs" -o "$scratch/libdefaults_probe.rlib"
 cat > "$scratch/verify.rs" <<'EOF'
-use defaults_probe::{Record, Message, record, message, literal_defaults};
+use defaults_probe::{Record, Message, Level, Tagged, record, message, literal_defaults, tagged};
 fn main() {
     assert!(matches!(record(), Record { number: 41 }));
     assert!(matches!(message(), Message::Data { label, enabled: true, size: 3 } if label == "data"));
@@ -30,6 +30,7 @@ fn main() {
     assert_eq!(defaults.fraction.to_bits(), 1.25f32.to_bits());
     assert_eq!(defaults.label, "gamma");
     assert_eq!(defaults.repeated, [0.5; 3]);
+    assert!(matches!(tagged(), Tagged::Data { level: Level::High }));
 }
 EOF
 "$heavy" rustc --edition=2024 --extern "defaults_probe=$scratch/libdefaults_probe.rlib" "$scratch/verify.rs" -o "$scratch/verify"
@@ -51,3 +52,4 @@ refuse wrong_enum_value '(.contracts[] | select(.caller=="defaults_probe.Message
 refuse wrong_repeat '(.contracts[] | select(.caller=="defaults_probe.LiteralDefaults") | .values[] | select(.kind=="repeat") | .number) += 1' 'field default requires'
 refuse wrong_float '(.expressions[] | select(.caller=="defaults_probe.FRACTION" and .kind=="literal") | .literal_bits) += 1' 'field default requires'
 refuse wrong_text '(.expressions[] | select(.caller=="defaults_probe.LABEL" and .kind=="text") | .literal_text) = "contradictory"' 'field default requires'
+refuse wrong_tag '(.contracts[] | select(.caller=="defaults_probe.Tagged") | .values[] | select(.kind=="make_enum") | .number) = 0' 'enum field default lacks'
