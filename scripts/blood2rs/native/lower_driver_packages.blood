@@ -39,9 +39,14 @@ priv fn convert_process_env(stage:str,cache:Option<str>) -> Vec<str> needs {std.
     env
 }
 
-priv fn convert_locked_packages(compiler:ConvertTool,workspace:str,stage:str) -> Option<str> needs {std.sys.Fs,std.sys.Env,std.sys.Process,std.sys.Stdio} fails {ConvertFault} {
+priv fn convert_locked_packages(compiler:ConvertTool,workspace:str,stage:str,bir:bool=false) -> Option<str> needs {std.sys.Fs,std.sys.Env,std.sys.Process,std.sys.Stdio} fails {ConvertFault} {
     let lock="$workspace/package.lock"
-    if !(std.sys.Fs.exists(lock) ?? fail convert_fault("cannot inspect staged package lock")) {return .None}
+    if !(std.sys.Fs.exists(lock) ?? fail convert_fault("cannot inspect staged package lock")) {
+        if !bir {return .None}
+        let empty="$stage/pkg-cache"
+        std.sys.Fs.create_dir_mode(empty,448u32) ?? fail convert_fault("cannot create private package cache")
+        return .Some(empty)
+    }
     let check=convert_hash(lock)?
     let original=std.sys.Fs.resolve(convert_package_cache()?) ?? fail convert_fault("cannot resolve package cache")
     let private_cache="$stage/pkg-cache"
@@ -51,7 +56,8 @@ priv fn convert_locked_packages(compiler:ConvertTool,workspace:str,stage:str) ->
     // frozen resolver checks exact locks and cached trees, not directory names.
     convert_copy_tree(original,private_cache,0u64)?
     let env=convert_process_env(stage,.Some(private_cache.clone()))
-    let raw=convert_child(compiler,workspace,["pkg","fetch","--offline","--frozen","--json"],.Some(env))?
+    let args:Vec<str>=["pkg","fetch","--offline","--frozen","--json"]
+    let raw=if bir {convert_bir_step(compiler,workspace,args,.Some(env))?}else{convert_child(compiler,workspace,args,.Some(env))?}
     let report=(try std.json.decode<FrozenPackages>(raw)).ok() ?? fail convert_fault("invalid frozen package receipt")
     if !report.ok || report.command!="fetch" || !report.frozen || report.count!=report.deps.len() || convert_hash(lock)?!=check {
         fail convert_fault("frozen package resolution did not retain the staged lock")
@@ -64,7 +70,9 @@ priv fn convert_locked_packages(compiler:ConvertTool,workspace:str,stage:str) ->
             fail convert_fault("invalid locked package identity: ${dep.name}")
         }
         let hash=dep.hash[7u64..dep.hash.len()].clone()
-        if !hashes.insert(hash.clone()) {continue}
+        // BIR consumes the compiler's own locked mounts. Only the source
+        // route needs additional copies at the reader's virtual path.
+        if bir || !hashes.insert(hash.clone()) {continue}
         let src="$private_cache/$hash"
         let dest="$mount/$hash"
         let before=workspace_digest(src) ?? fail convert_fault("cannot hash locked package ${dep.name}")

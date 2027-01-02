@@ -1,0 +1,65 @@
+#!/usr/bin/env bash
+# Exercise the Blood command from outside either source checkout. No facts reader.
+set -euo pipefail
+if (( $# != 4 )); then
+    echo 'usage: tests_front.sh BLOOD2RS OFFICIAL_BLOOD BIR_BUNDLE NEW_SCRATCH' >&2
+    exit 2
+fi
+here=$(cd "$(dirname "$0")" && pwd -P)
+source "$here/steps.sh"
+front=$(realpath "$1")
+blood=$(realpath "$2")
+bundle=$(realpath "$3")
+mkdir "$4"
+work=$(realpath "$4")
+export BLOOD2RS_BIR="$bundle/blood-bir" BLOOD2RS_STD_STORE="$bundle/std-store"
+export BLOOD2RS_BIR_RT="${BLOOD2RS_BIR_RT:-$bundle/rt}"
+# Positive fixture covers the project C source, private header and flags.
+cp -R "$here/tests/host_ffi" "$work/project with spaces"
+project="$work/project with spaces"
+mkdir "$work/clean"
+cp -R "$project" "$work/reference-src"
+git -C "$work/reference-src" init -q
+(cd "$work/reference-src" && bir_step "$blood" build --offline --dev --db "$work/ref-db" -o "$work/reference" probe.main)
+cd "$work/clean"
+"$front" convert "$project" --entry probe.main --out "$work/cargo with spaces" --build
+binary="$work/cargo with spaces/target/debug/blood2rs-output"
+ref_rc=0 rs_rc=0
+"$work/reference" > "$work/ref.out" 2> "$work/ref.err" || ref_rc=$?
+"$binary" > "$work/rs.out" 2> "$work/rs.err" || rs_rc=$?
+diff -u "$work/ref.out" "$work/rs.out"
+diff -u "$work/ref.err" "$work/rs.err"
+[[ $ref_rc == 47 && $rs_rc == "$ref_rc" ]]
+diff -ru "$here/tests/host_ffi" "$project"
+printf 'Cargo native fixture: exit %s and stdout/stderr match\n' "$rs_rc"
+
+if "$front" convert "$project" --entry no_such_entry.main --out "$work/unknown" --build > "$work/unknown.log" 2>&1; then
+    echo 'expected refusal: nonexistent compiler entry' >&2
+    exit 1
+fi
+grep -F 'no_such_entry.main' "$work/unknown.log"
+[[ ! -e $work/unknown/Cargo.toml && ! -e $work/unknown/target ]]
+
+cp -R "$project" "$work/bad-native"
+printf '\n#error native object negative control\n' >> "$work/bad-native/native/numeric.c"
+if "$front" convert "$work/bad-native" --entry probe.main --out "$work/refused" --build > "$work/refused.log" 2>&1; then
+    echo 'expected refusal: invalid native input' >&2
+    exit 1
+fi
+grep -F 'numeric.c:' "$work/refused.log"
+grep -F 'native object negative control' "$work/refused.log"
+[[ ! -e $work/refused/Cargo.toml && ! -e $work/refused/target ]]
+
+if "$front" convert "$project" --entry probe.main --out "$project/invalid" > "$work/nested.log" 2>&1; then
+    echo 'expected refusal: output nested in source workspace' >&2
+    exit 1
+fi
+grep -F 'output must be outside the source workspace' "$work/nested.log"
+[[ ! -e $project/invalid ]]
+
+BLOOD2RS_SYNTAX="$work/not-a-reader" "$front" convert "$project" --entry probe.main --out "$work/source" --route source > "$work/source.log" 2>&1 && {
+    echo 'expected the explicit source route to require its configured Surface reader' >&2
+    exit 1
+}
+grep -F 'not-a-reader' "$work/source.log"
+[[ ! -e $work/source ]]
