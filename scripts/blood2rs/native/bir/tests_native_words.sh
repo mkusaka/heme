@@ -54,7 +54,7 @@ cp "$work/case/workspace.blood" ./workspace.blood
 cp -R "$std" ./std
 paired 47 rust
 
-cp "$here/tests/host_ffi_variadic_narrow.blood" src/probe.blood
+cp "$here/tests/native_controls/host_ffi_variadic_narrow.blood" src/probe.blood
 if bir_step "$blood" build --offline --dev --db ref-db probe.main -o refused-native > native-refusal.log 2>&1; then
     printf 'expected Blood to refuse an unpromoted variadic argument\n' >&2
     exit 1
