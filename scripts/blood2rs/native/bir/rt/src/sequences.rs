@@ -1,5 +1,10 @@
 use crate::P;
 
+#[repr(C, align(64))]
+struct EmptyBytes([u8; 8]);
+
+static EMPTY_BYTES: EmptyBytes = EmptyBytes([0; 8]);
+
 /// Real BIR slice and fat-view storage: data address, then a 64-bit length.
 #[repr(C)]
 pub struct Slice<T> {
@@ -15,6 +20,12 @@ impl<T> Clone for Slice<T> {
 }
 
 impl<T> Slice<T> {
+    /// Shared native empty-sequence storage for element alignments at most 64.
+    /// The lowering selects a separately aligned static for larger alignments.
+    pub fn empty_data() -> P<T> {
+        P::from_raw(EMPTY_BYTES.0.as_ptr().cast_mut().cast())
+    }
+
     pub fn sub(self, start: u64, end: u64) -> Self {
         Self {
             data: self.data.element(start as usize),
@@ -27,6 +38,14 @@ impl<T> Slice<T> {
 mod tests {
     use super::Slice;
     use crate::Slot;
+
+    #[test]
+    fn ordinary_empty_sequences_share_the_native_sentinel() {
+        let bytes = Slice::<u8>::empty_data().as_raw();
+        let words = Slice::<u64>::empty_data().as_raw();
+        assert_eq!(bytes, words.cast());
+        assert_eq!(bytes.addr() % 64, 0);
+    }
 
     #[test]
     fn subslice_has_native_layout_and_updates_original_element() {

@@ -1,0 +1,104 @@
+/// Native C ABI calls with the linker symbols and signature selected by checked BIR.
+namespace blood.drive;
+
+priv fn rust_bir_c_value(arg: compiler.BirCallArg, ctx: RustBirPlaceCtx) -> str fails { HostRefusal } {
+    match arg {
+        .ByValue { reg, convention } if !(convention is .Inout) => rust_bir_reg(reg)
+        .ByPlace { place, convention: .Read } => {
+            let (addr, _) = rust_bir_place(ctx, place)?
+            "$addr.read()"
+        }
+        _ => fail HostRefusal { text: "${ctx.site}: CCall scalar has no readable argument" }
+    }
+}
+
+priv fn rust_bir_c_arg_type(arg: compiler.BirCallArg, f: compiler.BirFunction) -> Option<u32> {
+    match arg {
+        .ByValue { reg, .. } => .Some(f.reg_types[reg.to_u64()])
+        .ByPlace { place, .. } if place.projections.len() == 0 => .Some(f.slots[place.root.to_u64()].ty)
+        _ => .None
+    }
+}
+
+priv fn rust_bir_c_scalar(sc: compiler.BirScalar, site: str) -> str fails { HostRefusal } {
+    if sc is .F16 { fail HostRefusal { text: "$site: CCall f16 has no Rust C ABI representation" } }
+    compiler.scalar_spelling(sc)
+}
+
+priv fn rust_bir_ffi_gap(f: compiler.BirFunction) -> Option<str> {
+    if f.export_name is .Some || f.signal_safe { .Some("C export") } else { .None }
+}
+
+priv fn rust_bir_ffi_inst(mut out: str, target: str, ctx: RustBirPlaceCtx, inst: compiler.BirInst) -> bool fails { HostRefusal } {
+    let .CCall { dst, errno, sig, args } = inst.op else { return false }
+    let site = ctx.site
+    let types = ctx.types
+    let f = ctx.f
+    let u = ctx.u
+    let on = compiler.target_from_triple(target) ?? fail HostRefusal { text: "$site: unrecognized closed target $target" }
+    let tag = compiler.target_os_tag(on)
+    let symbol = compiler.target_c_symbol_alias(on, sig.symbol) ?? sig.symbol.clone()
+    if (sig.target_mask.to_u64() & (1u64 << tag.to_u64())) == 0 { fail HostRefusal { text: "$site: CCall '${sig.symbol}' is not available on $target" } }
+    if !(sig.kind is .Indirect) && compiler.target_lacks_c_symbol(on, symbol) { fail HostRefusal { text: "$site: CCall '$symbol' requires missing-symbol runtime behavior" } }
+    if compiler.objc_class_of(sig) is .Some || compiler.objc_sel_of(sig) is .Some || compiler.objc_super_sel_of(sig) is .Some {
+        fail HostRefusal { text: "$site: CCall '${sig.symbol}' requires Objective-C ABI lowering" }
+    }
+    if sig.kind is .Address {
+        out.push("            r$dst.ptr().write(rt::addr_c!(${rust_bir_quote(symbol)}));\n")
+        return true
+    }
+    if !(sig.kind is .Plain || sig.kind is .Indirect) {
+        fail HostRefusal { text: "$site: CCall '${sig.symbol}' requires a special call convention" }
+    }
+    if sig.callbacks.len() != 0 || sig.ctx_params.len() != 0 { fail HostRefusal { text: "$site: CCall '${sig.symbol}' requires C callback or context lowering" } }
+    if sig.params.len() != args.len() { fail HostRefusal { text: "$site: CCall '${sig.symbol}' has contradictory C and BIR argument counts" } }
+    let decl = ""
+    let values = ""
+    let first = if sig.kind is .Indirect { 1u64 } else { 0u64 }
+    let fixed = match sig.variadic_from { .Some(i) => i.to_u64(), .None => args.len() }
+    for i in first..args.len() {
+        let a = args[i]
+        let ty = rust_bir_c_arg_type(a, f) ?? fail HostRefusal { text: "$site: CCall '${sig.symbol}' uses a projected scalar place" }
+        let sc = match sig.params[i] {
+            .Int { scalar } | .Float { scalar } => scalar
+            .TargetInt { kind, signed } => compiler.c_target_int_scalar(on, kind, signed)
+            _ => fail HostRefusal { text: "$site: CCall '${sig.symbol}' requires non-scalar ABI marshalling for parameter $i" }
+        }
+        if !(types[ty.to_u64()] is .Scalar || types[ty.to_u64()] is .Bool) { fail HostRefusal { text: "$site: CCall '${sig.symbol}' requires scalar ABI marshalling from an aggregate for parameter $i" } }
+        let raw = rust_bir_c_scalar(sc, site)?
+        let v = rust_bir_c_value(a, ctx)?
+        let word = if sig.params[i] is .TargetInt && compiler.bit_width(sc) < 64 {
+            "<$raw>::try_from($v).unwrap_or_else(|_| ${rust_bir_trap(u, inst.origin, .AssertionFailed)})"
+        } else { "($v as $raw)" }
+        if i < fixed { decl.push("a$i:$raw,"); values.push("$word,") }
+        else {
+            let rt = if compiler.is_float(sc) && compiler.bit_width(sc) < 64 { "f64" }
+                     else if compiler.bit_width(sc) < 32 { "i32" } else { raw }
+            values.push("($word as $rt),")
+        }
+    }
+    if sig.variadic_from is .Some { decl.push("...") }
+    let ret = match sig.ret {
+        .Void => "()"
+        .Int { scalar } | .Float { scalar } => rust_bir_c_scalar(scalar, site)?
+        .TargetInt { kind, signed } => rust_bir_c_scalar(compiler.c_target_int_scalar(on, kind, signed), site)?
+        _ => fail HostRefusal { text: "$site: CCall '${sig.symbol}' requires non-scalar ABI marshalling for its result" }
+    }
+    let dst_ty = types[f.reg_types[dst.to_u64()].to_u64()]
+    let result = match dst_ty {
+        .Unit if sig.ret is .Void => "()"
+        .Bool if sig.ret is .Int => "value != 0"
+        .Scalar { scalar } => "value as ${rust_bir_c_scalar(scalar, site)?}"
+        _ => fail HostRefusal { text: "$site: CCall '${sig.symbol}' requires non-scalar BIR result marshalling" }
+    }
+    let call = if sig.kind is .Indirect {
+        if args.len() == 0 { fail HostRefusal { text: "$site: CCall is missing its indirect callee" } }
+        let address = rust_bir_c_value(args[0], ctx)?
+        let trap = rust_bir_trap(u, inst.origin, .AssertionFailed)
+        "{ let callee = $address; if callee == 0 || callee > usize::MAX as u64 { $trap } rt::call_c_indirect!(callee, ($decl), $ret, ($values)) }"
+    } else { "rt::call_c!(${rust_bir_quote(symbol)}, ($decl), $ret, ($values))" }
+    out.push("            { let value = $call;\n")
+    if errno is .Some(e) { out.push("              r$e.ptr().write(if value < 0 { rt::ffi::errno() } else { 0 });\n") }
+    out.push("              r$dst.ptr().write($result); }\n")
+    true
+}

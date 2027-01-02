@@ -1,0 +1,78 @@
+/// Host operations of the checked Rust backend, distinct from ordinary Blood calls.
+namespace blood.drive;
+
+priv fn rust_bir_atom_word(width: compiler.AtomWidth) -> str {
+    match width { .U8 => "u8", .U16 => "u16", .U32 => "u32", .U64 => "u64" }
+}
+
+priv fn rust_bir_host_inst(mut out: str, target: str, types: Vec<compiler.BirTypeNode>, f: compiler.BirFunction, u: RustBirUnit, inst: compiler.BirInst, mut orders: compiler.RustBirAtomOrders, at: compiler.InstPosition) -> bool fails { HostRefusal } {
+    let site = rust_bir_site(u, inst.origin)
+    let op = inst.op
+    if op is .AtomicLoad | .AtomicStore | .AtomicRmw | .AtomicFence {
+        let (order, _) = orders.resolve(f, at, op)
+        rust_bir_atomic(mut out, inst, order, types, f, site)?
+        return true
+    }
+    let (dst, code): (Option<u32>, str) = match op {
+        .RtLoadU8 { dst, base, off } => (.Some(dst), "rt::memory::load_u8(${rust_bir_reg(base)}, ${rust_bir_reg(off)})")
+        .RtLoadU64 { dst, base, off } => (.Some(dst), "rt::memory::load_u64(${rust_bir_reg(base)}, ${rust_bir_reg(off)})")
+        .RtStoreU8 { base, off, val } => (.None, "rt::memory::store_u8(${rust_bir_reg(base)}, ${rust_bir_reg(off)}, ${rust_bir_reg(val)})")
+        .RtStoreU64 { base, off, val } => (.None, "rt::memory::store_u64(${rust_bir_reg(base)}, ${rust_bir_reg(off)}, ${rust_bir_reg(val)})")
+        .RtMemcpy { dst, doff, src, soff, len } | .RtMemmove { dst, doff, src, soff, len } => {
+            let method = if op is .RtMemcpy { "copy" } else { "move_bytes" }
+            (.None, "rt::memory::$method(${rust_bir_reg(dst)}, ${rust_bir_reg(doff)}, ${rust_bir_reg(src)}, ${rust_bir_reg(soff)}, ${rust_bir_reg(len)})")
+        }
+        .RtMemcmp { dst, lhs, rhs, len } => (.Some(dst), "rt::memory::compare(${rust_bir_reg(lhs)}, ${rust_bir_reg(rhs)}, ${rust_bir_reg(len)})")
+        .RtAlloc { dst, size } => (.Some(dst), "rt::memory::alloc(${rust_bir_reg(size)})")
+        .RtFree { addr } => (.None, "rt::memory::dealloc(${rust_bir_reg(addr)})")
+        .RtAtomicLoadU64 { dst, base, off } => (.Some(dst), "rt::memory::atomic_load_u64(${rust_bir_reg(base)}, ${rust_bir_reg(off)})")
+        .RtAtomicStoreU64 { base, off, val } => (.None, "rt::memory::atomic_store_u64(${rust_bir_reg(base)}, ${rust_bir_reg(off)}, ${rust_bir_reg(val)})")
+        .RtAtomicAddI64 { dst, base, off, delta } => (.Some(dst), "rt::memory::atomic_add_i64(${rust_bir_reg(base)}, ${rust_bir_reg(off)}, ${rust_bir_reg(delta)})")
+        .VolatileLoad { dst, addr, width } => {
+            let word = rust_bir_atom_word(width)
+            let ty = rust_bir_type(types, f.reg_types[dst.to_u64()], site)?
+            (.Some(dst), "rt::volatile::load_$word(${rust_bir_reg(addr)}) as $ty")
+        }
+        .VolatileStore { addr, val, width } => {
+            let word = rust_bir_atom_word(width)
+            (.None, "rt::volatile::store_$word(${rust_bir_reg(addr)}, ${rust_bir_reg(val)} as $word)")
+        }
+        .Park { op: park, addr, expected } => {
+            let t = compiler.target_from_triple(target) ?? fail HostRefusal { text: "$site: unrecognized closed target $target" }
+            if compiler.target_is_wasm(t) { return true }
+            let ptr = rust_bir_reg(addr)
+            match park {
+                .Wait => {
+                    let value = expected ?? fail HostRefusal { text: "$site: Park.Wait has no expected word" }
+                    (.None, "rt::park::wait($ptr, ${rust_bir_reg(value)})")
+                }
+                .WakeOne => (.None, "rt::park::wake($ptr, false)"),
+                .WakeAll => (.None, "rt::park::wake($ptr, true)")
+            }
+        }
+        .CurrentTid { dst } => (.Some(dst), "rt::thread::current_id()")
+        .PerfCounter { dst, counter: .Steps } => (.Some(dst), "0u64") // Native BIR has no step counter.
+        .CpuHas { dst, .. } => {
+            let t = compiler.target_from_triple(target) ?? fail HostRefusal { text: "$site: unrecognized closed target $target" }
+            if t is .X86_64Linux || t is .X86_64Windows { fail HostRefusal { text: "$site: CpuHas requires the x86 target feature probe" } }
+            (.Some(dst), "false")
+        }
+        .TargetLinux { dst } | .TargetOs { dst } => {
+            let t = compiler.target_from_triple(target) ?? fail HostRefusal { text: "$site: unrecognized closed target $target" }
+            let tag = compiler.target_os_tag(t)
+            if op is .TargetLinux { (.Some(dst), if tag == 0u8 { "true" } else { "false" }) }
+            else {
+                if types[f.reg_types[dst.to_u64()].to_u64()] is .Enum {
+                    fail HostRefusal { text: "$site: TargetOs requires enum construction" }
+                }
+                (.Some(dst), "${tag}u8")
+            }
+        }
+        _ => return false
+    }
+    match dst {
+        .Some(reg) => out.push("            r$reg.ptr().write($code);\n")
+        .None => out.push("            $code;\n")
+    }
+    true
+}

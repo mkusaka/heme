@@ -14,7 +14,7 @@ diff --git a/compiler/drive/qv2/artifacts.blood b/compiler/drive/qv2/artifacts.b
                  why => fail HostRefusal { text: "${root.name}: ${qv2_query_fault_text(why)}" }
              }
 +            let rust_mode = blood.drive_core.env_text("BLOOD_B2R_EMIT_RUST")
-+            if rust_mode == "1" || rust_mode == "audit" || rust_mode == "fragment" {
++            if rust_mode == "1" || rust_mode == "audit" || rust_mode == "fragment" || rust_mode == "layouts" {
 +                let std_request = blood.emit.sealed_std_source_request(env.source_request, triple)
 +                let sources = Map.with_capacity<blood.link.UnitId, compiler.UnitSource>(link.units.len())
 +                qv2_collect_unit_sources(link.units.view_of(), sites, env.source_request, std_request, .All, mut sources)
@@ -22,17 +22,17 @@ diff --git a/compiler/drive/qv2/artifacts.blood b/compiler/drive/qv2/artifacts.b
 +                release_session_for_emit(mut cs, mut link)
 +                let rust = if rust_mode == "1" {
 +                    let text = rust_bir_program(prog, sources)?
-+                    let n = root.native
-+                    if n.c_sources.len() != 0 || n.units.len() != 0 || n.inputs.native_objs.len() != 0 || n.inputs.libs.len() != 0 || n.inputs.lib_dirs.len() != 0 || n.inputs.frameworks.len() != 0 || n.inputs.ld_flags.len() != 0 || n.inputs.win_res is .Some {
-+                        fail HostRefusal { text: "${root.path}: this Rust emitter cannot yet stage native link inputs" }
++                    if prog.native_roots.len() != 0 {
++                        fail HostRefusal { text: "${root.path}: Rust BIR native link requires C export lowering" }
 +                    }
++                    rust_bir_native_link(prog, root.native, out, root.path, mut disk)?
 +                    text
++                } else if rust_mode == "layouts" {
++                    rust_bir_layout_witnesses(prog, sources)?
 +                } else {
 +                    rust_bir_inventory(prog, sources, rust_mode == "fragment")?
 +                }
-+                try { std.sys.Fs.write_atomic(out, std.bytes.of_str(rust.text))? } catch {
-+                    _ => fail HostRefusal { text: "$out: cannot write Rust output" }
-+                }
++                rust_bir_write(out, rust)?
 +                return .Rust { path: out.clone(), entry: root.name.clone(), emitted: rust.units, closed: prog.units.len(), mode: rust_mode.clone() }
 +            }
              let library_prog = qv2_target_program(prog, env.shape.kind)
@@ -57,3 +57,15 @@ diff --git a/compiler/drive/session/execute.blood b/compiler/drive/session/execu
              .Ok(.Built { text }) => {
                  observed_cc = std.mem.take(mut product.observed_cc)
                  warnings = product.warnings.clone()
+diff --git a/compiler/emit/cc.blood b/compiler/emit/cc.blood
+--- a/compiler/emit/cc.blood
++++ b/compiler/emit/cc.blood
+@@ -309,7 +309,7 @@
+ /// with how many `clang` children that took (zero on a warm cache). No `c_sources` answers the
+ /// inputs untouched: no native plan, no header walk, no disk read, no `clang`, so a package with
+ /// no C source pays nothing for the seam.
+-priv fn link_inputs_native(
++pub fn link_inputs_native(
+     spec: NativeLinkSpec, purpose: blood.drive_core.EmitPurpose, target: blood.drive_core.Target,
+     objs_dir: str, cc_path: str, cc: CcIdentity, mut disk: blood.drive_core.Disk,
+     host_cache: Option<str> = .None, host_cache_access: HostCacheAccess = .ReadOnly,

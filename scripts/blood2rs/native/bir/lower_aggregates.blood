@@ -1,0 +1,161 @@
+/// Inline aggregate operations over compiler-laid-out Copy storage. Recursive cells
+/// and resource-bearing repeat initialization have additional Blood runtime effects.
+namespace blood.drive;
+
+priv fn rust_bir_global_type(data: RustBirLayouts, unit: u64, local: u32) -> u32 {
+    data.units[unit].types[local.to_u64()]
+}
+
+priv fn rust_bir_blank_aggregate(mut data: RustBirLayouts, ty: u32, zero: bool, site: str) -> str fails { HostRefusal } {
+    let shape = compiler.type_layout(data.tables.module, mut data.memo, ty) ?? fail HostRefusal { text: "$site: missing target aggregate layout" }
+    let fill = if zero { "MaybeUninit::new(0u8)" } else { "MaybeUninit::uninit()" }
+    "{ let mut result = B2T$ty { bytes: [core::mem::$fill; ${shape.size}] }; "
+}
+
+priv fn rust_bir_make_record(mut data: RustBirLayouts, ty: u32, fields: Vec<u32>, site: str) -> str fails { HostRefusal } {
+    let m = data.tables.module
+    if m.types[ty.to_u64()] is .Struct { def } {
+        let row = compiler.struct_at(m, def) ?? fail HostRefusal { text: "$site: missing closed struct record" }
+        if m.structs[row.to_u64()].repr is .Union {
+            fail HostRefusal { text: "$site: union construction needs the native inactive-byte and padding rules" }
+        }
+    }
+    let out = rust_bir_blank_aggregate(mut data, ty, false, site)?
+    for i in 0..fields.len() {
+        let offset = compiler.rust_bir_field_offset(m, mut data.memo, ty, i) ?? fail HostRefusal { text: "$site: no physical record offset for field $i" }
+        out.push("rt::write_field(&mut result, $offset, ${rust_bir_reg(fields[i])}); ")
+    }
+    out.push("result }")
+    out
+}
+
+priv fn rust_bir_enum_layout(mut data: RustBirLayouts, ty: u32, site: str) -> (u32, compiler.EnumLayout) fails { HostRefusal } {
+    let m = data.tables.module
+    let .Enum { def } = m.types[ty.to_u64()] else { fail HostRefusal { text: "$site: expected a closed enum type" } }
+    let layout = compiler.enum_layout(m, mut data.memo, def) ?? fail HostRefusal { text: "$site: missing physical enum layout" }
+    (def, layout)
+}
+
+priv fn rust_bir_make_variant(mut data: RustBirLayouts, ty: u32, variant: u32, fields: Vec<u32>, site: str) -> str fails { HostRefusal } {
+    let m = data.tables.module
+    let (def, layout) = rust_bir_enum_layout(mut data, ty, site)?
+    let row = compiler.enum_at(m, def) ?? fail HostRefusal { text: "$site: missing closed enum record" }
+    let e = m.enums[row.to_u64()]
+    if variant.to_u64() >= e.variants.len() || compiler.is_cell(e, m, variant) || layout.encoding is .Uninhabited {
+        fail HostRefusal { text: "$site: MakeEnum needs an inhabited inline variant; a recursive cell needs ConstructRec" }
+    }
+    let encoded = compiler.encoded_unit(layout, variant)
+    // An empty niche variant's inactive bytes are zero-initialized, as in push_niche_unit.
+    let out = rust_bir_blank_aggregate(mut data, ty, encoded is .Some, site)?
+    match layout.encoding {
+        .Tagged | .Fieldless => out.push("rt::write_field(&mut result, 0, ${rust_bir_bits(layout.tag, variant.to_u64())}); ")
+        .Niche { niche } => if encoded is .Some(bits) {
+            if compiler.is_ptr_niche(layout) {
+                out.push("rt::write_field(&mut result, ${niche.offset}, core::ptr::null_mut::<u8>()); ")
+            } else {
+                out.push("rt::write_field(&mut result, ${niche.offset}, ${rust_bir_bits(niche.scalar, bits)}); ")
+            }
+        }
+        .Uninhabited => fail HostRefusal { text: "$site: cannot construct an uninhabited enum" }
+    }
+    for i in 0..fields.len() {
+        let offset = compiler.rust_bir_variant_field_offset(m, mut data.memo, ty, variant, i) ?? fail HostRefusal { text: "$site: no inline variant offset for field $i" }
+        out.push("rt::write_field(&mut result, $offset, ${rust_bir_reg(fields[i])}); ")
+    }
+    out.push("result }")
+    out
+}
+
+priv fn rust_bir_read_tag(mut data: RustBirLayouts, ty: u32, dst_ty: u32, src: str, site: str) -> str fails { HostRefusal } {
+    let m = data.tables.module
+    let (def, layout) = rust_bir_enum_layout(mut data, ty, site)?
+    match layout.encoding {
+        .Tagged | .Fieldless => "rt::read_field::<_, ${compiler.scalar_spelling(layout.tag)}>(&($src), 0) as B2T$dst_ty"
+        .Niche { niche } => {
+            let row = compiler.enum_at(m, def) ?? fail HostRefusal { text: "$site: missing closed enum record" }
+            let e = m.enums[row.to_u64()]
+            let raw = if compiler.is_ptr_niche(layout) {
+                "if rt::read_field::<_, *const u8>(&($src), ${niche.offset}).is_null() { 0u64 } else { 1u64 }"
+            } else {
+                "rt::read_field::<_, u${compiler.bit_width(niche.scalar)}>(&($src), ${niche.offset}) as u64"
+            }
+            let out = "(match $raw { "
+            for i in 0..e.variants.len() {
+                if compiler.encoded_unit(layout, i.to_u32()) is .Some(bits) { out.push("${bits}u64 => $i, ") }
+            }
+            out.push("_ => ${niche.dataful_variant}, }) as B2T$dst_ty")
+            out
+        }
+        .Uninhabited => fail HostRefusal { text: "$site: cannot extract a tag from an uninhabited enum" }
+    }
+}
+
+priv fn rust_bir_aggregate_inst(mut out: str, mut work: RustBirWork, u: RustBirUnit, f: compiler.BirFunction, op: compiler.BirOp, site: str) -> bool fails { HostRefusal } {
+    let data = std.mem.take(mut work.physical) ?? return false
+    let result: Result<Option<(u32, str)>, HostRefusal> = try {
+        if op is .TargetOs { dst } {
+            let ty = rust_bir_global_type(data, u.row, f.reg_types[dst.to_u64()])
+            if data.tables.module.types[ty.to_u64()] is .Enum {
+                let tag = compiler.target_os_tag(work.index.target).to_u32()
+                .Some((dst, rust_bir_make_variant(mut data, ty, tag, [], site)?))
+            } else { .None }
+        } else { rust_bir_inline_aggregate(mut data, u, f, op, site)? }
+    }
+    work.physical = .Some(move data)
+    match move result {
+        .Ok(.Some((dst, code))) => { out.push("            r$dst.ptr().write($code);\n"); true }
+        .Ok(.None) => false
+        .Err(why) => fail why
+    }
+}
+
+priv fn rust_bir_inline_aggregate(mut data: RustBirLayouts, u: RustBirUnit, f: compiler.BirFunction, op: compiler.BirOp, site: str) -> Option<(u32, str)> fails { HostRefusal } {
+    let m = data.tables.module
+    match op {
+        .MakeTuple { dst, elems } | .MakeStruct { dst, fields: elems } => {
+            let ty = rust_bir_global_type(data, u.row, f.reg_types[dst.to_u64()])
+            .Some((dst, rust_bir_make_record(mut data, ty, elems, site)?))
+        }
+        .ExtractField { dst, base_ty, base, field_idx } => {
+            let ty = rust_bir_global_type(data, u.row, base_ty)
+            let offset = compiler.rust_bir_field_offset(m, mut data.memo, ty, field_idx) ?? fail HostRefusal { text: "$site: missing physical field offset $field_idx" }
+            .Some((dst, "rt::read_field(&${rust_bir_reg(base)}, $offset)"))
+        }
+        .MakeArrayRepeat { dst, elem, len, elem_ty } => {
+            let ty = rust_bir_global_type(data, u.row, f.reg_types[dst.to_u64()])
+            let item = rust_bir_global_type(data, u.row, elem_ty)
+            if len != 0u32 && compiler.owns_buf_or_unknown(m, item, mut data.memo) {
+                fail HostRefusal { text: "$site: array repeat requires Blood deep-copy glue for its element type" }
+            }
+            let stride = compiler.layout_query(m, mut data.memo, item, .Size) ?? fail HostRefusal { text: "$site: missing array stride" }
+            let out = rust_bir_blank_aggregate(mut data, ty, false, site)?
+            out.push("for i in 0..${len}usize { rt::write_field(&mut result, i * $stride, ${rust_bir_reg(elem)}); } result }")
+            .Some((dst, move out))
+        }
+        .MakeEnum { dst, variant_idx, fields } => {
+            let ty = rust_bir_global_type(data, u.row, f.reg_types[dst.to_u64()])
+            .Some((dst, rust_bir_make_variant(mut data, ty, variant_idx, fields, site)?))
+        }
+        .ExtractEnumTag { dst, src } => {
+            let ty = rust_bir_global_type(data, u.row, f.reg_types[src.to_u64()])
+            let dst_ty = rust_bir_global_type(data, u.row, f.reg_types[dst.to_u64()])
+            .Some((dst, rust_bir_read_tag(mut data, ty, dst_ty, rust_bir_reg(src), site)?))
+        }
+        .ExtractEnumField { dst, src, variant_idx, field_idx } => {
+            let ty = rust_bir_global_type(data, u.row, f.reg_types[src.to_u64()])
+            let .Enum { def } = m.types[ty.to_u64()] else { fail HostRefusal { text: "$site: ExtractEnumField requires a closed enum layout" } }
+            let row = compiler.enum_at(m, def) ?? fail HostRefusal { text: "$site: ExtractEnumField requires a closed enum record" }
+            if compiler.is_cell(m.enums[row.to_u64()], m, variant_idx) {
+                fail HostRefusal { text: "$site: ExtractEnumField requires recursive cell access for this variant" }
+            }
+            let offset = compiler.rust_bir_variant_field_offset(m, mut data.memo, ty, variant_idx, field_idx) ?? fail HostRefusal { text: "$site: missing physical variant offset $field_idx" }
+            .Some((dst, "rt::read_field(&${rust_bir_reg(src)}, $offset)"))
+        }
+        .TypeSize { dst, ty, query } => {
+            let global = rust_bir_global_type(data, u.row, ty)
+            let result = compiler.layout_query(m, mut data.memo, global, query) ?? fail HostRefusal { text: "$site: target layout query has no answer" }
+            .Some((dst, "${result}u64"))
+        }
+        _ => .None
+    }
+}

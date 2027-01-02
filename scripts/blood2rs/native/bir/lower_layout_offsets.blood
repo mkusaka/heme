@@ -1,0 +1,11 @@
+/// Expose the target layout planner to Rust place/aggregate emitters. These are not
+/// LLVM member indices, and do not consult the source field order or Rust's layout.
+namespace compiler;
+
+pub fn rust_bir_field_offset(m: BirModule, mut memo: AbiMemo, ty: u32, field: u64) -> Option<u64> {
+    field_offset(m, mut memo, ty, field)
+}
+
+pub fn rust_bir_variant_field_offset(m: BirModule, mut memo: AbiMemo, ty: u32, variant: u32, field: u64) -> Option<u64> {
+    variant_field_offset(m, mut memo, ty, variant, field)
+}

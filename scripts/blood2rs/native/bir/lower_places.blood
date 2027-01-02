@@ -1,0 +1,342 @@
+/// Typed addresses for checked BIR frame slots and their projections.
+namespace blood.drive;
+
+priv fn rust_bir_reg(id: u32) -> str { "r$id.ptr().read()" }
+
+priv fn rust_bir_indirect(node: compiler.BirTypeNode, convention: compiler.ParamConvention) -> bool {
+    match convention {
+        .Inout => true
+        .Move => false
+        .Read => !(node is .Unit | .Bool | .Scalar | .View | .Mut | .Slice)
+    }
+}
+
+priv fn rust_bir_param_type(ty: str, node: compiler.BirTypeNode, convention: compiler.ParamConvention) -> str {
+    if rust_bir_indirect(node, convention) { "rt::P<$ty>" } else { ty }
+}
+
+priv fn rust_bir_emit_slots(mut out: str, work: RustBirWork, u: RustBirUnit, f: compiler.BirFunction, types: Vec<compiler.BirTypeNode>, site: str) fails { HostRefusal } {
+    // Parameters that own storage have a local home; borrowed/inout homes alias the caller.
+    let params = Map.new<u32, u64>()
+    for i in 0..f.params.len() { params.insert(f.params[i].slot, i) }
+    for slot in f.slots {
+        let id = slot.id
+        let arg = params.get_cloned(id)
+        if arg is .Some(i) && rust_bir_indirect(types[slot.ty.to_u64()], f.params[i].convention)
+            && slot.kind is .ParamBorrow | .ParamInout {
+            out.push("    let s$id = a$i;\n")
+        } else {
+            let ty = rust_bir_frame_type(work, u, types, slot.ty, site)?
+            out.push("    let h$id = rt::Slot::<$ty>::uninit();\n    let s$id = h$id.ptr(); // ${rust_bir_quote(slot.name)}\n")
+            if arg is .Some(i) {
+                let value = if rust_bir_indirect(types[slot.ty.to_u64()], f.params[i].convention) { "a$i.read()" } else { "a$i" }
+                out.push("    s$id.write($value);\n")
+            }
+        }
+    }
+}
+
+priv fn rust_bir_read_address(ptr: str, ty: compiler.BirTypeNode) -> str {
+    if ty is .Bool { "$ptr.read_bool()" } else { "$ptr.read()" }
+}
+
+priv fn rust_bir_wide_view(types: Vec<compiler.BirTypeNode>, elem: u32) -> bool {
+    types[elem.to_u64()] is .Str | .Slice
+}
+
+priv struct RustBirPlaceCtx {
+    priv f: view compiler.BirFunction
+    priv types: view Vec<compiler.BirTypeNode>
+    priv site: view str
+    priv u: view RustBirUnit
+    origin: Option<u32>
+    priv layout: view Option<RustBirPlaceLayout>
+}
+
+priv fn rust_bir_bounds_message(ctx: RustBirPlaceCtx) -> str {
+    rust_bir_quote(rust_bir_trap_text(ctx.u, ctx.origin, .BoundsCheck))
+}
+
+priv fn rust_bir_index_guard(label: str, index: str, len: str) -> str {
+    "if $index >= $len { blood_trap(&format!(\"{}: index {} out of bounds for len {}\", $label, $index, $len)); }"
+}
+
+priv fn rust_bir_check_len(ctx: RustBirPlaceCtx, ptr: str, ty: u32) -> str fails { HostRefusal } {
+    match ctx.types[ty.to_u64()] {
+        .Array { len, .. } => "${len}u64"
+        .Slice | .Buf => "$ptr.read().len"
+        _ => fail HostRefusal { text: "${ctx.site}: BIR bounds check requires a sequence header" }
+    }
+}
+
+priv fn rust_bir_indexed_place(ctx: RustBirPlaceCtx, ptr: str, ty: u32, index: u32, elem_ty: u32, bounds: compiler.Bounds) -> str fails { HostRefusal } {
+    let idx = rust_bir_reg(index)
+    let check = !(bounds is .Proved)
+    match ctx.types[ty.to_u64()] {
+        .Array { len, .. } => {
+            let elem = rust_bir_place_type(ctx, elem_ty)?
+            let guard = if check { rust_bir_index_guard(rust_bir_bounds_message(ctx), "idx", "${len}u64") } else { "" }
+            "{ let array = $ptr; let idx = $idx; $guard array.project::<$elem>(0).element(idx as usize) }"
+        }
+        .Slice => {
+            let guard = if check { rust_bir_index_guard(rust_bir_bounds_message(ctx), "idx", "seq.len") } else { "" }
+            "{ let seq = $ptr.read(); let idx = $idx; $guard seq.data.element(idx as usize) }"
+        }
+        _ => fail HostRefusal { text: "${ctx.site}: BIR index requires an array or slice layout, or buffer ownership lowering" }
+    }
+}
+
+priv fn rust_bir_place(ctx: RustBirPlaceCtx, place: compiler.BirPlace) -> (str, u32) fails { HostRefusal } {
+    let ptr = "s${place.root}"
+    let ty = ctx.f.slots[place.root.to_u64()].ty
+    for step in place.projections {
+        match step {
+            .Deref { elem_ty, .. } => {
+                match ctx.types[elem_ty.to_u64()] {
+                    .Slice => () // A wide view already stores exactly the slice pair.
+                    .Str => fail HostRefusal { text: "${ctx.site}: BIR string view requires text header lowering" }
+                    _ => ptr.push(".read()")
+                }
+                ty = elem_ty
+            }
+            .Field { field_idx, field_ty } | .UnionField { field_idx, field_ty } => {
+                let l = ctx.layout ?? fail HostRefusal { text: "${ctx.site}: missing physical field layout" }
+                let fields = l.shapes[ty.to_u64()].fields
+                if field_idx >= fields.len() { fail HostRefusal { text: "${ctx.site}: missing physical field $field_idx" } }
+                let offset = fields[field_idx] ?? fail HostRefusal { text: "${ctx.site}: missing physical field offset $field_idx" }
+                ptr.push(".project::<${rust_bir_place_type(ctx, field_ty)?}>($offset)")
+                ty = field_ty
+            }
+            .Variant { variant_idx, field_idx, field_ty } => {
+                let l = ctx.layout ?? fail HostRefusal { text: "${ctx.site}: missing physical variant layout" }
+                let vv = l.shapes[ty.to_u64()].variants
+                let vi = variant_idx.to_u64()
+                if vi >= vv.len() || field_idx >= vv[vi].len() { fail HostRefusal { text: "${ctx.site}: missing inline variant field; a recursive variant requires cell access" } }
+                let offset = vv[vi][field_idx] ?? fail HostRefusal { text: "${ctx.site}: missing physical variant payload offset" }
+                ptr.push(".project::<${rust_bir_place_type(ctx, field_ty)?}>($offset)")
+                ty = field_ty
+            }
+            .Index { index, elem_ty, bounds } => {
+                ptr = rust_bir_indexed_place(ctx, ptr, ty, index, elem_ty, bounds)?
+                ty = elem_ty
+            }
+        }
+    }
+    (ptr, ty)
+}
+
+priv fn rust_bir_slice_sub(ctx: RustBirPlaceCtx, src: u32, start: u32, end: u32, bounds: compiler.Bounds) -> str fails { HostRefusal } {
+    let ty = ctx.f.reg_types[src.to_u64()]
+    let seq = if ctx.types[ty.to_u64()] is .Str { rust_bir_text_reg(ctx, src)? } else { rust_bir_reg(src) }
+    let guard = if bounds is .Proved { "" } else {
+        "if start > end || end > seq.len { blood_trap(${rust_bir_bounds_message(ctx)}); }"
+    }
+    "{ let seq = $seq; let start = ${rust_bir_reg(start)}; let end = ${rust_bir_reg(end)}; $guard seq.sub(start, end) }"
+}
+
+/// Mirrors the compiler's thin-view peel without building an auxiliary type table.
+priv fn rust_bir_thin_depth(types: Vec<compiler.BirTypeNode>, ty: u32, site: str) -> u64 fails { HostRefusal } {
+    let id = ty
+    let depth = 0u64
+    while types[id.to_u64()] is .View { elem } {
+        if rust_bir_wide_view(types, elem) { break }
+        if depth == compiler.MAX_THIN_VIEW_DEPTH { fail HostRefusal { text: "$site: invalid linked thin-view type" } }
+        id = elem
+        depth += 1
+    }
+    depth
+}
+
+/// All operands start as an address of their checked type. To pass a thin view, the
+/// address can itself be the view; to pass a referent by value, load through its views.
+priv fn rust_bir_arg(ctx: RustBirPlaceCtx, a: compiler.BirCallArg, formal_types: Vec<compiler.BirTypeNode>, formal: compiler.BirParam) -> str fails { HostRefusal } {
+    let site = ctx.site
+    let types = ctx.types
+    let (ptr, ty, convention) = match a {
+        .ByValue { convention: .Inout, .. } | .ByPlace { convention: .Move, .. } =>
+            fail HostRefusal { text: "$site: call argument storage contradicts its convention" }
+        .ByValue { reg, convention } => ("r$reg.ptr()", ctx.f.reg_types[reg.to_u64()], convention)
+        .ByPlace { place, convention } => {
+            let (ptr, ty) = rust_bir_place(ctx, place)?
+            (ptr, ty, convention)
+        }
+    }
+    if convention != formal.convention { fail HostRefusal { text: "$site: contradictory linked call parameter convention" } }
+    let formal_node = formal_types[formal.ty.to_u64()]
+    let indirect = rust_bir_indirect(formal_node, convention)
+    if !(convention is .Read) { return if indirect { ptr } else { "$ptr.read()" } }
+    let actual_node = types[ty.to_u64()]
+    if actual_node is .Str && formal_node is .View { elem } && formal_types[elem.to_u64()] is .Str {
+        return rust_bir_text_parts(ptr, types, ty, site)?
+    }
+    if formal_node is .Str && actual_node is .View { elem } && types[elem.to_u64()] is .Str {
+        return "rt::Slot::with(rt::Str::from_view($ptr.read(), ${std.rt.STR_CAP_BORROWED}u64)).ptr()"
+    }
+    let have = rust_bir_thin_depth(types, ty, site)?
+    let want = rust_bir_thin_depth(formal_types, formal.ty, site)?
+    let depth = have + (if indirect { 0u64 } else { 1u64 })
+    if want > depth { fail HostRefusal { text: "$site: read argument cannot reach the linked parameter's view depth" } }
+    for step in want..depth {
+        if step + 1 == depth && formal_node is .Bool { ptr.push(".read_bool()") }
+        else { ptr.push(".read()") }
+    }
+    ptr
+}
+
+priv fn rust_bir_place_type(ctx: RustBirPlaceCtx, ty: u32) -> str fails { HostRefusal } {
+    if ctx.layout is .Some(l) {
+        let id = l.ids[ty.to_u64()]
+        if id == std.u32.MAX { fail HostRefusal { text: "${ctx.site}: missing linked place type $ty" } }
+        return "B2T$id"
+    }
+    rust_bir_type(ctx.types, ty, ctx.site)?
+}
+
+priv fn rust_bir_plain(ctx: RustBirPlaceCtx, ty: u32, effect: str) fails { HostRefusal } {
+    if ctx.layout is .Some(l) {
+        if !l.own[ty.to_u64()] { return }
+    }
+    match ctx.types[ty.to_u64()] {
+        .Unit | .Bool | .Scalar | .View | .Mut | .Slice | .Simd => ()
+        .Array { elem, .. } => rust_bir_plain(ctx, elem, effect)?
+        .Tuple { items } => for item in items { rust_bir_plain(ctx, item, effect)? }
+        _ => fail HostRefusal { text: "${ctx.site}: BIR ownership $effect requires typed ownership glue" }
+    }
+}
+
+priv fn rust_bir_places_inst(mut out: str, ctx: RustBirPlaceCtx, op: compiler.BirOp) -> bool fails { HostRefusal } {
+    let site = ctx.site
+    let types = ctx.types
+    let f = ctx.f
+    let (dst, code) = match op {
+        .Copy { dst, src } => {
+            rust_bir_plain(ctx, f.reg_types[dst.to_u64()], "unannotated copy")?
+            (dst, rust_bir_reg(src))
+        }
+        .LoadPlace { dst, place } => {
+            let (ptr, ty) = rust_bir_place(ctx, place)?
+            rust_bir_plain_place(ctx, place, ty, "unannotated load")?
+            (dst, rust_bir_read_address(ptr, types[ty.to_u64()]))
+        }
+        .StorePlace { place, src } => {
+            let (ptr, ty) = rust_bir_place(ctx, place)?
+            rust_bir_plain_place(ctx, place, ty, "unannotated store")?
+            out.push("            $ptr.write(${rust_bir_reg(src)});\n")
+            return true
+        }
+        .LendPlace { dst, place } => {
+            if rust_bir_text_pair(ctx, place)? is .Some(pair) { (dst, "$pair.read()") }
+            else {
+                let (ptr, ty) = rust_bir_place(ctx, place)?
+                (dst, match types[ty.to_u64()] {
+                    .Slice => "$ptr.read()"
+                    .Str => rust_bir_text_parts(ptr, types, ty, site)?
+                    _ => ptr
+                })
+            }
+        }
+        .SwapPlaces { a, b } => {
+            let (left, ty) = rust_bir_place(ctx, a)?
+            let (right, _) = rust_bir_place(ctx, b)?
+            let swap = if types[ty.to_u64()] is .Bool { "swap_bool" } else { "swap" }
+            out.push("            $left.$swap($right);\n")
+            return true
+        }
+        .CheckBounds { place, index } => {
+            let (ptr, ty) = rust_bir_place(ctx, place)?
+            let len = rust_bir_check_len(ctx, "base", ty)?
+            out.push("            { let base = $ptr; let len = $len; let idx = ${rust_bir_reg(index)}; ${rust_bir_index_guard(rust_bir_bounds_message(ctx), "idx", "len")} }\n")
+            return true
+        }
+        .SliceLen { dst, place } => {
+            let (ptr, _) = rust_bir_place(ctx, place)?
+            (dst, "$ptr.read().len")
+        }
+        .SliceSub { dst, src, start, end, bounds } => (dst, rust_bir_slice_sub(ctx, src, start, end, bounds)?)
+        .TakeSlot { dst, slot } => {
+            rust_bir_plain_place(ctx, compiler.BirPlace { root: slot, projections: [] }, f.slots[slot.to_u64()].ty, "take slot")?
+            (dst, rust_bir_read_address("s$slot", types[f.slots[slot.to_u64()].ty.to_u64()]))
+        }
+        .DropSlot { slot } => {
+            rust_bir_plain_place(ctx, compiler.BirPlace { root: slot, projections: [] }, f.slots[slot.to_u64()].ty, "drop slot")?
+            return true
+        }
+        _ => return false
+    }
+    out.push("            r$dst.ptr().write($code);\n")
+    true
+}
+
+priv fn rust_bir_plain_place(ctx: RustBirPlaceCtx, place: compiler.BirPlace, ty: u32, effect: str) fails { HostRefusal } {
+    if rust_bir_managed_header(ctx.types, ty) && rust_bir_static_place(ctx.f, place) { return }
+    rust_bir_plain(ctx, ty, effect)?
+}
+
+/// A borrowed bit copy must not make an inline string's bytes live in a new home.
+/// Nominal fields need the linked layout before this can be decided recursively.
+priv fn rust_bir_may_hold_inline_text(types: Vec<compiler.BirTypeNode>, ty: u32) -> bool {
+    match types[ty.to_u64()] {
+        .Str | .Struct | .Enum => true
+        .Array { elem, .. } => rust_bir_may_hold_inline_text(types, elem)
+        .Tuple { items } => for item in items { if rust_bir_may_hold_inline_text(types, item) { break true } } else { false }
+        _ => false
+    }
+}
+
+/// A solved ownership row is the instruction, not an annotation to ignore. The native
+/// emitter selects the same row in preference to its legacy op. Loans and ends have no
+/// machine work; plain values do not need retain, clear or conditional destruction.
+priv fn rust_bir_emit_ownership(mut out: str, ctx: RustBirPlaceCtx, op: compiler.OwnershipOp) fails { HostRefusal } {
+    let types = ctx.types
+    let f = ctx.f
+    let site = ctx.site
+    match op {
+        .Read { dst, access, .. } => {
+            let place = compiler.access_place(access)
+            let value = if rust_bir_text_pair(ctx, place)? is .Some(pair) {
+                "rt::Str::from_view($pair.read(), ${std.rt.STR_CAP_BORROWED}u64)"
+            } else {
+                let (ptr, ty) = rust_bir_place(ctx, place)?
+                if types[ty.to_u64()] is .Str { rust_bir_rehome_text(ptr) }
+                else if rust_bir_may_hold_inline_text(types, ty) {
+                    fail HostRefusal { text: "$site: borrowed BIR aggregate requires inline text relocation through its checked layout" }
+                } else { rust_bir_read_address(ptr, types[ty.to_u64()]) }
+            }
+            out.push("            r$dst.ptr().write($value);\n")
+        }
+        .Copy { dst, access } | .Take { dst, access } => {
+            let place = compiler.access_place(access)
+            let (ptr, ty) = rust_bir_place(ctx, place)?
+            rust_bir_plain_place(ctx, place, ty, if op is .Copy { "copy" } else { "take" })?
+            out.push("            r$dst.ptr().write(${rust_bir_read_address(ptr, types[ty.to_u64()])});\n")
+        }
+        .CopyReg { dst, src } => {
+            let reg = compiler.operand_reg(src)
+            if src is .Acquire && !rust_bir_static_header(f, reg) { rust_bir_plain(ctx, f.reg_types[reg.to_u64()], "acquire")? }
+            out.push("            r$dst.ptr().write(${rust_bir_reg(reg)});\n")
+        }
+        .Fill { access, src } | .Replace { access, src } => {
+            let place = compiler.access_place(access)
+            let (ptr, ty) = rust_bir_place(ctx, place)?
+            if src is .Acquire || op is .Replace { rust_bir_plain_place(ctx, place, ty, "fill or replace")? }
+            out.push("            $ptr.write(${rust_bir_reg(compiler.operand_reg(src))});\n")
+        }
+        .Drop { access, .. } => {
+            // Check the projected address even for a plain value: its bounds can trap.
+            let place = compiler.access_place(access)
+            let (ptr, ty) = rust_bir_place(ctx, place)?
+            rust_bir_plain_place(ctx, place, ty, "drop")?
+            out.push("            let _ = $ptr;\n")
+        }
+        .DropValue { src } => {
+            let reg = compiler.operand_reg(src)
+            if src is .Inspect { fail HostRefusal { text: "$site: BIR drop needs an owning use" } }
+            if !rust_bir_static_header(f, reg) { rust_bir_plain(ctx, f.reg_types[reg.to_u64()], "drop value")? }
+        }
+        .ScopeEnd { slots } => for slot in slots {
+            rust_bir_plain_place(ctx, compiler.BirPlace { root: slot, projections: [] }, f.slots[slot.to_u64()].ty, "scope end")?
+        }
+        .Lend | .LendValue | .End => ()
+        .BeginEdit | .CommitEdit => fail HostRefusal { text: "$site: ownership edit requires runtime-cell lowering" }
+    }
+}

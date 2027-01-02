@@ -17,12 +17,23 @@ impl<T> Clone for Buf<T> {
 }
 
 impl<T> Buf<T> {
+    pub fn elem_size(self) -> u64 {
+        std::mem::size_of::<T>() as u64
+    }
+
     pub fn empty() -> Self {
         Self {
             data: P::from_raw(std::ptr::null_mut()),
             len: 0,
             cap: 0,
         }
+    }
+}
+
+impl<T> P<Buf<T>> {
+    pub fn set_len(self, len: u64) {
+        self.project::<u64>(std::mem::offset_of!(Buf<T>, len))
+            .write(len);
     }
 }
 
@@ -37,6 +48,14 @@ pub struct Str {
 }
 
 impl Str {
+    pub fn empty() -> Self {
+        Self {
+            data: P::from_raw(std::ptr::null_mut()),
+            len_word: 0,
+            cap: 0,
+        }
+    }
+
     /// `bytes` is the generated literal's underlying storage including its zero terminator.
     pub fn literal(bytes: &'static [u8]) -> Self {
         Self {
@@ -45,12 +64,55 @@ impl Str {
             cap: 0,
         }
     }
+
+    /// Constructs the three words published by the closed standard runtime.
+    /// The first word of an SSO value is inline bytes, not an exposed address.
+    pub fn from_words(data: u64, len_word: u64, cap: u64, sso_ceil: u64) -> Self {
+        let data = if (cap as i64) < (sso_ceil as i64) {
+            P::from_raw(std::ptr::without_provenance_mut(data as usize))
+        } else {
+            P::from_address(data)
+        };
+        Self {
+            data,
+            len_word,
+            cap,
+        }
+    }
+
+    pub fn from_view(view: Slice<u8>, borrowed_cap: u64) -> Self {
+        Self {
+            data: view.data,
+            len_word: view.len,
+            cap: borrowed_cap,
+        }
+    }
 }
 
 impl P<Str> {
+    pub fn borrow_text(
+        self,
+        sso_ceil: u64,
+        tag_shift: u32,
+        len_mask: u64,
+        borrowed_cap: u64,
+    ) -> Str {
+        let (view, cap) = self.text_parts_with_cap(sso_ceil, tag_shift, len_mask);
+        Str::from_view(view, if cap == 0 { 0 } else { borrowed_cap })
+    }
+
     pub fn text_parts(self, sso_ceil: u64, tag_shift: u32, len_mask: u64) -> Slice<u8> {
+        self.text_parts_with_cap(sso_ceil, tag_shift, len_mask).0
+    }
+
+    pub fn text_parts_with_cap(
+        self,
+        sso_ceil: u64,
+        tag_shift: u32,
+        len_mask: u64,
+    ) -> (Slice<u8>, u64) {
         let cap = self.project::<u64>(16).read();
-        if (cap as i64) < (sso_ceil as i64) {
+        let view = if (cap as i64) < (sso_ceil as i64) {
             Slice {
                 data: self.project(0),
                 len: (cap >> tag_shift) & len_mask,
@@ -61,7 +123,8 @@ impl P<Str> {
                 data: s.data,
                 len: s.len_word,
             }
-        }
+        };
+        (view, cap)
     }
 }
 
@@ -98,6 +161,36 @@ mod tests {
     const MASK: u64 = 31;
 
     #[test]
+    fn buffer_length_write_preserves_address_and_capacity() {
+        let storage = Slot::<[u16; 3]>::uninit();
+        let data = storage.ptr().project::<u16>(0);
+        let handle = Slot::<Buf<u16>>::uninit();
+        let p = handle.ptr();
+        p.write(Buf {
+            data,
+            len: 3,
+            cap: 4,
+        });
+        p.set_len(1);
+        let b = p.read();
+        assert_eq!(b.data.as_raw(), data.as_raw());
+        assert_eq!(b.len, 1);
+        assert_eq!(b.cap, 4);
+    }
+
+    #[test]
+    fn runtime_words_preserve_inline_text_and_the_capacity_tag() {
+        let bytes = u64::from_ne_bytes([b'x', b'y', 0, 0, 0, 0, 0, 0]);
+        let cap = 0x8200_0000_0000_0000;
+        let slot = Slot::with(Str::from_words(bytes, 0, cap, CEIL));
+        let (view, tag) = slot.ptr().text_parts_with_cap(CEIL, SHIFT, MASK);
+        assert_eq!(tag, cap);
+        assert_eq!(view.len, 2);
+        assert_eq!(view.data.read(), b'x');
+        assert_eq!(view.data.element(1).read(), b'y');
+    }
+
+    #[test]
     fn text_parts_use_the_native_inline_storage_and_byte_offsets() {
         use std::mem::{offset_of, size_of};
         assert_eq!(size_of::<Str>(), 24);
@@ -118,5 +211,11 @@ mod tests {
         assert!(!view.utf8_boundary(1));
         assert!(view.utf8_boundary(2));
         assert!(!view.utf8_boundary(3));
+        let marker = 0xb000_0000_0000_0000;
+        let loan = p.borrow_text(CEIL, SHIFT, MASK, marker);
+        assert_eq!(loan.data.as_raw(), view.data.as_raw());
+        assert_eq!(loan.len_word, 2);
+        assert_eq!(loan.cap, marker);
+        assert_eq!(external.ptr().borrow_text(CEIL, SHIFT, MASK, marker).cap, 0);
     }
 }
