@@ -2,7 +2,7 @@
 # Use a private copy of std so probes can exercise sealed intrinsics.
 set -euo pipefail
 source "$(dirname "$0")/steps.sh"
-if (( $# < 4 || $# > 5 )); then echo 'usage: tests_host.sh OFFICIAL_BLOOD BLOOD_BIR PINNED_STD_SOURCE NEW_SCRATCH [memory|platform|trap|borrow|state|cells|argv|raw-slice|parts|atomic-cells]' >&2; exit 2; fi
+if (( $# < 4 || $# > 5 )); then echo 'usage: tests_host.sh OFFICIAL_BLOOD BLOOD_BIR PINNED_STD_SOURCE NEW_SCRATCH [memory|platform|trap|borrow|state|cells|argv|raw-slice|parts|atomic-cells|job]' >&2; exit 2; fi
 probe_args=()
 case ${5:-memory} in
     memory) test_name=host_memory; want=26;;
@@ -15,6 +15,7 @@ case ${5:-memory} in
     raw-slice) test_name=host_raw_slice; want=34;;
     parts) test_name=host_parts; want=35;;
     atomic-cells) test_name=host_atomic_cells; want=36;;
+    job) test_name=host_job_run; want=38;;
     *) echo 'unknown host test' >&2; exit 2;;
 esac
 blood=$(realpath "$1")
