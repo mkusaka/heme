@@ -12,6 +12,15 @@ pub struct Settings {
 
 pub fn make() -> Settings { Settings {} }
 
+@derive(Hash)
+pub struct Choice { value: Option<u32> }
+
+test "an optional field hashes its tag and payload" {
+    assert std.Hash.hash(Choice { value: .None }) == 446184548581385422u64
+    assert std.Hash.hash(Choice { value: .Some(0u32) }) == 11275673213405289299u64
+    assert std.Hash.hash(Choice { value: .Some(17u32) }) == 11257979872286956262u64
+}
+
 test "a generic aggregate preserves its copied defaults" {
     let p = make().pocket
     assert p.seed == "hello"

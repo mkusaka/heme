@@ -3363,6 +3363,10 @@ priv fn trait_ref(mut s:State,f:heme_b2r_wire.Field,place:str,borrowed:bool,a:st
     if ty=="String" {return .Some(if borrowed {"&**$place"}else{"&*$place"})}
     let written=s.source.types[f.ty]
     if written.kind=="path" && declaration_generic(s,written.name) is .Some(_) {return .Some(if borrowed {place.clone()}else{"&$place"})}
+    if a=="Hash" && ty.starts_with("Option<") {
+        if !option_hash_field_supported(s,f.ty) {return bad(mut s,start,end,"Option field lacks exact standard and payload Hash evidence")}
+        return .Some(if borrowed {place.clone()}else{"&$place"})
+    }
     let scalar=["()","bool","u8","u16","u32","u64","i8","i16","i32","i64","f32","f64"]
     if !scalar.any(|t| t==ty) {
         let id=lookup_type(s,ty) ?? return bad(mut s,start,end,"unsupported Blood $a field type $ty")

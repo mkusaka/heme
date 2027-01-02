@@ -8,6 +8,11 @@ priv fn lower_closed_option_none(s:State,owner:heme_b2r_wire.Decl,e:heme_b2r_wir
     let written=if e.kind=="variant" && e.name=="None" {".None"}else{cname(s,e.id) ?? return .None}
     if written!=".None" && written!="Option.None" && written!="std.Option.None" {return .None}
     if !checked_scalar_const_source(s.semantics,owner.origin_file,e.start,e.end,written) {return .None}
+    let _=checked_option_nominal(s) ?? return .None
+    .Some("None")
+}
+
+priv fn checked_option_nominal(s:State) -> Option<heme_b2r_wire.Decl> {
     let id=lookup_exact(s,"std.Option") ?? return .None
     let d=s.source.declarations[id]
     let h=checked_nominal_header(s.semantics,d.origin_file,full_name(d),d.origin_start,d.origin_end) ?? return .None
@@ -17,5 +22,5 @@ priv fn lower_closed_option_none(s:State,owner:heme_b2r_wire.Decl,e:heme_b2r_wir
        h.variants[1].name!="Some" || d.variants[1].name!="Some" || h.variants[1].fields.len()!=1 || d.variants[1].fields.len()!=1 ||
        h.variants[1].fields[0].ty!=d.generic_params[0].name {return .None}
     for i in 0..2 {if h.variants[i].private_variant || d.variants[i].private_variant || d.variants[i].has_attrs {return .None}}
-    .Some("None")
+    .Some(d.clone())
 }
