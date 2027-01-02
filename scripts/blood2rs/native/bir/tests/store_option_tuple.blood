@@ -1,0 +1,34 @@
+namespace probe;
+
+@inline(never)
+fn qualify(word: str) -> Option<(str, u16)> {
+    if word.len() == 0u64 { return .None }
+    .Some((word.clone(), 3u16))
+}
+
+@inline(never)
+fn sum(words: Vec<str>) -> u8 {
+    let result = 0u8
+    for i in 0u64..words.len() {
+        let entry: str = words[i]
+        let .Some((value, weight)) = qualify(entry) else { continue }
+        result += value.byte(0u64) + weight.to_u8()
+    }
+    result
+}
+
+@inline(never)
+fn long_word(first: u32) -> str {
+    let prefix = std.text.from_scalar(first)
+    "${prefix}bcdefghijklmnopqrstuvwxyz0123456789"
+}
+
+pub fn main() -> u8 {
+    let words: Vec<str> = []
+    words.push("")
+    words.push(long_word((65u32).black_box()))
+    if words[1u64].len() <= 23u64 { return 1u8 }
+    let result = sum(words)
+    if words[1u64].byte(0u64) != 65u8 { return 2u8 }
+    result
+}
