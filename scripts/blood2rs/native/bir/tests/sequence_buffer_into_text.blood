@@ -1,0 +1,22 @@
+namespace probe;
+
+@inline(never)
+fn repeat(text: str, count: u64) -> str { std.text.repeat(text, count) }
+
+@inline(never)
+fn remove_x(text: str) -> str { std.text.replace(text, "x", "") }
+
+pub fn main() -> u8 {
+    let before = std.perf.heap_allocs()
+    let tiled = repeat("abc", 9)
+    if tiled != "abcabcabcabcabcabcabcabcabc" { return 1 }
+    if std.perf.heap_allocs() != before + 1 { return 5 }
+    let wide = repeat("λ", 14)
+    if wide != "λλλλλλλλλλλλλλ" { return 2 }
+    if std.perf.heap_allocs() != before + 2 { return 6 }
+    let empty = remove_x("xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx")
+    if empty != "" { return 3 }
+    let kept = remove_x("xαxβx")
+    if kept != "αβ" { return 4 }
+    tiled.len().to_u8() + wide.len().to_u8() + kept.len().to_u8()
+}
