@@ -90,6 +90,12 @@ impl Str {
 }
 
 impl P<Str> {
+    /// Updates only the length word of a checked non-inline string header.
+    pub fn set_len(self, len: u64) {
+        self.project::<u64>(std::mem::offset_of!(Str, len_word))
+            .write(len);
+    }
+
     pub fn borrow_text(
         self,
         sso_ceil: u64,
@@ -129,6 +135,41 @@ impl P<Str> {
 }
 
 impl Slice<u8> {
+    /// Matches the native unchecked little-endian inline packer. Loads stay
+    /// within the checked byte extent, even for null empty slices and tails.
+    #[inline(always)]
+    pub fn try_pack_sso_le(self, tag_base: u64, sso_ceil: u64) -> Option<Str> {
+        let len = usize::try_from(self.len).ok()?;
+        let p = self.data;
+        let load32 = |at| u64::from(u32::from_le(p.project::<u32>(at).read()));
+        let load64 = |at| u64::from_le(p.project::<u64>(at).read());
+        let (first, second, tail) = match len {
+            0 => (0, 0, 0),
+            1 => (u64::from(p.read()), 0, 0),
+            2..=3 => {
+                let low = u64::from(u16::from_le(p.project::<u16>(0).read()));
+                let high = if len == 3 {
+                    u64::from(p.element(2).read()) << 16
+                } else {
+                    0
+                };
+                (low | high, 0, 0)
+            }
+            4..=7 => (load32(0) | (load32(len - 4) << (8 * (len - 4))), 0, 0),
+            8 => (load64(0), 0, 0),
+            9..=15 => (load64(0), load64(len - 8) >> (8 * (16 - len)), 0),
+            16 => (load64(0), load64(8), 0),
+            17..=23 => (load64(0), load64(8), load64(len - 8) >> (8 * (24 - len))),
+            _ => return None,
+        };
+        Some(Str::from_words(
+            first,
+            second,
+            tail | ((tag_base | self.len) << 56),
+            sso_ceil,
+        ))
+    }
+
     pub fn byte_eq(self, other: Self) -> bool {
         if self.len != other.len {
             return false;
@@ -154,11 +195,40 @@ impl Slice<u8> {
 #[cfg(test)]
 mod tests {
     use super::{Buf, Str};
-    use crate::Slot;
+    use crate::{P, Slice, Slot};
 
     const CEIL: u64 = 0xa000_0000_0000_0000;
     const SHIFT: u32 = 56;
     const MASK: u64 = 31;
+
+    #[test]
+    fn unchecked_inline_pack_preserves_all_bytes_tags_and_zero_padding() {
+        let input = std::array::from_fn::<_, 24, _>(|i| 0x80 + i as u8);
+        for len in 0..=23 {
+            let data = if len == 0 {
+                P::from_raw(std::ptr::null_mut())
+            } else {
+                // An unaligned suffix that ends exactly at the array boundary.
+                P::from_raw(input.as_ptr().wrapping_add(24 - len).cast_mut())
+            };
+            let bytes = Slice { data, len: len as u64 };
+            let packed = bytes.try_pack_sso_le(0x80, CEIL).unwrap();
+            let mut expected = [0u8; 24];
+            expected[..len].copy_from_slice(&input[24 - len..]);
+            expected[23] = 0x80 | len as u8;
+            assert_eq!(
+                (packed.data.as_raw().addr() as u64).to_le_bytes(),
+                expected[0..8]
+            );
+            assert_eq!(packed.len_word.to_le_bytes(), expected[8..16]);
+            assert_eq!(packed.cap.to_le_bytes(), expected[16..24]);
+        }
+        let beyond_inline = Slice {
+            data: P::from_raw(std::ptr::null_mut()),
+            len: 24,
+        };
+        assert!(beyond_inline.try_pack_sso_le(0x80, CEIL).is_none());
+    }
 
     #[test]
     fn buffer_length_write_preserves_address_and_capacity() {
@@ -176,6 +246,23 @@ mod tests {
         assert_eq!(b.data.as_raw(), data.as_raw());
         assert_eq!(b.len, 1);
         assert_eq!(b.cap, 4);
+    }
+
+    #[test]
+    fn heap_text_tail_move_keeps_the_address_and_capacity() {
+        let bytes = Slot::with(*b"abcdef__");
+        let data = bytes.ptr().project::<u8>(0);
+        let home = Slot::with(Str {
+            data,
+            len_word: 3,
+            cap: 8,
+        });
+        crate::memory::move_bytes(data.expose_address(), 3, data.expose_address(), 1, 4);
+        home.ptr().set_len(7);
+        let header = home.ptr().read();
+        assert_eq!(bytes.ptr().read(), *b"abcbcde_");
+        assert_eq!(header.data.as_raw(), data.as_raw());
+        assert_eq!((header.len_word, header.cap), (7, 8));
     }
 
     #[test]

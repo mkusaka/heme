@@ -1,4 +1,4 @@
-/// Allocating text operations delegate to the corresponding closed Blood runtime units.
+/// Allocating text operations delegate to the corresponding checked Blood runtime units.
 namespace blood.drive;
 
 priv fn rust_bir_runtime_text_arg(c: RustBirPlaceCtx, reg: u32) -> str fails { HostRefusal } {
@@ -8,47 +8,39 @@ priv fn rust_bir_runtime_text_arg(c: RustBirPlaceCtx, reg: u32) -> str fails { H
     "rt::Slot::with(rt::Str::from_view($pair, ${std.rt.STR_CAP_BORROWED}u64)).ptr()"
 }
 
-/// Value result of a runtime-backed text op. `site` is the Rust expression for the
-/// original BIR caller site, not an invented token or a callee-local location.
+priv fn rust_bir_text_product(mut work: RustBirWork, prog: blood.query.ClosedBundle, c: RustBirPlaceCtx, key: str, args: Vec<RustBirSequenceParam>) -> str fails { HostRefusal } {
+    let (sym, row, ret) = rust_bir_sequence_signature(prog, mut work, key, args, c.site)?
+    if !(prog.units[row].unit.unit.types[ret.to_u64()] is .Str) {
+        fail HostRefusal { text: "${c.site}: contradictory text runtime return type $key" }
+    }
+    sym
+}
+
+priv fn rust_bir_text_copy_product(mut work: RustBirWork, prog: blood.query.ClosedBundle, c: RustBirPlaceCtx) -> str fails { HostRefusal } {
+    rust_bir_text_product(mut work, prog, c, "std.rt.str_copy_bytes", [.Word, .Word, .Word])?
+}
+
+/// `site` points to the original checked caller location. An owning slice calls
+/// the same runtime as the native emitter even when its bounds are proved.
 priv fn rust_bir_text_runtime_value(prog: blood.query.ClosedBundle, mut work: RustBirWork, c: RustBirPlaceCtx, op: compiler.BirOp, site: str) -> Option<(u32, str)> fails { HostRefusal } {
     match op {
         .StrConcat { dst, lhs, rhs } => {
-            let join = rust_bir_runtime_name(prog, mut work, "std.rt.str_join", c.site)?
+            let join = rust_bir_text_product(mut work, prog, c, "std.rt.str_join", [.TextRead, .TextRead, .Word])?
             .Some((dst, "$join(${rust_bir_runtime_text_arg(c, lhs)?}, ${rust_bir_runtime_text_arg(c, rhs)?}, $site)"))
         }
         .StrFromChar { dst, src } => {
-            let char_fn = rust_bir_runtime_name(prog, mut work, "std.rt.str_char", c.site)?
+            if !(c.types[c.f.reg_types[src.to_u64()].to_u64()] is .Scalar { scalar: .U32 }) {
+                fail HostRefusal { text: "${c.site}: checked BIR StrFromChar needs a u32 code point" }
+            }
+            let char_fn = rust_bir_text_product(mut work, prog, c, "std.rt.str_char", [.CodePoint, .Word])?
             .Some((dst, "$char_fn(${rust_bir_reg(src)}, $site)"))
         }
-        .StrFromUtf8Unchecked { dst, src } => {
-            let copy_bytes = rust_bir_runtime_name(prog, mut work, "std.rt.str_copy_bytes", c.site)?
-            .Some((dst, "{ let seq = ${rust_bir_reg(src)}; $copy_bytes(seq.data.expose_address(), seq.len, $site) }"))
-        }
         .StrSlice { dst, src, start, end, .. } if c.types[c.f.reg_types[dst.to_u64()].to_u64()] is .Str => {
-            let own = c.f.counted ?? fail HostRefusal { text: "${c.site}: missing solved BIR ownership" }
+            let .Some(own) = c.f.counted else { fail HostRefusal { text: "${c.site}: missing solved BIR ownership" } }
             let borrowed = if own.regs[dst.to_u64()].borrowed { "true" } else { "false" }
-            let slice = rust_bir_runtime_name(prog, mut work, "std.rt.str_slice_v2", c.site)?
+            let slice = rust_bir_text_product(mut work, prog, c, "std.rt.str_slice_v2", [.TextRead, .Word, .Word, .Flag, .Word])?
             .Some((dst, "$slice(${rust_bir_runtime_text_arg(c, src)?}, ${rust_bir_reg(start)}, ${rust_bir_reg(end)}, $borrowed, $site)"))
         }
         _ => .None
     }
-}
-
-/// The empty destination move avoids allocation even when the source owns a heap
-/// block. For the other cases Blood's append helper keeps or grows the destination.
-priv fn rust_bir_text_push(prog: blood.query.ClosedBundle, mut work: RustBirWork, c: RustBirPlaceCtx, place: compiler.BirPlace, src: u32, info: compiler.InstOwnership, site: str) -> str fails { HostRefusal } {
-    let (ptr, _) = rust_bir_place(c, place)?
-    let push = rust_bir_runtime_name(prog, mut work, "std.rt.str_push_bytes", c.site)?
-    let parts = rust_bir_text_reg(c, src)?
-    let body = "let bytes = $parts; home.write($push(home.expose_address(), bytes.data.expose_address(), bytes.len, $site));"
-    let own = c.f.counted ?? fail HostRefusal { text: "${c.site}: missing solved BIR ownership" }
-    let ty = c.f.reg_types[src.to_u64()]
-    if !(c.types[ty.to_u64()] is .Str && !own.regs[src.to_u64()].borrowed && info.single_use_dead.contains(src)) {
-        return "{ let home = $ptr; $body }"
-    }
-    let drop = rust_bir_drop_header(prog, mut work, c.types, ty, "r$src.ptr()", c.site)?
-    let moved = rust_bir_clear_header_reg(c, own, src)
-    let empty_sso = compiler.SSO_TAG_BASE << compiler.SSO_TAG_SHIFT
-    let ceil = std.rt.SSO_CEIL
-    "{ let home = $ptr; let dest = home.read(); let value = ${rust_bir_reg(src)}; if ((dest.len_word | dest.cap) == 0 || dest.cap == ${empty_sso}u64) && ((value.cap as i64) < (${ceil}u64 as i64) || (value.cap as i64) >= 0) { home.write(value); } else { $body $drop } $moved }"
 }
