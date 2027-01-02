@@ -2983,6 +2983,7 @@ pub struct HeaderReceipt {
     pub sig_hash:str
     pub def_hash:str
     pub generic_count:u64
+    pub trait_generics:Option<Vec<NominalGeneric>>=.None
     pub params:Vec<HeaderParam>=[]
     pub result:str=""
     pub needs:Vec<HeaderPath>=[]
@@ -3100,8 +3101,12 @@ priv fn header_row(v:std.json.Value,file:str,src:str) -> Option<HeaderReceipt> {
         for x in items {out.push(x.as_u64() ?? return .None)}
         defaults=.Some(out)
     }
+    let count=jnum(v,"generic_count") ?? return .None
+    let trait_generics:Option<Vec<NominalGeneric>>=if kind=="trait" {
+        nominal_generic_rows(v,count,jnum(v,"type_count") ?? return .None)
+    }else{.None}
     .Some(HeaderReceipt{file:file.clone(),caller:who,kind,start,end,id_hi:jnum(v,"id_hi") ?? return .None,id_lo:jnum(v,"id_lo") ?? return .None,
-        sig_hash:jstr(v,"sig_hash"),def_hash:jstr(v,"def_hash"),generic_count:jnum(v,"generic_count") ?? return .None,
+        sig_hash:jstr(v,"sig_hash"),def_hash:jstr(v,"def_hash"),generic_count:count,trait_generics,
         params:header_params(v) ?? return .None,result,needs:header_paths(v,"needs") ?? return .None,
         fails:header_paths(v,"fails") ?? return .None,foreign:header_bool(v,"foreign"),
         capability:jnum(v,"capability"),service_shareable:header_bool(v,"service_shareable"),default_ops:defaults,
