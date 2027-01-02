@@ -2,7 +2,7 @@
 
 This is an independent route from the Surface/facts converter. It patches a **copy** of the pinned 0.0.28 compiler and runs the normal check, instance selection and link close. The hook at the bankless `--emit-ir` emission point substitutes a Rust writer, not a wrapper or a mixed Rust/LLVM executable. It never uses the Python converter or emits an unsupported operation as a stub. Plain invocations of the patched compiler retain the upstream emission path.
 
-The public command is [`blood2rs convert PROJECT --entry NAME --out DIR --build`](../README.md#convert-a-blood-project). The shell wrappers below are lower-level development probes, not part of that command. `build.sh` prepares the compiler, matching std store, and runtime bundle in one step.
+The public command is [`blood2rs convert PROJECT --entry NAME --out DIR --build`](../README.md#convert-a-blood-project). The shell wrappers below are lower-level development probes, not part of that command. `build.sh` prepares the compiler, matching std store, and runtime bundle in one step. For a compiler already published from this exact revision, append `--reuse /absolute/blood-bir` to skip bootstrapping it and seal the store for that binary image.
 
 Build the compiler once in scratch, or reuse a compiler built from the same revision. On the shared Mac set `BLOOD_BIR_HEAVY` for the wrappers to schedule individual build steps; do not wrap the entire suite in another slot.
 
