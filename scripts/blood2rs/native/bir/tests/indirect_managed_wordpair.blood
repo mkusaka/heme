@@ -1,0 +1,37 @@
+namespace probe;
+
+enum Chain {
+    End,
+    Code { number: u64 },
+    Node { head: u64, tail: Chain },
+}
+
+@inline(never)
+fn code(value: Chain) -> u64 {
+    match value {
+        .End => 0u64,
+        .Code { number } => number,
+        .Node { head, tail } => head + code(tail),
+    }
+}
+
+@inline(never)
+fn sum(left: str, move owned: Chain, right: str, mut written: u8) -> u8 {
+    written = left.byte(0u64)
+    (left.len() + code(owned) + right.len()).to_u8()
+}
+
+@inline(never)
+fn call_with_view(body: fn(str, move Chain, str, mut u8) -> u8, move owned: Chain, left_index: u64, right_index: u64) -> u8 {
+    let labels: [view str; 3] = ["A", "BC", "DEF"]
+    let written = 0u8
+    let n = body(labels[left_index], move owned, labels[right_index], mut written)
+    n + written
+}
+
+pub fn main() -> u8 needs { std.sys.Env } {
+    let bounds = std.sys.Env.arg(0u64) is .Some
+    let right_index = if bounds { 3u64 } else { 2u64 }
+    let owned = Chain.Node { head: std.u64.black_box(7u64), tail: Chain.Code { number: 5u64 } }
+    call_with_view(sum, move owned, std.u64.black_box(1u64), std.u64.black_box(right_index))
+}

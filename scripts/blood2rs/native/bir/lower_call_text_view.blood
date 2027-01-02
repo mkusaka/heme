@@ -26,8 +26,8 @@ priv fn rust_bir_call_text_depth(c: RustBirPlaceCtx, ty: u32) -> Option<u64> fai
 
 /// Return the typed pointer to the staged argument, or leave an ordinary
 /// argument to the linked place ABI. Thin views are followed to the wide pair.
-priv fn rust_bir_stage_call_text(mut setup: str, c: RustBirPlaceCtx, arg: compiler.BirCallArg, param: compiler.BirParam, formal: compiler.BirTypeNode, index: u64) -> Option<str> fails { HostRefusal } {
-    if !(param.convention is .Read) || !(formal is .Str) { return .None }
+priv fn rust_bir_stage_call_text(mut setup: str, c: RustBirPlaceCtx, arg: compiler.BirCallArg, convention: compiler.ParamConvention, formal: compiler.BirTypeNode, index: u64) -> Option<str> fails { HostRefusal } {
+    if !(convention is .Read) || !(formal is .Str) { return .None }
     let (ptr, depth) = match arg {
         .ByValue { reg, convention: .Read } => {
             let .Some(n) = rust_bir_call_text_depth(c, c.f.reg_types[reg.to_u64()])? else { return .None }
