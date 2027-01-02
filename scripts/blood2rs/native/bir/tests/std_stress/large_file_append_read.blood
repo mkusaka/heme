@@ -1,0 +1,20 @@
+namespace probe;
+
+fn pattern(i: u64) -> u8 {
+    ((i ^ (i >> 8u64) ^ (i >> 16u64)) % 251u64).to_u8()
+}
+
+pub fn main() -> u8 needs { std.sys.Fs } {
+    let size = (2_097_283u64).black_box()
+    let bytes: Vec<u8> = Vec.with_capacity(size)
+    for i in 0u64..size { bytes.push(pattern(i)) }
+    std.sys.Fs.write_atomic("large-pattern.bin", bytes) ?? return 1u8
+
+    let got = std.bytes.Bytes.with_capacity(31u64)
+    for i in 0u64..31u64 { got.push_byte((255u64 - i).to_u8()) }
+    std.sys.Fs.read_into("large-pattern.bin", mut got) ?? return 2u8
+    if got.len() != size + 31u64 { return 3u8 }
+    for i in 0u64..31u64 { if got.byte(i) != (255u64 - i).to_u8() { return 4u8 } }
+    for i in 0u64..size { if got.byte(i + 31u64) != pattern(i) { return 5u8 } }
+    54u8
+}
