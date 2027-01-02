@@ -1,0 +1,26 @@
+namespace probe;
+
+@inline(never)
+fn compare16(input: [u8; 32], start: u64, needle: u8) -> u32 {
+    (std.simd.u8x16.load(input, start) == std.simd.u8x16.splat(needle)).bitmask()
+}
+
+@inline(never)
+fn compare32(input: [u8; 32], needle: u8) -> u32 {
+    (std.simd.u8x32.load(input, 0u64) == std.simd.u8x32.splat(needle)).bitmask()
+}
+
+pub fn main() -> u8 {
+    let input: [u8; 32] = [
+        0u8, 0x80u8, 0xffu8, 0x80u8, 254u8, 5u8, 6u8, 0x80u8,
+        8u8, 9u8, 254u8, 11u8, 0x80u8, 13u8, 14u8, 0xffu8,
+        3u8, 17u8, 0xffu8, 19u8, 20u8, 21u8, 22u8, 23u8,
+        0x80u8, 0xffu8, 26u8, 27u8, 28u8, 29u8, 0x80u8, 0xffu8,
+    ]
+    if compare16(input, std.u64.black_box(0u64), 0x80u8) != 0x108au32 { return 1u8 }
+    if compare16(input, std.u64.black_box(16u64), 0xffu8) != 0x8204u32 { return 2u8 }
+    if compare16(input, std.u64.black_box(1u64), 254u8) != 0x0208u32 { return 3u8 }
+    if compare16(input, std.u64.black_box(16u64), 0u8) != 0u32 { return 4u8 }
+    if compare32(input, 0xffu8) != 0x82048004u32 { return 5u8 }
+    117u8
+}

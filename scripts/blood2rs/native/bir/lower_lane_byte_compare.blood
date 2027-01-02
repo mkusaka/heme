@@ -1,0 +1,22 @@
+/// Compare 16 byte lanes as two initialized words, without changing their ABI.
+namespace blood.drive;
+
+priv fn rust_bir_lane_byte_eq(mut data: RustBirLayouts, v: u32, result_ty: u32, p: RustBirLanes,
+    q: RustBirLanes, op: compiler.BirBinOp, lhs: u32, rhs: u32, scalar_rhs: bool, site: str,
+) -> Option<str> fails { HostRefusal } {
+    if scalar_rhs || !(op is .Eq) || p.mask || !q.mask || p.count != 16u32 || !(p.lane is .U8) { return .None }
+    let m = data.tables.module
+    let input = compiler.type_layout(m, mut data.memo, v) ?? fail HostRefusal { text: "$site: missing byte-vector layout" }
+    let output = compiler.type_layout(m, mut data.memo, result_ty) ?? fail HostRefusal { text: "$site: missing byte-vector comparison mask layout" }
+    if input.size != 16u64 || output.size != 16u64 { return .None }
+    let code = rust_bir_blank_aggregate(mut data, result_ty, false, site)?
+    // Both operands are complete byte vectors. Each comparison initializes one
+    // boolean byte with its canonical encoding; no padding or alignment changes.
+    code.push("let left = ${rust_bir_reg(lhs)}; let right = ${rust_bir_reg(rhs)}; ")
+    code.push("let a = rt::read_field::<_, [u64; 2]>(&left, 0); let b = rt::read_field::<_, [u64; 2]>(&right, 0); ")
+    // Within each byte the masked sum is at most 254, so an adjacent
+    // lane never sees a carry. The high bit is clear precisely for zero.
+    // The shift leaves 0 or 1 in each byte, independent of word endianness.
+    code.push("let mask: [u64; 2] = core::array::from_fn(|i| { let different = a[i] ^ b[i]; let low = 0x7f7f_7f7f_7f7f_7f7fu64; let nonzero = (different & low).wrapping_add(low) | different; (!nonzero & 0x8080_8080_8080_8080u64) >> 7 }); rt::write_field(&mut result, 0, mask); result }")
+    .Some(move code)
+}
