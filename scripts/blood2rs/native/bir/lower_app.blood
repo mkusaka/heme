@@ -1,7 +1,10 @@
 /// Assemble bounded source modules without splitting a BIR function or changing linkage.
 namespace blood.drive;
 
-priv const RUST_BIR_MODULE_BYTES: u64 = 262144u64
+// Each module imports the shared checked layouts and closed function names. Tiny
+// shards multiply rustc's glob resolution work without adding useful codegen
+// partitioning once the number of modules already exceeds the codegen-unit count.
+priv const RUST_BIR_MODULE_BYTES: u64 = 1048576u64
 
 /// The enclosing function comment names the file and function. Keep the instruction's
 /// own line/column (or unresolved origin id) without repeating the full label on every line.
