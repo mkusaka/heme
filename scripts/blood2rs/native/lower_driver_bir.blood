@@ -13,6 +13,15 @@ priv struct ConvertBirNative {
 }
 @derive(std.Json)
 priv struct ConvertBirCompilerRefusal {route:str,ok:bool,error:str,message:str}
+@derive(std.Json)
+priv struct ConvertBirCargoTarget {name:str,kind:Vec<str>,src_path:str}
+@derive(std.Json)
+priv struct ConvertBirCargoEvent {
+    reason:str
+    target:Option<ConvertBirCargoTarget>=.None
+    executable:Option<str>=.None
+    success:Option<bool>=.None
+}
 
 /// Preserve the exact compiler diagnostic, without fabricating source spans
 /// or treating crashes, truncated output or other subprocess errors as BIR.
@@ -221,6 +230,35 @@ fn main() {
     convert_bir_write("$out/build.rs",build)?
 }
 
+/// A Cargo target/profile setting can change the artifact subdirectory.
+/// Require the actual executable receipt for our bin, not a guessed path.
+priv fn convert_bir_cargo_binary(out:str,main_path:str,output:str) -> str needs {std.sys.Fs} fails {ConvertFault} {
+    let binary:Option<str>=.None
+    let finished=false
+    for line in std.text.split_views(output,"\n") {
+        if line=="" {continue}
+        if finished {fail convert_fault("unexpected output after Cargo's build-finished receipt")}
+        let event=(try std.json.decode<ConvertBirCargoEvent>(line)).ok() ?? fail convert_fault("invalid Cargo build receipt")
+        if event.reason=="build-finished" {
+            if event.success!=.Some(true) {fail convert_fault("Cargo did not report a successful build")}
+            finished=true
+        }else if event.reason=="compiler-artifact" && event.executable is .Some(path) && event.target is .Some(target) {
+            if target.name=="blood2rs-output" && target.kind==["bin"] && target.src_path==main_path {
+                if binary is .Some(_) {fail convert_fault("Cargo reported more than one executable for the generated crate")}
+                binary=.Some(path.clone())
+            }
+        }
+    }
+    if !finished {fail convert_fault("missing Cargo build-finished receipt")}
+    let path=binary ?? fail convert_fault("Cargo did not report an executable for $main_path")
+    if !path.starts_with("$out/target/") || (try std.sys.Fs.resolve(path)).ok()!=.Some(path.clone()) {
+        fail convert_fault("Cargo reported an executable outside the owned target tree: $path")
+    }
+    let stat=std.sys.Fs.lstat(path) ?? fail convert_fault("Cargo executable is missing: $path")
+    if !(stat.kind is .File) || stat.len==0u64 || (stat.mode & 73u16)==0u16 {fail convert_fault("invalid Cargo host executable: $path")}
+    path.clone()
+}
+
 priv fn convert_bir_project(options:ConvertOptions) -> u8 needs {std.sys.Fs,std.sys.Process,std.sys.Env,std.sys.Stdio} fails {ConvertFault} {
     if options.entry.starts_with("-") {fail convert_fault("entry cannot be a compiler option")}
     let target=convert_bir_host_target()?
@@ -291,10 +329,9 @@ priv fn convert_bir_project(options:ConvertOptions) -> u8 needs {std.sys.Fs,std.
     convert_bir_write("$out/Cargo.toml",manifest)?
     if options.build {
         let cargo=convert_tool("BLOOD2RS_CARGO","cargo")?
-        let _=convert_bir_step(cargo,out,["build","--offline","--manifest-path","$out/Cargo.toml","--target-dir","$out/target"])?
-        let binary="$out/target/debug/blood2rs-output"
-        let stat=std.sys.Fs.lstat(binary) ?? fail convert_fault("Cargo did not publish a host executable at $binary")
-        if !(stat.kind is .File) || stat.len==0u64 || (stat.mode & 73u16)==0u16 {fail convert_fault("invalid Cargo host executable: $binary")}
+        let cargo_output=convert_bir_step(cargo,out,["build","--offline","--message-format=json-render-diagnostics","--manifest-path","$out/Cargo.toml","--target-dir","$out/target"])?
+        let binary=convert_bir_cargo_binary(out,main_path,cargo_output)?
+        convert_bir_write("$out/cargo-build.jsonl",cargo_output)?
         std.sys.Stdio.eprintln("built $binary")
     }
     std.sys.Stdio.eprintln("converted ${report.entry} (${report.emitted}/${report.closed} emitted/closed units; ${report.view_clones} view clones) to $out")

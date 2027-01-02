@@ -51,6 +51,7 @@ git -C "$work/reference-src" init -q
 cd "$work/clean"
 "$front" convert "$project" --entry probe.main --out "$work/cargo with spaces" --build
 binary="$work/cargo with spaces/target/debug/blood2rs-output"
+grep -F '"reason":"build-finished"' "$work/cargo with spaces/cargo-build.jsonl" > /dev/null
 ref_rc=0 rs_rc=0
 "$work/reference" > "$work/ref.out" 2> "$work/ref.err" || ref_rc=$?
 "$binary" > "$work/rs.out" 2> "$work/rs.err" || rs_rc=$?
@@ -146,6 +147,13 @@ if [[ -s "$work/relocated cargo/macos-sdk-root.txt" ]]; then
     fi
     grep -F 'Cargo SDK root must match the checked native link receipt' "$work/wrong-sdk.log"
 fi
+
+if BLOOD2RS_CARGO=/usr/bin/true "$front" convert "$project" --entry probe.main --out "$work/no-cargo-receipt" --build > "$work/no-cargo-receipt.log" 2>&1; then
+    echo 'expected refusal: Cargo succeeded without producing a build receipt or executable' >&2
+    exit 1
+fi
+grep -F 'missing Cargo build-finished receipt' "$work/no-cargo-receipt.log"
+[[ -f $work/no-cargo-receipt/Cargo.toml && ! -e $work/no-cargo-receipt/cargo-build.jsonl && ! -e $work/no-cargo-receipt/target ]]
 
 if "$front" convert "$project" --entry no_such_entry.main --out "$work/unknown" --build > "$work/unknown.log" 2>&1; then
     echo 'expected refusal: nonexistent compiler entry' >&2
