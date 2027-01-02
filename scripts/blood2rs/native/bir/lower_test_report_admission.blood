@@ -1,4 +1,4 @@
-/// Classify a large report selection with the checked emitter before compiling it.
+/// Classify the affected test bodies after a checked report render refuses.
 /// The driver re-closes the supported test IDs; it never edits the dispatcher.
 namespace blood.drive;
 
