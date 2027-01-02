@@ -45,7 +45,6 @@ priv fn rust_bir_calls_inst(mut out: str, mut work: RustBirWork, prog: blood.que
             out.push("            r$dst.ptr().write($text);\n")
             true
         }
-        .ContractBegin | .ContractEnd => true // Counted budgets are not admitted by this backend yet.
         _ => false
     }
 }

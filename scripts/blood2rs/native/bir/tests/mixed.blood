@@ -1,0 +1,38 @@
+namespace probe;
+
+struct Meter {
+    total: u8,
+    samples: (u8, u8),
+}
+
+enum Outcome {
+    Mismatch,
+    Match { payload: (u8, u8) },
+}
+
+@inline(never)
+fn add_to(mut count: u8, delta: u8) { count = count + delta }
+
+@inline(never)
+fn summarize(mut meter: Meter, label: view str, data: buf<u8>) -> Outcome {
+    if label != "café" { return .Mismatch }
+    let count = data.len().to_u8()
+    add_to(mut meter.total, label.len().to_u8() + count)
+    let (left, right) = meter.samples
+    meter.samples = (left + meter.total, right + count)
+    .Match { payload: meter.samples }
+}
+
+pub fn main() -> u8 {
+    let meter = Meter { total: 10u8, samples: (2u8, 3u8) }
+    let data = std.buf.new<u8>()
+    std.buf.push(mut data, 7u8)
+    std.buf.push(mut data, 9u8)
+    match summarize(mut meter, "café", data) {
+        .Mismatch => 1u8,
+        .Match { payload } => {
+            let (left, right) = payload
+            meter.total + left + right
+        }
+    }
+}

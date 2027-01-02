@@ -17,6 +17,10 @@ impl<T> Clone for Buf<T> {
 }
 
 impl<T> Buf<T> {
+    pub fn elem_size(self) -> u64 {
+        std::mem::size_of::<T>() as u64
+    }
+
     pub fn empty() -> Self {
         Self {
             data: P::from_raw(std::ptr::null_mut()),
@@ -44,12 +48,35 @@ pub struct Str {
 }
 
 impl Str {
+    pub fn empty() -> Self {
+        Self {
+            data: P::from_raw(std::ptr::null_mut()),
+            len_word: 0,
+            cap: 0,
+        }
+    }
+
     /// `bytes` is the generated literal's underlying storage including its zero terminator.
     pub fn literal(bytes: &'static [u8]) -> Self {
         Self {
             data: P::from_raw(bytes.as_ptr().cast_mut()),
             len_word: (bytes.len() - 1) as u64,
             cap: 0,
+        }
+    }
+
+    /// Constructs the three words published by the closed standard runtime.
+    /// The first word of an SSO value is inline bytes, not an exposed address.
+    pub fn from_words(data: u64, len_word: u64, cap: u64, sso_ceil: u64) -> Self {
+        let data = if (cap as i64) < (sso_ceil as i64) {
+            P::from_raw(std::ptr::without_provenance_mut(data as usize))
+        } else {
+            P::from_address(data)
+        };
+        Self {
+            data,
+            len_word,
+            cap,
         }
     }
 
@@ -70,14 +97,22 @@ impl P<Str> {
         len_mask: u64,
         borrowed_cap: u64,
     ) -> Str {
-        let cap = self.project::<u64>(16).read();
-        let view = self.text_parts(sso_ceil, tag_shift, len_mask);
+        let (view, cap) = self.text_parts_with_cap(sso_ceil, tag_shift, len_mask);
         Str::from_view(view, if cap == 0 { 0 } else { borrowed_cap })
     }
 
     pub fn text_parts(self, sso_ceil: u64, tag_shift: u32, len_mask: u64) -> Slice<u8> {
+        self.text_parts_with_cap(sso_ceil, tag_shift, len_mask).0
+    }
+
+    pub fn text_parts_with_cap(
+        self,
+        sso_ceil: u64,
+        tag_shift: u32,
+        len_mask: u64,
+    ) -> (Slice<u8>, u64) {
         let cap = self.project::<u64>(16).read();
-        if (cap as i64) < (sso_ceil as i64) {
+        let view = if (cap as i64) < (sso_ceil as i64) {
             Slice {
                 data: self.project(0),
                 len: (cap >> tag_shift) & len_mask,
@@ -88,7 +123,8 @@ impl P<Str> {
                 data: s.data,
                 len: s.len_word,
             }
-        }
+        };
+        (view, cap)
     }
 }
 
@@ -140,6 +176,18 @@ mod tests {
         assert_eq!(b.data.as_raw(), data.as_raw());
         assert_eq!(b.len, 1);
         assert_eq!(b.cap, 4);
+    }
+
+    #[test]
+    fn runtime_words_preserve_inline_text_and_the_capacity_tag() {
+        let bytes = u64::from_ne_bytes([b'x', b'y', 0, 0, 0, 0, 0, 0]);
+        let cap = 0x8200_0000_0000_0000;
+        let slot = Slot::with(Str::from_words(bytes, 0, cap, CEIL));
+        let (view, tag) = slot.ptr().text_parts_with_cap(CEIL, SHIFT, MASK);
+        assert_eq!(tag, cap);
+        assert_eq!(view.len, 2);
+        assert_eq!(view.data.read(), b'x');
+        assert_eq!(view.data.element(1).read(), b'y');
     }
 
     #[test]
