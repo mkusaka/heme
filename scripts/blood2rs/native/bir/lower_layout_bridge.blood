@@ -20,18 +20,13 @@ pub fn RustLayoutBuilder.new(nominals: Map<LayoutId, NominalLayout>) -> RustLayo
     RustLayoutBuilder { env: DirectEmitEnv.of_nominals(nominals) }
 }
 
-/// The constructor above deliberately supplies no runtime ABI table. The Direct type walk
-/// still visits every transitive nominal and field; its optional glue-helper lookups stay off.
-priv fn rust_layout_refs(lu: LinkUnit) -> Vec<Option<DefRef>> {
-    // Only checked type and layout operands consume these refs.
-    [match h { .Some(id) => .Some(.Layout(layout_id_content(id))), .None => .None } for h in lu.refs]
+/// The native direct worker registers its callee result layouts before walking callers.
+pub fn RustLayoutBuilder.register_failure(mut b: RustLayoutBuilder, lu: LinkUnit, f: compiler.BirFunction, refs: Vec<Option<DefRef>>) fails { compiler.BodyGap } {
+    rust_layout_failure_row(mut b, f, refs, lu.unit.types)?
 }
 
-/// The native direct worker registers its callee result layouts before walking callers.
-pub fn RustLayoutBuilder.register_failure(mut b: RustLayoutBuilder, lu: LinkUnit, f: compiler.BirFunction) fails { compiler.BodyGap } {
+priv fn rust_layout_failure_row(mut b: RustLayoutBuilder, f: compiler.BirFunction, refs: Vec<Option<DefRef>>, types: Vec<compiler.BirTypeNode>) fails { compiler.BodyGap } {
     if f.fails is .None { return }
-    let refs = rust_layout_refs(lu)
-    let types = lu.unit.types
     let failure = failure_set_of(f, refs, types)? ?? fail compiler.BodyGap { reason: "missing checked failure row" }
     if f.return_type.to_u64() >= types.len() { fail compiler.BodyGap { reason: "failure ABI return type is out of range" } }
     let .Enum { def } = types[f.return_type.to_u64()] else { fail compiler.BodyGap { reason: "failure ABI must return its checked result enum" } }
@@ -42,8 +37,9 @@ pub fn RustLayoutBuilder.register_failure(mut b: RustLayoutBuilder, lu: LinkUnit
     }
 }
 
-pub fn RustLayoutBuilder.unit(mut b: RustLayoutBuilder, lu: LinkUnit, f: compiler.BirFunction) -> RustUnitTypes fails { compiler.BodyGap } {
-    let refs = rust_layout_refs(lu)
+/// The constructor supplies no runtime ABI table. The Direct type walk still
+/// visits every transitive nominal and field; optional glue-helper lookups stay off.
+pub fn RustLayoutBuilder.unit(mut b: RustLayoutBuilder, lu: LinkUnit, f: compiler.BirFunction, refs: Vec<Option<DefRef>>) -> RustUnitTypes fails { compiler.BodyGap } {
     let types = lu.unit.types
     b.state.unit_ty_map = Vec.filled(types.len(), Option<u32>.None)
     b.state.unit_ty_memo = []

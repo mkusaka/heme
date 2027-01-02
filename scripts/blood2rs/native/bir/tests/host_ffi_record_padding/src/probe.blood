@@ -1,0 +1,13 @@
+namespace probe;
+
+@repr(C) @derive(Copy)
+priv struct Padded { prefix: u8, payload: u64 }
+
+@c_fn("native_blood_padded")
+priv fn padded(move p: Padded) -> u64 { p.prefix.to_u64() + p.payload }
+
+shareable extern service Native {
+    fn roundtrip() -> u8 = "native_padded_roundtrip";
+}
+
+pub fn main() -> u8 { provide { Native } { Native.roundtrip() } }

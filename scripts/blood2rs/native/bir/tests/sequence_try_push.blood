@@ -1,0 +1,17 @@
+namespace probe;
+
+@inline(never)
+fn try_one(mut b: buf<u16>, value: u16) -> u16 {
+    match std.buf.try_push(mut b, value) {
+        .Ok => 0u16
+        .Err { error } => error
+    }
+}
+
+pub fn main() -> u8 {
+    let b = std.buf.new<u16>()
+    let full = try_one(mut b, 17u16)
+    std.buf.reserve(mut b, 2)
+    let spare = try_one(mut b, 24u16)
+    (full + spare + b.get(0)).to_u8()
+}

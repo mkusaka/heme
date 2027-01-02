@@ -7,18 +7,22 @@ priv struct RustBirLayouts {
     consts: Vec<u32>
     memo: compiler.AbiMemo
     own: Vec<bool>
+    inline_text: Vec<bool>
     shapes: Vec<RustBirPlaceShape>
+    budget: Option<blood.emit.RustBirBudgetCones>
 }
 
 priv struct RustBirPlaceShape {
     fields: Vec<Option<u64>> = []
     variants: Vec<Vec<Option<u64>>> = []
+    cells: Vec<Option<RustBirCellVariant>> = []
 }
 
 priv struct RustBirPlaceLayout {
     ids: Vec<u32>
     shapes: Vec<RustBirPlaceShape>
     own: Vec<bool>
+    inline_text: Vec<bool>
 }
 
 priv fn rust_bir_place_layout(work: RustBirWork, row: u64) -> Option<RustBirPlaceLayout> {
@@ -26,25 +30,40 @@ priv fn rust_bir_place_layout(work: RustBirWork, row: u64) -> Option<RustBirPlac
     let ids = data.units[row].types.clone()
     let shapes: Vec<RustBirPlaceShape> = [if id == std.u32.MAX { RustBirPlaceShape {} } else { data.shapes[id.to_u64()].clone() } for id in ids]
     let own: Vec<bool> = [id != std.u32.MAX && data.own[id.to_u64()] for id in ids]
-    .Some(RustBirPlaceLayout { ids: move ids, shapes: move shapes, own: move own })
+    let inline_text: Vec<bool> = [id != std.u32.MAX && data.inline_text[id.to_u64()] for id in ids]
+    .Some(RustBirPlaceLayout { ids: move ids, shapes: move shapes, own: move own, inline_text: move inline_text })
 }
 
-priv fn rust_bir_layouts(prog: blood.query.ClosedBundle, index: RustBirIndex, sources: Map<blood.link.UnitId, compiler.UnitSource>) -> RustBirLayouts fails { HostRefusal } {
+priv fn rust_bir_layouts(prog: blood.query.ClosedBundle, index: RustBirIndex, sources: Map<blood.link.UnitId, compiler.UnitSource>, plan_budgets: bool = true) -> RustBirLayouts fails { HostRefusal } {
     let build = blood.link.RustLayoutBuilder.new(prog.nominals)
+    let const_by_hash = blood.emit.rust_bir_type_const_index(prog)
+    let frames: Vec<compiler.BirFunction> = Vec.with_capacity(prog.units.len())
+    let has_budget = false
     for row in 0..prog.units.len() {
         let u = prog.units[row]
         let site = rust_bir_site(rust_bir_context(u, row, sources), .None)
-        let f = rust_bir_read_fn(u.unit, site)?
-        try { build.register_failure(u.unit, f)? } catch { e => fail HostRefusal { text: "$site: ${e.reason}" } }
+        let f = rust_bir_read_target_fn(u.unit, prog.target, site)?
+        let refs = blood.emit.rust_bir_type_refs(u.unit, prog, const_by_hash)
+        try { build.register_failure(u.unit, f, refs)? } catch { e => fail HostRefusal { text: "$site: ${e.reason}" } }
+        has_budget = has_budget || f.budget is .Some
+        frames.push(move f)
     }
     let units: Vec<blood.link.RustUnitTypes> = Vec.with_capacity(prog.units.len())
     for row in 0..prog.units.len() {
         let u = prog.units[row]
         let site = rust_bir_site(rust_bir_context(u, row, sources), .None)
-        let f = rust_bir_read_fn(u.unit, site)?
-        let unit = try { build.unit(u.unit, f)? } catch { e => fail HostRefusal { text: "$site: ${e.reason}" } }
+        let refs = blood.emit.rust_bir_type_refs(u.unit, prog, const_by_hash)
+        let unit = try { build.unit(u.unit, frames[row], refs)? } catch { e => fail HostRefusal { text: "$site: ${e.reason}" } }
         units.push(move unit)
     }
+    let budget: Option<blood.emit.RustBirBudgetCones> = if plan_budgets && has_budget {
+        let cones = try { blood.emit.rust_bir_budget_cones(prog, frames.view_of())? } catch {
+            blood.emit.EmitFault.BodyGap { item, reason } => fail HostRefusal { text: "closed BIR budget plan ($item): $reason" }
+            blood.emit.EmitFault.Unsupported { item, gap } => fail HostRefusal { text: "closed BIR budget plan ($item): ${blood.feature_name(gap.feature)}" }
+            _ => fail HostRefusal { text: "closed BIR budget plan: native checked call-cone construction failed" }
+        }
+        .Some(move cones)
+    } else { .None }
     let consts: Vec<u32> = Vec.with_capacity(prog.consts.len())
     for row in 0..prog.consts.len() {
         let t = try { build.constant(prog.consts[row].slice)? } catch {
@@ -56,6 +75,7 @@ priv fn rust_bir_layouts(prog: blood.query.ClosedBundle, index: RustBirIndex, so
     let memo = compiler.abi_memo_for(tables.module, index.target)
     let m = tables.module
     let own = compiler.bir_ty_owns_table(m, mut memo)
+    let inline_text: Vec<bool> = [compiler.holds_inline_str(m, row.to_u32(), mut memo) for row in 0..m.types.len()]
     let shapes: Vec<RustBirPlaceShape> = Vec.with_capacity(m.types.len())
     for i in 0..m.types.len() {
         let ty = i.to_u32()
@@ -66,10 +86,12 @@ priv fn rust_bir_layouts(prog: blood.query.ClosedBundle, index: RustBirIndex, so
         }
         let fields: Vec<Option<u64>> = [compiler.rust_bir_field_offset(m, mut memo, ty, j) for j in 0..n]
         let variants: Vec<Vec<Option<u64>>> = []
+        let cells: Vec<Option<RustBirCellVariant>> = []
         if m.types[i] is .Enum { def } && compiler.enum_at(m, def) is .Some(r) {
             let e = m.enums[r.to_u64()]
             for v in 0..e.variants.len() {
                 let vi = v.to_u32()
+                cells.push(rust_bir_cell_variant(m, mut memo, def, vi))
                 if compiler.is_cell(e, m, vi) { variants.push([]) }
                 else {
                     let offsets: Vec<Option<u64>> = [compiler.rust_bir_variant_field_offset(m, mut memo, ty, vi, j) for j in 0..e.variants[v].fields.len()]
@@ -77,9 +99,9 @@ priv fn rust_bir_layouts(prog: blood.query.ClosedBundle, index: RustBirIndex, so
                 }
             }
         }
-        shapes.push(RustBirPlaceShape { fields: move fields, variants: move variants })
+        shapes.push(RustBirPlaceShape { fields: move fields, variants: move variants, cells: move cells })
     }
-    RustBirLayouts { tables: move tables, units: move units, consts: move consts, memo: move memo, own: move own, shapes: move shapes }
+    RustBirLayouts { tables: move tables, units: move units, consts: move consts, memo: move memo, own: move own, inline_text: move inline_text, shapes: move shapes, budget: move budget }
 }
 
 priv fn rust_bir_frame_type(work: RustBirWork, u: RustBirUnit, local: Vec<compiler.BirTypeNode>, ty: u32, site: str) -> str fails { HostRefusal } {
@@ -116,7 +138,7 @@ priv fn rust_bir_ownership_gap(work: RustBirWork, u: RustBirUnit, f: compiler.Bi
 /// rustc check the actual layout of every type, even when a calling function is still refused.
 /// Header aliases use the same typed runtime storage as generated operations.
 fn rust_bir_layout_witnesses(prog: blood.query.ClosedBundle, sources: Map<blood.link.UnitId, compiler.UnitSource>) -> RustBirResult fails { HostRefusal } {
-    let data = rust_bir_layouts(prog, rust_bir_index(prog)?, sources)?
+    let data = rust_bir_layouts(prog, rust_bir_index(prog)?, sources, false)?
     let out = "// Compiler-derived physical layouts; not a program or proof of C call classification.\n#![forbid(unsafe_code)]\n#![allow(dead_code)]\n"
     rust_bir_layout_decls(mut out, mut data)?
     RustBirResult { text: move out, units: data.units.len() }
@@ -151,4 +173,5 @@ priv fn rust_bir_layout_decls(mut out: str, mut data: RustBirLayouts) fails { Ho
         out.push("const _: () = { assert!(size_of::<B2T$row>() == ${shape.size}); assert!(align_of::<B2T$row>() == ${shape.align}); };\n")
     }
     out.push("\n")
+    rust_bir_emit_rehomes(mut out, m, mut data.memo)?
 }

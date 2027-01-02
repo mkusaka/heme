@@ -1,0 +1,13 @@
+namespace std.host_probe;
+
+priv fn text_parts(text: str) -> (u64, u64, u64) = @intrinsic("rt_str_parts");
+priv fn byte(data: u64, off: u64) -> u8 = @intrinsic("rt_load_u8");
+
+pub fn probe() -> u8 {
+    let (data, len, owner) = text_parts("header words retain native storage")
+    if data == 0u64 || len != 34u64 || owner != 0u64 || byte(data, 0u64) != 104u8 { return 1u8 }
+    let n = std.u64.black_box(5u64)
+    let (code, env, payload) = std.rt.rt_job_parts_fn(|| -> () { let _ = std.u64.black_box(n) })
+    if code == 0u64 || env == 0u64 || payload != 8u64 { return 2u8 }
+    35u8
+}
