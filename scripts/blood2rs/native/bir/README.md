@@ -2,6 +2,8 @@
 
 This is an independent route from the Surface/facts converter. It patches a **copy** of the pinned 0.0.28 compiler and runs the normal check, instance selection and link close. The hook at the bankless `--emit-ir` emission point substitutes a Rust writer, not a wrapper or a mixed Rust/LLVM executable. It never uses the Python converter or emits an unsupported operation as a stub. Plain invocations of the patched compiler retain the upstream emission path.
 
+The public command is [`blood2rs convert PROJECT --entry NAME --out DIR --build`](../README.md#convert-a-blood-project). The shell wrappers below are lower-level development probes, not part of that command. `build.sh` prepares the compiler, matching std store, and runtime bundle in one step.
+
 Build the compiler once in scratch, or reuse a compiler built from the same revision. On the shared Mac set `BLOOD_BIR_HEAVY` for the wrappers to schedule individual build steps; do not wrap the entire suite in another slot.
 
 ```sh
@@ -20,7 +22,7 @@ The conversion command writes `main.rs` and compiles it with `rustc` into `progr
 ./corpus.sh "$SCRATCH/compiler/blood-bir" "$BLOOD_SRC/std" "$SCRATCH/corpus"
 ```
 
-The corpus runner tries every package, retains per-package conversion/replay logs, and returns nonzero on any refusal, build failure or behavioral mismatch. Optional package directory names select a subset. Set `BLOOD_BIR_CORPUS_JOBS=2` with the scheduler enabled to try two independent packages at a time.
+The corpus runner tries every package, retains per-package conversion/replay logs, and returns nonzero on any refusal, build failure or behavioral mismatch. Optional package directory names select a subset. Set `BLOOD_BIR_FRONT=/absolute/blood2rs` to use the public command from a clean directory instead of `convert.sh`. This mode needs the sealed store paired with the compiler (`std-store` in its bundle or an explicit `BLOOD2RS_STD_STORE`) and does not edit the fixtures. For a Cargo-link differential and refusal controls, run `./tests_front.sh BLOOD2RS OFFICIAL_BLOOD BIR_BUNDLE NEW_SCRATCH`. Set `BLOOD_BIR_CORPUS_JOBS=2` with the scheduler enabled to try two independent packages at a time.
 
 `tests_mixed.sh` takes the same arguments as `tests.sh` and requires the combined route: nested aggregate layout, projected inout, text views, and growth and cleanup of an owned buffer. It is an acceptance probe, not an expected-refusal test.
 
