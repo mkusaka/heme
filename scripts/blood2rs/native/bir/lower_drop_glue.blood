@@ -5,7 +5,7 @@ namespace blood.drive;
 priv enum RustBirGlueOp { Drop, Retain }
 
 @derive(Copy)
-priv struct RustBirDropReentry { ty: u32, inline: bool }
+priv struct RustBirDropReentry { ty: u32, inline: bool, retaining: bool }
 
 /// A drop visits only owning children, in BIR field/index order. Static buffer and
 /// string representations have no allocation to destroy. This is storage glue,
@@ -27,7 +27,9 @@ priv fn rust_bir_walk_glue(prog: blood.query.ClosedBundle, mut work: RustBirWork
     if !data.own[i] { return "" }
     for q in queued {
         if q.ty != ty { continue }
-        if op is .Drop && q.inline { return "drop_queued_$ty($ptr);" }
+        if q.inline && (op is .Retain) == q.retaining {
+            return if q.retaining { "retain_queued_$ty($ptr);" } else { "drop_queued_$ty($ptr);" }
+        }
         fail HostRefusal { text: "$site: cyclic BIR ownership across a pointer owner requires native scheduled glue at type $ty" }
     }
     if !active.insert(ty) { fail HostRefusal { text: "$site: cyclic BIR ownership requires scheduled drop glue at type $ty" } }
@@ -44,11 +46,13 @@ priv fn rust_bir_walk_glue(prog: blood.query.ClosedBundle, mut work: RustBirWork
             }
         }
         .Buf { elem } => {
-            if op is .Retain { rust_bir_retain_buffer(prog, mut work, mut data, elem, site, mut active)? }
-            else if elem.to_u64() >= data.own.len() { fail HostRefusal { text: "$site: missing BIR buffer element type $elem" } }
-            else if data.own[elem.to_u64()] && compiler.rust_bir_drop_needs_queue(m, data.memo, ty) {
-                rust_bir_drop_cyclic_buffer(prog, mut work, mut data, ty, elem, site, queued)?
-            } else { rust_bir_drop_buffer(prog, mut work, mut data, elem, "home", false, site, mut active, queued)? }
+            if elem.to_u64() >= data.own.len() { fail HostRefusal { text: "$site: missing BIR buffer element type $elem" } }
+            let cyclic = data.own[elem.to_u64()] && compiler.rust_bir_drop_needs_queue(m, data.memo, ty)
+            if op is .Retain {
+                if cyclic { rust_bir_retain_cyclic_buffer(prog, mut work, mut data, ty, elem, site, queued)? }
+                else { rust_bir_retain_buffer(prog, mut work, mut data, elem, site, mut active)? }
+            } else if cyclic { rust_bir_drop_cyclic_buffer(prog, mut work, mut data, ty, elem, site, queued)? }
+            else { rust_bir_drop_buffer(prog, mut work, mut data, elem, "home", false, site, mut active, queued)? }
         }
         .Array { elem, len } => {
             if len == 0 { "" } else {
@@ -126,7 +130,7 @@ priv fn rust_bir_walk_indirect_glue(prog: blood.query.ClosedBundle, mut work: Ru
     mut data: RustBirLayouts, ty: u32, ptr: str, site: str, op: RustBirGlueOp, mut active: Set<u32>, queued: Vec<RustBirDropReentry>,
 ) -> str fails { HostRefusal } {
     if queued.len() == 0 { return rust_bir_drop_glue(prog, mut work, mut data, ty, ptr, site, op, mut active)? }
-    let barriers: Vec<RustBirDropReentry> = [RustBirDropReentry { ty: q.ty, inline: false } for q in queued]
+    let barriers: Vec<RustBirDropReentry> = [RustBirDropReentry { ty: q.ty, inline: false, retaining: q.retaining } for q in queued]
     rust_bir_walk_glue(prog, mut work, mut data, ty, ptr, site, op, mut active, barriers)?
 }
 

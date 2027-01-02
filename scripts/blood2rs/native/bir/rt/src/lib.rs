@@ -22,6 +22,8 @@ pub mod park;
 pub mod process;
 #[cfg(unix)]
 pub mod recursive_cell;
+#[cfg(unix)]
+pub mod recursive_clone;
 pub mod recursive_drop;
 pub mod thread;
 pub mod unwind;

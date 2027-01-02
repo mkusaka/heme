@@ -17,7 +17,7 @@ priv fn rust_bir_drop_queued_cell(prog: blood.query.ClosedBundle, mut work: Rust
     // caller are no longer on this walk, but their queued dispatchers remain
     // callable as Rust items in the enclosing scope.
     let reentry = queued.clone()
-    reentry.push(RustBirDropReentry { ty, inline: true })
+    reentry.push(RustBirDropReentry { ty, inline: true, retaining: false })
     let cell_active = Set.new<u32>()
     for v in 0..e.variants.len() {
         let fields = e.variants[v].fields
