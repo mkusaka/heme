@@ -24,20 +24,15 @@ priv fn rust_bir_allocation_deadlines(f: compiler.BirFunction, allocates: bool) 
     }
 }
 
-priv fn rust_bir_narrow_deadline(mut out: str, saved: str, counter: str, deadline: str, limit: u64) {
-    let word = "rt::memory::state::TlsWord"
-    out.push("    let $saved = $word::$deadline.get();\n")
-    out.push("    $word::$deadline.set($saved.min($word::$counter.get().saturating_add(${limit}u64)));\n")
-}
-
 priv fn rust_bir_allocation_enter(mut out: str, limits: RustBirAllocationDeadlines) {
-    if limits.heap is .Some(limit) { rust_bir_narrow_deadline(mut out, "blood_saved_heap", "HeapAllocs", "HeapDeadline", limit) }
-    if limits.copies is .Some(limit) { rust_bir_narrow_deadline(mut out, "blood_saved_copy", "BufferCopies", "CopyDeadline", limit) }
+    let kind = "rt::memory::state::Deadline"
+    if limits.heap is .Some(limit) { out.push("    let blood_saved_heap = $kind::Heap.enter(${limit}u64);\n") }
+    if limits.copies is .Some(limit) { out.push("    let blood_saved_copy = $kind::BufferCopies.enter(${limit}u64);\n") }
 }
 
 /// Emit after the last charged terminator and step restoration, before final slot/capture
 /// destruction (`compiler.cleanup_slots`). The caller's consumption counters stay monotonic.
 priv fn rust_bir_allocation_leave(mut out: str, limits: RustBirAllocationDeadlines) {
-    if limits.heap is .Some { out.push("            rt::memory::state::TlsWord::HeapDeadline.set(blood_saved_heap);\n") }
-    if limits.copies is .Some { out.push("            rt::memory::state::TlsWord::CopyDeadline.set(blood_saved_copy);\n") }
+    if limits.heap is .Some { out.push("            rt::memory::state::Deadline::Heap.restore(blood_saved_heap);\n") }
+    if limits.copies is .Some { out.push("            rt::memory::state::Deadline::BufferCopies.restore(blood_saved_copy);\n") }
 }
