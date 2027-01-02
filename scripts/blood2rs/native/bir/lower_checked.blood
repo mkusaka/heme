@@ -150,9 +150,7 @@ priv fn rust_bir_emit_fn(mut out: str, mut work: RustBirWork, prog: blood.query.
         out.push("}\n")
         return ret
     }
-    for i in 0..f.reg_types.len() {
-        out.push("    let r$i = rt::Slot::<${rust_bir_frame_type(work, u, types, f.reg_types[i], site)?}>::uninit();\n")
-    }
+    rust_bir_emit_register_storage(mut out, work, u, f, types, site)?
     rust_bir_emit_slots(mut out, work, u, f, types, site)?
     let layout = rust_bir_place_layout(work, row)
     let orders = compiler.RustBirAtomOrders.new()
@@ -241,6 +239,7 @@ priv fn rust_bir_begin(prog: blood.query.ClosedBundle, sources: Map<blood.link.U
 
 priv fn rust_bir_preamble(mut out: str, mut work: RustBirWork) fails { HostRefusal } {
     out.push(RUST_BIR_PREAMBLE)
+    out.push("use rt::Slot as S;\n\n")
     out.push(RUST_BIR_SCALAR_HELPERS)
     match move std.mem.take(mut work.physical) {
         .Some(data) => {
