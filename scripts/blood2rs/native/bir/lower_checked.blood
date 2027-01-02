@@ -99,7 +99,7 @@ priv fn rust_bir_emit_inst(mut out: str, mut work: RustBirWork, prog: blood.quer
 ) fails { HostRefusal } {
     work.ffi_marker_emitted = false
     // Solved ownership takes precedence over the legacy opcode, as in native codegen.
-    if rust_bir_ownership_inst(mut out, mut work, prog, ctx, inst)? { return }
+    if rust_bir_ownership_inst(mut out, mut work, prog, ctx, inst, .Some(at))? { return }
     if rust_bir_linked_places_inst(mut out, mut work, prog, ctx, inst.op)? { return }
     if rust_bir_sequences_inst(mut out, mut work, prog, ctx, inst.op, .Some(at))? { return }
     if rust_bir_calls_inst(mut out, mut work, prog, ctx, inst.op)? { return }
