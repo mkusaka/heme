@@ -1,0 +1,16 @@
+namespace probe;
+
+@inline(always)
+fn inline_leaf(index: u64) -> u8 {
+    let bytes = [31u8, 47u8]
+    bytes[index]
+}
+
+@inline(never)
+fn parent(index: u64) -> u8 {
+    inline_leaf(index) ^ 11u8
+}
+
+pub fn main() -> u8 {
+    parent(std.u64.black_box(2u64)) ^ 3u8
+}
