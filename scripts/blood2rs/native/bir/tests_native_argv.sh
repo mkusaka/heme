@@ -9,8 +9,8 @@ std=$(realpath "$3")
 here=$(cd "$(dirname "$0")" && pwd)
 mkdir "$4"
 work=$(realpath "$4")
-export BLOOD_CACHE_DIR="$work/cache" BLOOD_PKG_CACHE="$work/pkgs" TMPDIR="$work/tmp" BLOOD_BACKTRACE=0
-mkdir "$TMPDIR"
+export BLOOD_CACHE_DIR="$work/cache" BLOOD_PKG_CACHE="$work/pkgs" BLOOD_OBJ_CACHE="$work/objs" TMPDIR="$work/tmp" BLOOD_BACKTRACE=0
+mkdir "$TMPDIR" "$BLOOD_OBJ_CACHE"
 cp -R "$here/tests/host_ffi_argv" "$work/case"
 cd "$work/case"
 git init -q
