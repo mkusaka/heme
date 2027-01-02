@@ -277,6 +277,7 @@ priv fn load_rows(doc: std.json.Value, key: str, file: str, src:str, bias:u64, m
 priv struct DetachedExpressionRefs {
     used_places:Set<str>=Set.new<str>()
     invalid_args:Set<str>=Set.new<str>()
+    type_argument_refusal:Option<TypeArgumentRefusal>=.None
 }
 priv fn collect_detached_expr(item:std.json.Value,file:str,mut refs:DetachedExpressionRefs) {
     if jstr(item,"file")!=file || jstr(item,"phase")!="checked" {return}
@@ -308,8 +309,10 @@ priv fn streamed_rows(c0:std.json.Cursor,key:str,file:str,src:str,bias:u64,enabl
         let elem=next ?? break
         let item=(try elem.decode<std.json.Value>()).ok() ?? return .None
         if accepted {
-            if !load_row(item,key,file,src,bias,mut ix) {accepted=false}
-            else if key=="expressions" {collect_detached_expr(item,file,mut refs)}
+            if !load_row(item,key,file,src,bias,mut ix) {
+                accepted=false
+                if key=="expressions" {refs.type_argument_refusal=refused_type_argument(item,file,src)}
+            } else if key=="expressions" {collect_detached_expr(item,file,mut refs)}
         }
     }
     if !c.at_end() {return .None}
@@ -723,6 +726,7 @@ pub enum FactsTextImport {
     Accepted,
     JsonRefused,
     IdentityRefused,
+    TypeArgumentRefused {issue:TypeArgumentRefusal},
     PlaceRefused {issue:PlaceImportRejection},
     StdViewCallRefused {start:u64,end:u64,definition:str},
 }
@@ -775,7 +779,10 @@ pub fn import_facts_text(text:str,mut source:heme_b2r_wire.SurfaceReport,src:str
     if calls is .Some(c) {
         accepted=streamed_rows(c,"calls",source.file,src,bias,accepted,mut ix,mut refs) ?? return .JsonRefused
     }else{accepted=false}
-    if !accepted {return .IdentityRefused}
+    if !accepted {
+        if refs.type_argument_refusal is .Some(issue) {return .TypeArgumentRefused{issue}}
+        return .IdentityRefused
+    }
     let refusal:Option<PlaceImportRejection>=.None
     if !append_semantics_tail(doc,source,src,bias,mut ix,.Some(move refs),mut refusal) {
         if refusal is .Some(issue) {return .PlaceRefused{issue}}

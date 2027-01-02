@@ -47,3 +47,5 @@ refuse() {
 refuse missing_access '(.open_template_proofs[] | select(.caller=="generic_fn_probe.keep") | .facts_complete) = false' 'facts schema/source identity mismatch'
 refuse wrong_type '(.expressions[] | select(.callee=="generic_fn_probe.keep" and .phase=="checked") | .type_args[0]) = "bool"' 'generic call needs a paired checked type instantiation'
 refuse wrong_bound '(.open_template_proofs[] | select(.caller=="generic_fn_probe.units") | .expressions[] | select(.callee_kind=="trait_op") | .evidence[0].parameter) += 1' 'trait call needs identical typed and checked implementation evidence'
+span=$(jq -r '[.expressions[] | select(.callee=="generic_fn_probe.keep" and .phase=="checked")][0] | "\(.start)..\(.end)"' "$scratch/facts.json")
+refuse null_type '(.expressions[] | select(.callee=="generic_fn_probe.keep" and .phase=="checked") | .type_args[0]) = null' "$rel:$span: missing or invalid checked type argument at index 0"
