@@ -37,6 +37,7 @@ run_case() {
         host_clock) want=45;;
         host_arena_owned) want=48;;
         host_arena_pre_adopt) want=49;;
+        host_pool_fork) want=42;;
         host_state) want=refusal;;
         host_ffi_handle_null|host_ffi_writable_bool|host_ffi_writable_tagged_record)
             local suite
@@ -54,14 +55,14 @@ run_case() {
     mkdir -p "$TMPDIR" "$work/$name/src"
     cd "$work/$name"
     /usr/bin/git init -q
-    if [[ $name == host_clock ]]; then
-        printf 'Package { name: "probe", entry: "probe.main", caps: [.Clock] }\n' > package.blood
-    else
-        printf 'Package { name: "probe", entry: "probe.main" }\n' > package.blood
-    fi
+    case $name in
+        host_clock) printf 'Package { name: "probe", entry: "probe.main", caps: [.Clock] }\n';;
+        host_pool_fork) printf 'Package { name: "probe", entry: "probe.main", caps: [.Scheduler, .Clock] }\n';;
+        *) printf 'Package { name: "probe", entry: "probe.main" }\n';;
+    esac > package.blood
     printf 'Workspace { toolchain: "0.0.28", members: ["std", "."] }\n' > workspace.blood
     cp -Rc "$std" ./std 2>/dev/null || cp -R "$std" ./std
-    if [[ $name == host_arena_* ]]; then
+    if [[ $name == host_arena_* || $name == host_pool_fork ]]; then
         cp "$fixtures/$name.blood" src/probe.blood
     else
         printf 'namespace probe;\npub fn main() -> u8 { std.host_probe.probe() }\n' > src/probe.blood
