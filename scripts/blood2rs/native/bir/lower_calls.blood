@@ -47,6 +47,7 @@ priv fn rust_bir_direct_call(mut work: RustBirWork, prog: blood.query.ClosedBund
 }
 
 priv fn rust_bir_calls_inst(mut out: str, mut work: RustBirWork, prog: blood.query.ClosedBundle, ctx: RustBirPlaceCtx, op: compiler.BirOp) -> bool fails { HostRefusal } {
+    if rust_bir_crypto_sha256_inst(mut out, mut work, prog, ctx, op)? { return true }
     match op {
         .Call { dst, callee, args } => {
             let text = rust_bir_direct_call(mut work, prog, ctx, callee, args)?
