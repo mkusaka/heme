@@ -62,9 +62,25 @@ priv fn convert_save_process_refusal(record:ConvertProcessRefusal,text:str) need
 priv fn convert_bir_step(tool:ConvertTool,cwd:str,args:Vec<str>,env:Option<Vec<str>>=.None,refusal:Option<ConvertProcessRefusal>=.None) -> str needs {std.sys.Fs,std.sys.Env,std.sys.Process,std.sys.Stdio} fails {ConvertFault} {
     if std.sys.Env.var_non_empty("BLOOD_BIR_HEAVY") is .Some(_) {
         let scheduler=convert_tool("BLOOD_BIR_HEAVY","heavy")?
-        let argv:Vec<str>=[tool.path.clone()]
+        let argv:Vec<str>=[]
+        let scheduler_env=env.clone()
+        // The scheduler needs its caller's real HOME for the shared queue.
+        // Only the compiler child gets the private toolchain home.
+        if env is .Some(rows) {
+            let wrapped:Vec<str>=[]
+            for row in rows {
+                if row.starts_with("HOME=") {
+                    let home=std.sys.Env.var_non_empty("HOME") ?? fail convert_fault("the build scheduler needs HOME")
+                    wrapped.push("HOME=$home")
+                    argv.push("/usr/bin/env")
+                    argv.push(row.clone())
+                }else{wrapped.push(row.clone())}
+            }
+            scheduler_env=.Some(wrapped)
+        }
+        argv.push(tool.path.clone())
         for arg in args {argv.push(arg.clone())}
-        return try {convert_child(scheduler,cwd,argv,env,true,refusal,.Some(tool.clone()))?}catch{
+        return try {convert_child(scheduler,cwd,argv,scheduler_env,true,refusal,.Some(tool.clone()))?}catch{
             ConvertFault{reason}=>fail convert_fault("scheduled ${tool.path}: $reason")
         }
     }
@@ -112,6 +128,20 @@ priv fn convert_bir_std(stage:str,input:Option<str>) -> Option<str> needs {std.s
     .Some(dest)
 }
 
+/// Keep compiler dispatch available to validate the manifest's version, but
+/// give it no installed substitute or permission to download one. Ignoring
+/// manifest pins with BLOOD_TOOLCHAIN=local would not enforce that boundary.
+priv fn convert_bir_isolate_toolchain(input:Vec<str>,stage:str) -> Vec<str> {
+    let env:Vec<str>=[]
+    for row in input {
+        if row.starts_with("HOME=") || row.starts_with("BLOOD_TOOLCHAIN=") || row.starts_with("BLOOD_TOOLCHAIN_ACTIVE=") || row.starts_with("BLOOD_TOOLCHAIN_AUTO=") {continue}
+        env.push(row.clone())
+    }
+    env.push("HOME=$stage/compiler-home")
+    env.push("BLOOD_TOOLCHAIN_AUTO=0")
+    env
+}
+
 priv fn convert_bir_process_env(stage:str,cache:Option<str>,store:Option<str>) -> Vec<str> needs {std.sys.Env} {
     let env:Vec<str>=[]
     for row in convert_process_env(stage,cache) {
@@ -121,7 +151,7 @@ priv fn convert_bir_process_env(stage:str,cache:Option<str>,store:Option<str>) -
     if store is .Some(path) {env.push("BLOOD_STD_STORE=$path")}
     env.push("TMPDIR=$stage/tmp")
     env.push("BLOOD_B2R_EMIT_RUST=1")
-    env
+    convert_bir_isolate_toolchain(env,stage)
 }
 
 /// Request an explicit native layout from Blood. The patched executable
@@ -309,15 +339,19 @@ priv fn convert_bir_project(options:ConvertOptions) -> u8 needs {std.sys.Fs,std.
         convert_bir_outside(out,cache,"package cache")?
         .Some(cache)
     }else{.None}
-    // Do not run a compiler process in the original checkout.
-    let version=convert_child(compiler,bundle,["--version"])?
-    if !(version=="blood 0.0.28\n" || version.starts_with("blood 0.0.28 ")) {fail convert_fault("patched Blood 0.0.28 is required")}
     convert_bir_dir(out)?
     let stage="$out/.blood2rs"
     let root="$stage/workspace"
     convert_bir_dir(stage)?
     convert_bir_dir(root)?
     convert_bir_dir("$stage/tmp")?
+    convert_bir_dir("$stage/compiler-home")?
+    // Run version discovery outside either checkout and without access to
+    // the caller's installed Blood versions.
+    let version_env=convert_bir_process_env(stage,.None,.None)
+    version_env.push("BLOOD_TOOLCHAIN=local")
+    let version=convert_child(compiler,stage,["--version"],.Some(version_env))?
+    if !(version=="blood 0.0.28\n" || version.starts_with("blood 0.0.28 ")) {fail convert_fault("patched Blood 0.0.28 is required")}
     let before=workspace_digest(project,false,true) ?? fail convert_fault("cannot hash source workspace: $project")
     convert_copy_tree(project,root,0u64,true)?
     if workspace_digest(project,false,true)!=.Some(before.clone()) || workspace_digest(root,false,true)!=.Some(before.clone()) {fail convert_fault("source workspace changed during stage")}
