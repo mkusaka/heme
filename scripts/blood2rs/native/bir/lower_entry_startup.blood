@@ -1,0 +1,13 @@
+/// Program entry lifecycle over the host controller's native startup plan.
+namespace blood.drive;
+
+priv struct RustBirPreparedProgramEntry { body: str, setup: str }
+
+/// Prepare before draining the linked work queue. The arena release, buffer
+/// flush, and each error payload's destruction may add real Blood callees.
+priv fn rust_bir_prepare_entry_with_host(mut work: RustBirWork, prog: blood.query.ClosedBundle, u: RustBirUnit, f: compiler.BirFunction, ret: str, start: blood.emit.RustBirNativeStartup) -> RustBirPreparedProgramEntry fails { HostRefusal } {
+    let site = rust_bir_site(u, .None)
+    let arena_tail = rust_bir_program_arena_tail(mut work, prog, start, site)?
+    let body = rust_bir_prepare_program_entry(mut work, prog, u, f, ret, arena_tail)?
+    RustBirPreparedProgramEntry { body: move body, setup: rust_bir_program_host_setup(start, u) }
+}
