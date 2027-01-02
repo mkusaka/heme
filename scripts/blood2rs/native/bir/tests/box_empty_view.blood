@@ -1,0 +1,11 @@
+namespace probe;
+
+@inline(never)
+fn read_cell(cell: std.Box<u64>) -> u64 { cell.view() }
+
+pub fn main() -> u8 {
+    let cell = std.Box.new((42u64).black_box())
+    let taken = std.Box.take(mut cell)
+    if taken != 42u64 || !cell.is_empty() { return 1u8 }
+    read_cell(cell).to_u8()
+}

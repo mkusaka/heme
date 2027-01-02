@@ -11,6 +11,10 @@ pub mod atomic;
 pub mod budget;
 pub mod calls;
 pub mod checksum;
+pub mod crypto_aes_ctr;
+pub mod crypto_ghash;
+pub mod crypto_sha256;
+pub mod crypto_sha512;
 pub mod ffi;
 mod headers;
 pub mod memory;
@@ -21,6 +25,8 @@ mod places;
 pub mod process;
 #[cfg(unix)]
 pub mod recursive_cell;
+#[cfg(unix)]
+pub mod recursive_clone;
 pub mod recursive_drop;
 mod sequences;
 mod static_data;

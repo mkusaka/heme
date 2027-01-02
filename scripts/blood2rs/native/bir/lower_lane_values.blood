@@ -54,8 +54,7 @@ priv fn rust_bir_lane_value_op(mut data: RustBirLayouts, u: RustBirUnit, f: comp
             if p.lane is .F16 { "rt::numeric::half_truncate(rt::numeric::half_extend($read).mul_add(rt::numeric::half_extend($other), rt::numeric::half_extend($c)))" }
             else { "$read.mul_add($other, $c)" }
         }
-        .Swizzle if t0 == v && t1 == v && !p.mask && p.lane is .U8 =>
-            "{ let j = $other as usize; if j < ${n}usize { ${rust_bir_lane_read(p, "a0", "j")} } else { 0u8 } }"
+        .Swizzle if t0 == v && t1 == v && !p.mask && p.lane is .U8 => rust_bir_lane_swizzle_byte(p, other)
         .Alignr if t0 == v && t1 == v && !p.mask && p.lane is .U8 && compiler.node_has_scalar(m.types[t2.to_u64()], .U32) => {
             if !(bounds is .Proved) { code.push("if a2 as u64 > ${n}u64 { ${rust_bir_trap(u, origin, .BoundsCheck)}; } ") }
             "{ let j = i + a2 as usize; if j < ${n}usize { ${rust_bir_lane_read(p, "a0", "j")} } else { ${rust_bir_lane_read(p, "a1", "(j - ${n}usize)")} } }"

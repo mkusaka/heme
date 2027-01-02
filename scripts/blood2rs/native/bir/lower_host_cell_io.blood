@@ -1,6 +1,9 @@
 /// Typed, non-atomic loads and initialization at checked cell addresses.
 namespace blood.drive;
 
+/// Ownership effects of a typed cell access that was actually rendered.
+priv enum RustBirCellReceipt { Load { dst: u32 }, Store { val: u32 } }
+
 priv fn rust_bir_cell_io_inst(mut out: str, mut work: RustBirWork, prog: blood.query.ClosedBundle, c: RustBirPlaceCtx, op: compiler.BirOp, at: compiler.InstPosition) -> bool fails { HostRefusal } {
     let (reg, addr) = match op {
         .CellLoad { dst, addr } => (dst, addr)
@@ -20,13 +23,16 @@ priv fn rust_bir_cell_io_inst(mut out: str, mut work: RustBirWork, prog: blood.q
         return true
     }
     let layout = c.layout ?? fail HostRefusal { text: "${c.site}: ${compiler.bir_op_name(op)} requires checked cell layout and ownership" }
+    let owned = layout.own[ty.to_u64()]
     if op is .CellLoad {
-        let clear = if layout.own[ty.to_u64()] { "cell.clear_bytes();" } else { "" }
+        let clear = if owned { "cell.clear_bytes();" } else { "" }
         let read = rust_bir_read_address("cell", node)
         out.push("            { let cell = rt::P::<$rt>::from_address($address); r$reg.write($read); $clear }\n")
+        if owned { work.cell_receipt = .Some(.Load { dst: reg }) }
     } else {
         let store = rust_bir_init_cell(mut work, prog, c, at, reg, "cell", "CellStore")?
         out.push("            { let cell = rt::P::<$rt>::from_address($address); $store }\n")
+        if owned { work.cell_receipt = .Some(.Store { val: reg }) }
     }
     true
 }

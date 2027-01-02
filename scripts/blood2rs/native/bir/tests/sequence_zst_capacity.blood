@@ -1,0 +1,35 @@
+namespace probe;
+
+const FILL_GUARD: u64 = 4096
+
+@budget(max_heap_allocs: 0)
+@inline(never)
+fn fill<T: std.Copy>(mut values: Vec<T>, item: T) -> u64 {
+    let n = 0u64
+    while n < FILL_GUARD {
+        match values.try_push(item) {
+            .Ok { .. } => { n += 1u64 }
+            .Err { .. } => { return n }
+        }
+    }
+    n
+}
+
+fn check_capacity<T: std.Copy>(item: T) -> bool {
+    let empty: Vec<T> = Vec.new<T>()
+    let empty_count = fill(mut empty, item)
+    if empty_count != 0 || empty.len() != 0 { return false }
+    let values: Vec<T> = Vec.with_capacity<T>(4)
+    let cap = values.cap()
+    let before = std.perf.heap_allocs()
+    let count = fill(mut values, item)
+    count >= 4 && count < FILL_GUARD && count == cap && values.cap() == cap &&
+        values.len() == count && std.perf.heap_allocs() == before
+}
+
+pub fn main() -> u8 {
+    let empty_array: [u8; 0] = []
+    if !check_capacity(()) { return 1 }
+    if !check_capacity(empty_array) { return 2 }
+    44
+}

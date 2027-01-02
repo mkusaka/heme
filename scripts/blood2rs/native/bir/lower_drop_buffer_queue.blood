@@ -1,0 +1,17 @@
+/// Cyclic owning buffers use the native three-word disposal record and TLS LIFO.
+namespace blood.drive;
+
+priv fn rust_bir_drop_cyclic_buffer(prog: blood.query.ClosedBundle, mut work: RustBirWork,
+    mut data: RustBirLayouts, ty: u32, elem: u32, site: str, queued: Vec<RustBirDropReentry>,
+) -> str fails { HostRefusal } {
+    rust_bir_require_cell_allocator(work.index.target, site)?
+    if !(prog.rt_mode is .Program) { fail HostRefusal { text: "$site: BIR cyclic buffer drop requires native Program scheduling" } }
+    let m = data.tables.module
+    let size = compiler.layout_query(m, mut data.memo, elem, .Size) ?? fail HostRefusal { text: "$site: missing BIR buffer element size for drop" }
+    let active = Set.new<u32>()
+    let reentry = queued.clone()
+    reentry.push(RustBirDropReentry { ty, inline: true, retaining: false })
+    let kid = rust_bir_walk_glue(prog, mut work, mut data, elem, "items.element(i as usize)", site, .Drop, mut active, reentry)?
+    let free = rust_bir_glue_runtime(prog, mut work, "std.rt.buf_free_sized", site)?
+    "fn dispose_buf_$ty(words: [u64; 3]) { let items = rt::P::<B2T$elem>::from_address(words[0]); for i in 0..words[1] { $kid } let _ = $free(words[0], words[2], ${size}u64); } fn drop_queued_$ty(home: rt::P<B2T$ty>) { let header = home.read(); if header.cap != 0 { rt::recursive_drop::schedule([header.data.expose_address(), header.len, header.cap], dispose_buf_$ty, rt::recursive_drop::trap_cell_drop_oom); } } drop_queued_$ty(home);"
+}

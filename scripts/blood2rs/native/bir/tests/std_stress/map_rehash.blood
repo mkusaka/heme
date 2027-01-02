@@ -1,0 +1,14 @@
+namespace probe;
+
+pub fn main() -> u8 {
+    let map: Map<u64, u64> = Map.with_capacity(3)
+    let count = (4096u64).black_box()
+    for i in 0..count { let _ = map.insert(i * 17, i + 1) }
+    for i in 0..count { if i % 3 == 0 { let _ = map.remove(i * 17) } }
+    for i in 0..count {
+        let value = map.get_cloned(i * 17)
+        if i % 3 == 0 { if value is .Some { return 1u8 } }
+        else if value != .Some(i + 1) { return 2u8 }
+    }
+    if map.len() == 2730u64 { 31u8 } else { 3u8 }
+}

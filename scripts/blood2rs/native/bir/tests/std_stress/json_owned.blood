@@ -1,0 +1,16 @@
+namespace probe;
+
+@derive(std.Json)
+struct Row { label: str, values: Vec<u64> }
+
+pub fn main() -> u8 {
+    let rows: Vec<Row> = []
+    for i in 0..(64u64).black_box() {
+        let values: Vec<u64> = [i, i + 1]
+        rows.push(Row { label: "escaped\nclip-$i-contains-\"quote\"", values: move values })
+    }
+    let encoded = std.json.encode(rows)
+    let copy = std.json.decode<Vec<Row>>(encoded) ?? return 1u8
+    if copy.len() != 64u64 || copy[63u64].values[1u64] != 64u64 || copy[63u64].label != "escaped\nclip-63-contains-\"quote\"" { return 2u8 }
+    40u8
+}

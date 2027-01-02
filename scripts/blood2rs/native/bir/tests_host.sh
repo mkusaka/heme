@@ -38,6 +38,8 @@ run_case() {
         host_arena_owned) want=48;;
         host_arena_pre_adopt) want=49;;
         host_pool_fork) want=42;;
+        host_crypto_aes_ctr) want=46;;
+        host_crypto_aes_ctr_bounds|host_crypto_ghash_bounds|host_crypto_sha256_bounds|host_crypto_sha512_bounds) want=101;;
         host_state) want=refusal;;
         host_ffi_handle_null|host_ffi_writable_bool|host_ffi_writable_tagged_record)
             local suite

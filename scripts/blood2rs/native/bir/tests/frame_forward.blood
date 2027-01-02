@@ -1,0 +1,15 @@
+namespace probe;
+
+fn choose(x: u8) -> u8 {
+    if x < 10u8 { 20u8 } else { 30u8 }
+}
+
+fn cycle(x: u8) -> u8 {
+    let i = 0u8
+    while i < x { i += 1u8 }
+    i
+}
+
+pub fn main() -> u8 {
+    choose(std.u8.black_box(2u8)) + choose(std.u8.black_box(20u8)) + cycle(std.u8.black_box(3u8))
+}

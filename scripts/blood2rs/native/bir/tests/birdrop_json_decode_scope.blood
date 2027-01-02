@@ -1,0 +1,12 @@
+namespace probe;
+
+@inline(never)
+fn inspect(text: str) -> u8 {
+    let parsed = (try std.json.decode<std.json.Value>(text)).ok()
+    let .Some(value) = parsed else { return 17u8 }
+    if value.len() == 2u64 { 41u8 } else { 19u8 }
+}
+
+pub fn main() -> u8 {
+    inspect("{\"group\": [1, {\"child\": [true, false]}], \"labels\": [\"first\", \"second\"]}")
+}

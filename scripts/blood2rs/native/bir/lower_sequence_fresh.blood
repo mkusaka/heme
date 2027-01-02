@@ -1,0 +1,19 @@
+/// Local native never-static proof, with no assumptions about callers or
+/// nominal layouts omitted from the wire. A nested index or dereference is
+/// not covered by the root's proof, even when the outer buffer is fresh.
+namespace blood.drive;
+
+priv struct RustBirSequenceFresh { row: u64, roots: Vec<u32> }
+
+priv fn rust_bir_sequence_never_static_at(mut cache: Option<RustBirSequenceFresh>, c: RustBirPlaceCtx, place: compiler.BirPlace, upto: u64) -> bool {
+    if upto > place.projections.len() || !(c.f.slots[place.root.to_u64()].kind is .Local | .Temp) { return false }
+    for i in 0..upto { if !(place.projections[i] is .Field | .Variant) { return false } }
+    if cache is .Some(known) && known.row == c.u.row {
+        return compiler.buf_roots_never_static_at(known.roots.view_of(), place, upto)
+    }
+    let clean: Map<u32, u64> = Map.new()
+    let roots = compiler.buf_never_static_roots(c.f, c.types.view_of(), [], 0u64, clean)
+    let fresh = compiler.buf_roots_never_static_at(roots.view_of(), place, upto)
+    cache = .Some(RustBirSequenceFresh { row: c.u.row, roots: move roots })
+    fresh
+}

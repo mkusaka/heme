@@ -1,0 +1,13 @@
+namespace probe;
+
+@inline(never)
+@budget(max_heap_allocs: 1, max_steps: 30, runtime: true)
+fn exercise(value: u8) -> u8 {
+    let cell = std.Box.new(value)
+    let first = std.Box.take(mut cell)
+    std.Box.set(mut cell, 3u8)
+    let second = std.Box.into_inner(move cell)
+    first + second
+}
+
+pub fn main() -> u8 { exercise((90u8).black_box()) }
