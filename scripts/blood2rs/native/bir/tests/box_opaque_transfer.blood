@@ -1,0 +1,12 @@
+namespace probe;
+
+struct Payload { first: u8, second: u8 }
+
+@inline(never)
+fn relay(move owner: std.Box<Payload>) -> std.Box<Payload> { move owner }
+
+pub fn main() -> u8 {
+    let owner = std.Box.new(Payload { first: (45u8).black_box(), second: 49u8 })
+    let result = std.Box.into_inner(relay(move owner))
+    result.first + result.second
+}
