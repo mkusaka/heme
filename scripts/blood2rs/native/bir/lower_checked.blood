@@ -30,6 +30,7 @@ priv struct RustBirWork {
     glue_text: str = ""
     glue_trace: Vec<u64> = []
     test_check_scan: Option<RustBirTestCheckScan> = .None
+    report_skip: bool = false
 }
 
 priv fn rust_bir_enqueue(mut work: RustBirWork, row: u64) {

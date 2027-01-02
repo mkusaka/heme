@@ -18,4 +18,5 @@ priv fn rust_bir_report_audit_startup(mut work: RustBirWork, prog: blood.query.C
     // A wrapper refusal must not hide valid startup facts from the body survey.
     work.startup = .Some(start)
     rust_bir_report_header(prog, dispatch, site)?
+    work.report_skip = true
 }

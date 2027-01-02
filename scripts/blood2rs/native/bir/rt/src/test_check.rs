@@ -162,6 +162,10 @@ fn comparison(
 #[cold]
 fn exit_with(report: impl FnOnce(&mut io::StderrLock<'_>) -> io::Result<()>) -> ! {
     crate::process::flush_c_streams();
+    exit_after_flush(report)
+}
+
+fn exit_after_flush(report: impl FnOnce(&mut io::StderrLock<'_>) -> io::Result<()>) -> ! {
     let _ = report(&mut io::stderr().lock());
     // SAFETY: A failed native test check terminates the test process immediately;
     // it does not report successful completion or run process-exit handlers.
@@ -182,6 +186,28 @@ pub fn fail_comparison(
     right: Operand,
 ) -> ! {
     exit_with(|out| comparison(out, owner, site, left, observed, right))
+}
+
+/// Try the armed Skip marker before reading the fallback's right operand.
+#[cfg(unix)]
+#[cold]
+pub fn fail_skip(
+    owner: &'static str,
+    site: Site,
+    left: impl FnOnce() -> Slice<u8>,
+    observed: &'static str,
+    right: impl FnOnce() -> Slice<u8>,
+) -> ! {
+    crate::process::flush_c_streams();
+    let reason = left();
+    crate::test_report::try_skip(reason);
+    exit_after_flush(|out| {
+        header(out, owner, site)?;
+        write_operand(out, Operand::Text(reason))?;
+        write!(out, " {observed} ")?;
+        write_operand(out, Operand::Text(right()))?;
+        out.write_all(b"\n")
+    })
 }
 
 #[cold]

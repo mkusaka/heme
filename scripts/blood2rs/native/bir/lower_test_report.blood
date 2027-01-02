@@ -85,6 +85,7 @@ fn rust_bir_test_report_program(prog: blood.query.ClosedBundle, sources: Map<blo
     }
     work.startup = .Some(start)
     rust_bir_report_header(prog, u, site)?
+    work.report_skip = true
     let out = ""
     let modules = RustBirModules {}
     rust_bir_enqueue(mut work, dispatch_unit)

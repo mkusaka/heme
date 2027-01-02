@@ -1,0 +1,2 @@
+std/asserts.blood:61:9
+std.rt.test_skip requires the native test skip hook

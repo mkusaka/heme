@@ -56,7 +56,8 @@ priv fn rust_bir_test_check_inst(mut out: str, mut work: RustBirWork, prog: bloo
     }
     if c.u.row >= prog.units.len() { fail HostRefusal { text: "${c.site}: missing linked BIR test check unit" } }
     let unit = prog.units[c.u.row].unit
-    if unit.symbol is .Some(sym) && compiler.symbol_hash(sym) == compiler.TEST_SKIP_SYM {
+    let skip = unit.symbol is .Some(sym) && compiler.symbol_hash(sym) == compiler.TEST_SKIP_SYM
+    if skip && !work.report_skip {
         fail HostRefusal { text: "${c.site}: std.rt.test_skip requires the native test skip hook" }
     }
     let bi = rust_bir_ownership_block(c.f, at, c.site)?
@@ -70,6 +71,11 @@ priv fn rust_bir_test_check_inst(mut out: str, mut work: RustBirWork, prog: bloo
         fail HostRefusal { text: "${c.site}: BIR test check requires bool condition and u64 site registers" }
     }
     let state = rust_bir_check_scan(mut work, c.f, c.u.row, at, c.site)?
+    if skip {
+        let failure = rust_bir_report_skip_failure(c, inst, state)?
+        out.push("            if !${rust_bir_reg(ok)} { $failure; }\n")
+        return true
+    }
     let owner = rust_bir_quote(c.u.blame)
     let failure = match state {
         .Full { arm } => {

@@ -1,0 +1,21 @@
+/// Lower the pinned POSIX Skip hook only in an authenticated Report wrapper.
+namespace blood.drive;
+
+priv fn rust_bir_report_skip_failure(c: RustBirPlaceCtx, inst: compiler.BirInst,
+    state: compiler.CheckState,
+) -> str fails { HostRefusal } {
+    let .Full { arm } = state else {
+        fail HostRefusal { text: "${c.site}: std.rt.test_skip requires a full checked text comparison" }
+    }
+    if !compiler.is_comparison(arm.op) || !rust_bir_check_is_text(c, arm.ty)? ||
+        !rust_bir_check_is_text(c, rust_bir_check_reg_type(c, arm.l)?)? ||
+        !rust_bir_check_is_text(c, rust_bir_check_reg_type(c, arm.r)?)? {
+        fail HostRefusal { text: "${c.site}: std.rt.test_skip requires checked text operands" }
+    }
+    let left = rust_bir_text_reg(c, arm.l)?
+    let right = rust_bir_text_reg(c, arm.r)?
+    let owner = rust_bir_quote(c.u.blame)
+    let relation = rust_bir_quote(compiler.check_comparison(arm.op))
+    let loc = rust_bir_check_site(c, inst.origin, "${arm.site}u64")
+    "rt::test_check::fail_skip($owner, $loc, || $left, $relation, || $right)"
+}
