@@ -15,7 +15,7 @@ priv fn rust_bir_bin(u: RustBirUnit, origin: Option<u32>, op: compiler.BirBinOp,
     match op {
         .IntAddChecked | .IntSubChecked | .IntMulChecked => {
             let method = if op is .IntAddChecked { "add" } else if op is .IntSubChecked { "sub" } else { "mul" }
-            "$l.checked_$method($r).unwrap_or_else(|| ${rust_bir_trap(u, origin, .IntegerOverflow)})"
+            rust_bir_checked_arithmetic("$l.checked_$method($r)", rust_bir_trap(u, origin, .IntegerOverflow))
         }
         // NoWrap results are equal on the compiler-proved in-range domain. Explicit wrapping
         // avoids making the Rust build profile a second independent overflow policy.
@@ -28,7 +28,8 @@ priv fn rust_bir_bin(u: RustBirUnit, origin: Option<u32>, op: compiler.BirBinOp,
             let m = if op is .IntDivChecked { "div" } else { "rem" }
             let zero = rust_bir_trap(u, origin, .DivisionByZero)
             let overflow = rust_bir_trap(u, origin, .IntegerOverflow)
-            "{ let lhs = $l; let rhs = $r; if rhs == 0 { $zero } lhs.checked_$m(rhs).unwrap_or_else(|| $overflow) }"
+            let checked = rust_bir_checked_arithmetic("lhs.checked_$m(rhs)", overflow)
+            "{ let lhs = $l; let rhs = $r; if rhs == 0 { $zero } $checked }"
         }
         .ShlChecked | .ShrChecked => {
             let .Scalar { scalar } = lhs_ty else { fail HostRefusal { text: "${rust_bir_site(u, origin)}: shift operand is not scalar" } }
@@ -85,7 +86,20 @@ priv fn rust_bir_scalar_inst(types: Vec<compiler.BirTypeNode>, f: compiler.BirFu
         .Unary { dst, op, src } => {
             let x = rust_bir_reg(src)
             let ty = rust_bir_type(types, f.reg_types[dst.to_u64()], site)?
+<<<<<<< HEAD
             .Some((dst, rust_bir_numeric_unary(u, inst.origin, op, x, ty, types[f.reg_types[dst.to_u64()].to_u64()])))
+=======
+            .Some((dst, match op {
+                .IntNegChecked => rust_bir_checked_arithmetic("$x.checked_neg()", rust_bir_trap(u, inst.origin, .IntegerOverflow))
+                .IntNegNoWrap | .IntNegWrap => "$x.wrapping_neg()"
+                .FloatNeg => "-$x"
+                .BoolNot | .BitNot => "!$x"
+                .LeadingZeros => "$x.leading_zeros() as $ty"
+                .TrailingZeros => "$x.trailing_zeros() as $ty"
+                .PopCount => "$x.count_ones() as $ty"
+                .SwapBytes => "$x.swap_bytes()"
+            }))
+>>>>>>> b2r/bircheck
         }
         .Cast { dst, src_ty, dst_ty, kind, src } => {
             if f.reg_types[src.to_u64()] != src_ty || f.reg_types[dst.to_u64()] != dst_ty {

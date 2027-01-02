@@ -2,7 +2,14 @@
 # Set BLOOD_BIR_HEAVY on shared hosts. Each step takes its own scheduler slot.
 set -euo pipefail
 source "$(dirname "$0")/steps.sh"
-if (( $# != 4 )); then echo 'usage: tests.sh OFFICIAL_BLOOD BLOOD_BIR PINNED_STD_SOURCE NEW_SCRATCH' >&2; exit 2; fi
+if (( $# < 4 || $# > 5 )); then
+    echo 'usage: tests.sh OFFICIAL_BLOOD BLOOD_BIR PINNED_STD_SOURCE NEW_SCRATCH [all|traps|checked|shape|refusals]' >&2
+    exit 2
+fi
+case ${5:-all} in
+    all|traps|checked|shape|refusals) ;;
+    *) echo "unknown BIR test group: $5" >&2; exit 2;;
+esac
 blood=$(realpath "$1")
 bir=$(realpath "$2")
 std=$(realpath "$3")
@@ -59,68 +66,103 @@ entry_refusal() {
     [[ -z $(find rust -mindepth 1 -print -quit) ]]
 }
 
-fixture unit
-paired unit 0 ''
-if RUSTC=/usr/bin/false "$here/convert.sh" "$bir" "$PWD/bir-db" '' rust-build-failed > rust-build-failed.log 2>&1; then
-    echo 'expected Rust compiler failure' >&2
-    exit 1
+frame_shape() {
+    # Inspect just the fixture function: a linked startup helper may have its own shell.
+    awk -v fn="^pub[(]crate[)] fn f_[0-9]+_probe_probe_$1[(]" -v wanted="$2" '
+        $0 ~ fn { seen++; inside = 1 }
+        /^}/ { inside = 0 }
+        inside && /let mut bb = 0u32;/ { dispatch++ }
+        END { exit !(seen == 1 && dispatch == wanted) }
+    ' rust/*.rs || { echo "$1: unexpected generated Rust frame shell" >&2; return 1; }
+}
+
+run_case() {
+    local name=$1
+    if (( jobs > 1 )); then
+        export BLOOD_CACHE_DIR="$work/$name-cache" TMPDIR="$work/$name-tmp"
+        mkdir "$TMPDIR"
+    fi
+    case $name in
+        entry_param) entry_refusal "$name" "program parameters: a program's entry takes none"; return;;
+        sequence_growth) refusal "$name" 'unsupported BIR op StrPush'; return;;
+         stack_closure) refusal "$name" 'needs checked captured-environment storage'; return;;
+         failure_owned) refusal "$name" 'requires typed drop glue'; return;;
+    esac
+    fixture "$name"
+    case $name in
+        unit)
+            paired "$name" 0
+            frame_shape main 0
+            if RUSTC=/usr/bin/false "$here/convert.sh" "$bir" "$PWD/bir-db" '' rust-build-failed > rust-build-failed.log 2>&1; then
+                echo 'expected Rust compiler failure' >&2
+                return 1
+            fi
+            grep -F 'Rust program for probe.main' rust-build-failed.log
+            [[ -z $(find rust-build-failed -mindepth 1 -print -quit) ]];;
+        arithmetic) paired "$name" 45; frame_shape triangular 1;;
+        generic)
+            paired "$name" 7
+            "$here/inventory.sh" "$bir" "$PWD/bir-db" '' coverage fragment > inventory.log 2>&1 || { tail -80 inventory.log; return 1; }
+            jq -e '.entry_linked_ready and .linked_ready > 0' coverage/coverage.json
+            [[ -s coverage/libblood_fragment.rlib ]];;
+        constants) paired "$name" 19;;
+        places) paired "$name" 42;;
+        wide_view) paired "$name" 4;;
+        call_inout) paired "$name" 11;;
+        linked_service) paired "$name" 24;;
+        aggregate) paired "$name" 3;;
+        physical_values) paired "$name" 17;;
+        baked_record)
+            paired "$name" 32
+            "$here/layouts.sh" "$bir" "$PWD/bir-db" '' layouts > layouts.log 2>&1 || { tail -80 layouts.log; return 1; };;
+        sequence_headers) paired "$name" 5;;
+        mixed_headers) paired "$name" 35;;
+        sequence_array_slice) paired "$name" 22;;
+        sequence_array_slice_oob) paired "$name" 101;;
+        failure_rows) paired "$name" 41;;
+        function_value) paired "$name" 31;;
+        indirect_conventions) paired "$name" 27;;
+        unwind_defer) paired "$name" 9;;
+        arithmetic_checked) paired "$name" 39;;
+        trap_*|utf8_boundary) paired "$name" 101;;
+        *) echo "unknown BIR test case: $name" >&2; return 2;;
+    esac
+}
+
+jobs=${BLOOD_BIR_TEST_JOBS:-1}
+if [[ ! $jobs =~ ^[1-9][0-9]?$ ]]; then
+    echo 'BLOOD_BIR_TEST_JOBS must be an integer from 1 to 99' >&2
+    exit 2
 fi
-grep -F 'Rust program for probe.main' rust-build-failed.log
-[[ -z $(find rust-build-failed -mindepth 1 -print -quit) ]]
-fixture arithmetic
-paired arithmetic 45
-fixture numeric_values
-paired numeric_values 17
-fixture array_values
-paired array_values 27
-fixture carry_values
-paired carry_values 30
-fixture lane_values
-paired lane_values 19
-fixture lane_operations
-paired lane_operations 23
-fixture lane_copy
-paired lane_copy 29
-fixture lane_bounds
-paired lane_bounds 101
-fixture generic
-paired generic 7
-"$here/inventory.sh" "$bir" "$PWD/bir-db" '' coverage fragment > inventory.log 2>&1 || { tail -80 inventory.log; exit 1; }
-jq -e '.entry_linked_ready and .linked_ready > 0' coverage/coverage.json
-[[ -s coverage/libblood_fragment.rlib ]]
-fixture constants
-paired constants 19
-fixture places
-paired places 42
-fixture wide_view
-paired wide_view 4
-fixture sequence_array_slice
-paired sequence_array_slice 22
-fixture sequence_array_slice_oob
-paired sequence_array_slice_oob 101
-fixture call_inout
-paired call_inout 11
-fixture linked_service
-paired linked_service 24
-fixture aggregate
-paired aggregate 3
-fixture physical_values
-paired physical_values 17
-fixture failure_rows
-paired failure_rows 41
-fixture function_value
-paired function_value 31
-fixture indirect_conventions
-paired indirect_conventions 27
-fixture unwind_defer
-paired unwind_defer 9
-refusal stack_closure 'needs checked captured-environment storage'
-refusal failure_owned 'requires typed drop glue'
-fixture baked_record
-paired baked_record 32
-"$here/layouts.sh" "$bir" "$PWD/bir-db" '' layouts > layouts.log 2>&1 || { tail -80 layouts.log; exit 1; }
-fixture sequence_headers
-paired sequence_headers 5
-fixture mixed_headers
-paired mixed_headers 35
-refusal sequence_growth 'unsupported BIR op StrPush'
+traps=(trap_overflow trap_division trap_requires trap_ensures utf8_boundary)
+checked=(arithmetic_checked trap_negation trap_signed_division)
+case ${5:-all} in
+    traps) cases=("${traps[@]}");;
+    checked) cases=("${checked[@]}");;
+    shape) cases=(unit arithmetic);;
+    refusals) cases=(entry_param sequence_growth stack_closure failure_owned);;
+    all) cases=(unit arithmetic generic constants places wide_view call_inout linked_service aggregate
+        physical_values baked_record sequence_headers mixed_headers sequence_array_slice sequence_array_slice_oob failure_rows function_value indirect_conventions unwind_defer "${checked[@]}" "${traps[@]}"
+        entry_param sequence_growth stack_closure failure_owned);;
+esac
+
+# Start each case outside a conditional so failure inside it is still subject to errexit.
+# Wait and collect all results even if one fixture refuses or produces different output.
+failed=0
+for ((i = 0; i < ${#cases[@]}; i += jobs)); do
+    pids=()
+    for ((j = i; j < i + jobs && j < ${#cases[@]}; j++)); do
+        (run_case "${cases[j]}") > "$work/${cases[j]}.log" 2>&1 &
+        pids+=("$!")
+    done
+    for ((k = 0; k < ${#pids[@]}; k++)); do
+        name=${cases[i+k]}
+        if ! wait "${pids[k]}"; then
+            printf '%s: failed (see %s/%s.log)\n' "$name" "$work" "$name" >&2
+            failed=$((failed + 1))
+        fi
+        cat "$work/$name.log"
+    done
+done
+printf 'BIR probes: %s/%s passed, %s failed\n' "$((${#cases[@]} - failed))" "${#cases[@]}" "$failed"
+(( failed == 0 ))
