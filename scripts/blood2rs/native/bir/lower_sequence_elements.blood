@@ -54,8 +54,15 @@ priv fn rust_bir_sequence_static_text(c: RustBirPlaceCtx, reg: u32) -> bool fail
     false
 }
 
-priv fn rust_bir_sequence_pop(mut work: RustBirWork, prog: blood.query.ClosedBundle, c: RustBirPlaceCtx, place: compiler.BirPlace, bounds: compiler.Bounds) -> str fails { HostRefusal } {
+priv fn rust_bir_sequence_buffer_result(c: RustBirPlaceCtx, dst: u32, elem: u32) -> () fails { HostRefusal } {
+    if !(c.types[c.f.reg_types[dst.to_u64()].to_u64()] is .Buf { elem: item } && item == elem) {
+        fail HostRefusal { text: "${c.site}: contradictory BIR buffer constructor result type" }
+    }
+}
+
+priv fn rust_bir_sequence_pop(mut work: RustBirWork, prog: blood.query.ClosedBundle, c: RustBirPlaceCtx, dst: u32, place: compiler.BirPlace, bounds: compiler.Bounds) -> str fails { HostRefusal } {
     let (ptr, elem) = rust_bir_buf_place(c, place, false)?
+    if elem != c.f.reg_types[dst.to_u64()] { fail HostRefusal { text: "${c.site}: contradictory BIR buffer pop result type" } }
     if !rust_bir_sequence_owns(c, elem)? { return rust_bir_buf_pop(c, place, bounds)? }
     let guard = if bounds is .Proved { "" } else { rust_bir_index_guard(rust_bir_bounds_message(c), "0u64", "header.len") }
     let copy = rust_bir_buf_detach(mut work, prog, c, elem, "keep")?
