@@ -114,7 +114,16 @@ priv fn rust_bir_linked_exit_call(mut work: RustBirWork, prog: blood.query.Close
     "let _ = ${rust_bir_name(row, rust_bir_label(unit))}(${rust_bir_host_caller(work, row)});"
 }
 
-priv fn rust_bir_host_cell_inst(mut out: str, mut work: RustBirWork, prog: blood.query.ClosedBundle, facts: RustBirHostCells, op: compiler.BirOp, site: str) -> bool fails { HostRefusal } {
+priv fn rust_bir_host_thread_attach(mut work: RustBirWork, prog: blood.query.ClosedBundle, site: str, start: Option<blood.emit.RustBirNativeStartup>) -> str fails { HostRefusal } {
+    let flush = rust_bir_linked_exit_call(mut work, prog, "std.rt.buf_flush", site)?
+    let arena = if start is .Some(plan) {
+        let release = if plan.arena_capacity == 0 { "None" } else { rust_bir_arena_release_callback(mut work, prog, site)? }
+        "rt::memory::arena::foreign_exit::<${compiler.rust_bir_arena_map_header_bytes()}>($release); "
+    } else { "" }
+    "rt::thread::exit::attach(|| { $arena$flush });"
+}
+
+priv fn rust_bir_host_cell_inst(mut out: str, mut work: RustBirWork, prog: blood.query.ClosedBundle, facts: RustBirHostCells, op: compiler.BirOp, site: str, start: Option<blood.emit.RustBirNativeStartup> = .None) -> bool fails { HostRefusal } {
     match op {
         .RtStoreU64 { base, off, val } => {
             if !rust_bir_tls_adopts(facts, base, off, val) { return false }
@@ -123,10 +132,8 @@ priv fn rust_bir_host_cell_inst(mut out: str, mut work: RustBirWork, prog: blood
             if !(prog.rt_mode is .Program) || (!compiler.target_is_darwin(on) && compiler.target_os_tag(on) != 0u8) {
                 fail HostRefusal { text: "$site: RtStoreU64 needs the native runtime thread-exit ABI" }
             }
-            // The arena-free program path cannot have adopted an arena block; the
-            // arena entry/state setters remain refused until their teardown is wired.
-            let flush = rust_bir_linked_exit_call(mut work, prog, "std.rt.buf_flush", site)?
-            out.push("            { let value = ${rust_bir_reg(val)}; rt::memory::store_u64(${rust_bir_reg(base)}, ${rust_bir_reg(off)}, value); if value != 0 { rt::thread::exit::attach(|| { $flush }); } }\n")
+            let attach = rust_bir_host_thread_attach(mut work, prog, site, start)?
+            out.push("            { let value = ${rust_bir_reg(val)}; rt::memory::store_u64(${rust_bir_reg(base)}, ${rust_bir_reg(off)}, value); if value != 0 { $attach } }\n")
         }
         .RtCellAddr { dst, ty, cell } => {
             let row = compiler.rt_singleton(if cell is .Root { .Root } else { .Tls })

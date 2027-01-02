@@ -1,0 +1,20 @@
+namespace std.rt;
+
+@inline(never)
+fn bir_record_mask_depth(mut depth: u8) {
+    depth = (std.rt.tls_get(std.rt.TLS_MASK_DEPTH) & std.rt.TLS_MASK_DEPTH_MASK).to_u8()
+}
+
+@inline(never)
+fn bir_inner_mask(mut depth: u8) { defer bir_record_mask_depth(mut depth) }
+
+@inline(never)
+fn bir_outer_mask(mut depth: u8) { defer bir_inner_mask(mut depth) }
+
+pub fn bir_unwind_mask_probe() -> u8 {
+    let start = std.rt.tls_get(std.rt.TLS_MASK_DEPTH)
+    let observed = 0u8
+    bir_outer_mask(mut observed)
+    if std.rt.tls_get(std.rt.TLS_MASK_DEPTH) != start { return 99u8 }
+    observed
+}

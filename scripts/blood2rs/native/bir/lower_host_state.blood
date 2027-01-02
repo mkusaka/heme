@@ -47,9 +47,8 @@ priv fn rust_bir_host_state(mut out: str, target: str, f: compiler.BirFunction, 
         rust_bir_host_set(mut out, dst, "rt::memory::state::TlsWord::$word.get()")
         return true
     }
-    let (reg, set) = match op {
-        .RtStateGet { slot, .. } => (slot, false)
-        .RtStateSet { slot, .. } => (slot, true)
+    let reg = match op {
+        .RtStateGet { slot, .. } | .RtStateSet { slot, .. } => slot
         _ => return false
     }
     let tag = compiler.bir_op_name(op)
@@ -58,13 +57,20 @@ priv fn rust_bir_host_state(mut out: str, target: str, f: compiler.BirFunction, 
         if cell.slot == slot { break .Some(cell.clone()) }
     } else { .None }
     let cell = row ?? fail HostRefusal { text: "$site: $tag has no native state cell for slot $slot" }
-    if cell.owner is .Environment && !set {
+    rust_bir_host_known_state(mut out, target, op, site, cell, args_ready)?
+    true
+}
+
+priv fn rust_bir_host_known_state(mut out: str, target: str, op: compiler.BirOp, site: str, cell: compiler.StateCell, args_ready: bool) fails { HostRefusal } {
+    let tag = compiler.bir_op_name(op)
+    let slot = cell.slot
+    if cell.owner is .Environment && op is .RtStateGet {
         let on = compiler.target_from_triple(target) ?? fail HostRefusal { text: "$site: unrecognized closed target $target" }
         if !compiler.target_is_darwin(on) && compiler.target_os_tag(on) != 0u8 {
             fail HostRefusal { text: "$site: $tag needs the native process environment ABI on $target" }
         }
         if op is .RtStateGet { dst, .. } { rust_bir_host_set(mut out, dst, "rt::memory::state::environment_address()") }
-        return true
+        return
     }
     if cell.owner is .Args {
         if !args_ready { fail HostRefusal { text: "$site: $tag '${cell.symbol}' needs the native process-entry argument setup" } }
@@ -76,7 +82,7 @@ priv fn rust_bir_host_state(mut out: str, target: str, f: compiler.BirFunction, 
             .RtStateSet { val, .. } => out.push("            rt::memory::state::ArgWord::$name.set(${rust_bir_reg(val)});\n")
             _ => ()
         }
-        return true
+        return
     }
     let word = rust_bir_tls_word(slot) ?? fail HostRefusal { text: "$site: $tag '${cell.symbol}' needs native process-entry or arena state" }
     if !cell.tls || cell.read_only || (cell.width != 8u64 && cell.width != 0u64) {
@@ -87,5 +93,4 @@ priv fn rust_bir_host_state(mut out: str, target: str, f: compiler.BirFunction, 
         .RtStateSet { val, .. } => out.push("            rt::memory::state::TlsWord::$word.set(${rust_bir_reg(val)});\n")
         _ => ()
     }
-    true
 }

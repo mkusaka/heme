@@ -1,0 +1,10 @@
+/// Target layout queries for the compiler-bound Task and outcome-box protocol.
+namespace compiler;
+
+pub fn rust_bir_task_field(m: BirModule, mut memo: AbiMemo, ty: u32, index: u64) -> Option<(u64, u32)> {
+    let inner = field_ty_at_in(m, memo, ty, 0u64) ?? return .None
+    let base = rust_bir_field_offset(m, mut memo, ty, 0u64) ?? return .None
+    let offset = rust_bir_field_offset(m, mut memo, inner, index) ?? return .None
+    let elem = field_ty_at_in(m, memo, inner, index) ?? return .None
+    .Some((base + offset, elem))
+}

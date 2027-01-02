@@ -53,27 +53,56 @@ priv fn rust_bir_type_key(node: compiler.BirTypeNode) -> str {
 }
 
 priv fn rust_bir_issue(mut issues: Map<str, str>, key: str, why: str) {
-    if issues.get_cloned(key) is .Some(prior) && !(std.text.cmp(why, prior) is .Less) { return }
+    if issues.get_view(key) is .Some(prior) && !(std.text.cmp(why, prior) is .Less) { return }
     issues.insert(key.clone(), why.clone())
 }
 
-priv fn rust_bir_probe_type(mut issues: Map<str, str>, mut seen: Set<u32>, work: RustBirWork, u: RustBirUnit, types: Vec<compiler.BirTypeNode>, ty: u32, site: str) fails { HostRefusal } {
-    if !seen.insert(ty) { return }
-    if ty.to_u64() >= types.len() { fail HostRefusal { text: "$site: BIR type id $ty is out of range" } }
+priv fn rust_bir_count_blocker(mut indexes: Map<str, u64>, mut rows: Vec<RustBirBlocker>, key: str, example: view str, only: u64) {
+    if indexes.get_cloned(key) is .Some(i) {
+        rows[i].units += 1u64
+        rows[i].only += only
+        // Checked unit order can differ between a staged and a fresh close.
+        if std.text.cmp(example, rows[i].example) is .Less { rows[i].example = example.to_owned() }
+        if only != 0u64 {
+            let replace = match rows[i].only_example {
+                .Some(prior) => std.text.cmp(example, prior) is .Less
+                .None => true
+            }
+            if replace { rows[i].only_example = .Some(example.to_owned()) }
+        }
+    } else {
+        indexes.insert(key.clone(), rows.len())
+        rows.push(RustBirBlocker {
+            key: key.clone(), units: 1u64, only,
+            example: example.to_owned(), only_example: if only != 0u64 { .Some(example.to_owned()) } else { .None },
+        })
+    }
+}
+
+priv fn rust_bir_probe_type(mut issues: Map<str, str>, mut seen: Vec<u64>, work: RustBirWork, u: RustBirUnit, types: Vec<compiler.BirTypeNode>, ty: u32, site: str) fails { HostRefusal } {
+    let i = ty.to_u64()
+    if i >= types.len() { fail HostRefusal { text: "$site: BIR type id $ty is out of range" } }
+    // Local type IDs are dense. A row stamp makes resetting the table constant-time.
+    let stamp = u.row + 1u64
+    if seen[i] == stamp { return }
+    seen[i] = stamp
     try { let _ = rust_bir_frame_type(work, u, types, ty, site)? } catch {
-        reason => rust_bir_issue(mut issues, "type:${rust_bir_type_key(types[ty.to_u64()])}", reason.text)
+        reason => rust_bir_issue(mut issues, "type:${rust_bir_type_key(types[i])}", reason.text)
     }
 }
 
 priv fn rust_bir_survey(mut work: RustBirWork, prog: blood.query.ClosedBundle, sources: Map<blood.link.UnitId, compiler.UnitSource>, name: str, entry_unit: u64) -> RustBirSurvey fails { HostRefusal } {
     let n = prog.units.len()
     if entry_unit >= n { fail HostRefusal { text: "$name: missing closed entry unit" } }
-    let rows = Map.new<str, RustBirBlocker>()
+    let indexes = Map.new<str, u64>()
+    let rows: Vec<RustBirBlocker> = []
     let callers = Vec.filled<Vec<u64>>(n, [])
     let linked = Vec.filled(n, true)
     let blocked: Vec<u64> = []
     let primary = Vec.filled<Option<RustBirEntryIssue>>(n, .None)
     let entry_issues: Vec<RustBirEntryIssue> = []
+    let issues = Map.new<str, str>()
+    let seen: Vec<u64> = []
     let scratch = ""
     for row in 0..n {
         let lu = prog.units[row]
@@ -81,10 +110,13 @@ priv fn rust_bir_survey(mut work: RustBirWork, prog: blood.query.ClosedBundle, s
         let site = rust_bir_site(u, .None)
         let f = rust_bir_read_target_fn(lu.unit, prog.target, site)?
         let types = lu.unit.unit.types
-        let issues = Map.new<str, str>()
-        let seen = Set.new<u32>()
-        for gap in rust_bir_fn_gaps(f) { rust_bir_issue(mut issues, "fn:$gap", site) }
-        if rust_bir_value_gap(work, lu.id, f) is .Some(gap) { rust_bir_issue(mut issues, "fn:budget", "$site: $gap") }
+        issues.clear()
+        if seen.len() < types.len() {
+            seen = Vec.filled(std.num.max<u64>(types.len(), seen.len() * 2u64), 0u64)
+        }
+        let arena_ready = work.startup is .Some(plan) && plan.arena_capacity != 0u64
+        for gap in rust_bir_fn_gaps(f, arena_ready, rust_bir_native_fork_mode(prog)) { rust_bir_issue(mut issues, "fn:$gap", site) }
+        if rust_bir_runtime_budget_gap(prog, work, lu.id, f) is .Some(gap) { rust_bir_issue(mut issues, "fn:budget", "$site: $gap") }
         try { rust_bir_emit_c_export(mut scratch, mut work, rust_bir_name(row, u.label), u, f, prog.target)? } catch {
             reason => rust_bir_issue(mut issues, "fn:C export ABI", reason.text)
         }
@@ -98,6 +130,7 @@ priv fn rust_bir_survey(mut work: RustBirWork, prog: blood.query.ClosedBundle, s
         // Captured environment declarations and MakeStackFn share one checked planner.
         // The positioned instruction probe below validates that plan and its relocations.
         let const_u8 = rust_bir_host_state_refs(prog, work.index, lu.unit, f)
+        let cells = rust_bir_frame_host_cells(mut work, prog, u, f)
         let orders = compiler.RustBirAtomOrders.new()
         let frame = RustBirPlaceCtx { f, types, site, u, origin: .None, layout }
         for bi in 0..f.blocks.len() {
@@ -107,10 +140,10 @@ priv fn rust_bir_survey(mut work: RustBirWork, prog: blood.query.ClosedBundle, s
             }
             for i in 0..block.insts.len() {
                 let inst = block.insts[i]
-                try { rust_bir_emit_inst(mut scratch, mut work, prog, f, u, inst, layout, const_u8, mut orders, compiler.InstPosition { block: block.id, index: i, origin: inst.origin })? } catch {
+                let ctx = RustBirPlaceCtx { f, types, site: rust_bir_site(u, inst.origin), u, origin: inst.origin, layout }
+                try { rust_bir_emit_inst(mut scratch, mut work, prog, ctx, inst, const_u8, cells, mut orders, compiler.InstPosition { block: block.id, index: i, origin: inst.origin })? } catch {
                     reason => rust_bir_issue(mut issues, "op:${compiler.bir_op_name(inst.op)}", reason.text)
                 }
-                let ctx = RustBirPlaceCtx { f, types, site: rust_bir_site(u, inst.origin), u, origin: inst.origin, layout }
                 try { rust_bir_header_inst_done(mut scratch, mut work, prog, ctx, bi, i)? } catch {
                     reason => rust_bir_issue(mut issues, "ownership:cleanup", reason.text)
                 }
@@ -131,7 +164,8 @@ priv fn rust_bir_survey(mut work: RustBirWork, prog: blood.query.ClosedBundle, s
         // Probe output cannot contribute literal definitions to the generated program.
         work.literals.clear()
         std.text.clear(mut work.literal_defs)
-        work.sites = RustBirSitePool {}
+        work.sites.rows.clear()
+        std.text.clear(mut work.sites.defs)
         if row == entry_unit {
             for key in compiler.sorted_text(issues.keys_view()) {
                 let example = issues.get_cloned(key) ?? fail HostRefusal { text: "$site: missing BIR coverage issue" }
@@ -143,20 +177,11 @@ priv fn rust_bir_survey(mut work: RustBirWork, prog: blood.query.ClosedBundle, s
             blocked.push(row)
             let only = if issues.len() == 1 { 1u64 } else { 0u64 }
             for key in issues.keys_view() {
-                let example = issues.get_cloned(key) ?? fail HostRefusal { text: "$site: missing BIR coverage issue" }
+                let example = issues.get_view(key) ?? fail HostRefusal { text: "$site: missing BIR coverage issue" }
                 if primary[row] is .None || (primary[row] is .Some(prior) && std.text.cmp(key, prior.key) is .Less) {
-                    primary[row] = .Some(RustBirEntryIssue { key: key.clone(), example: example.clone() })
+                    primary[row] = .Some(RustBirEntryIssue { key: key.clone(), example: example.to_owned() })
                 }
-                let old = rows.get_cloned(key) ?? RustBirBlocker { key: key.clone(), units: 0, only: 0, example: example.clone() }
-                // Checked unit order can differ between a staged and a fresh close.
-                let chosen = if std.text.cmp(example, old.example) is .Less { example.clone() } else { old.example.clone() }
-                let isolated = if only == 0 { old.only_example.clone() }
-                    else if old.only_example.clone() is .Some(prior) && !(std.text.cmp(example, prior) is .Less) { Option<str>.Some(prior) }
-                    else { Option<str>.Some(example.clone()) }
-                rows.insert(key.clone(), RustBirBlocker {
-                    key: old.key.clone(), units: old.units+1, only: old.only+only,
-                    example: move chosen, only_example: move isolated,
-                })
+                rust_bir_count_blocker(mut indexes, mut rows, key, example, only)
             }
         }
     }
@@ -183,8 +208,9 @@ priv fn rust_bir_survey(mut work: RustBirWork, prog: blood.query.ClosedBundle, s
         i += 1
     }
     let blockers: Vec<RustBirBlocker> = []
-    for key in compiler.sorted_text(rows.keys_view()) {
-        blockers.push(rows.get_cloned(key) ?? fail HostRefusal { text: "$name: missing BIR inventory row" })
+    for key in compiler.sorted_text(indexes.keys_view()) {
+        let row = indexes.get_cloned(key) ?? fail HostRefusal { text: "$name: missing BIR inventory row" }
+        blockers.push(rows[row].clone())
     }
     let root: Option<u64> = .None
     for id in prog.native_roots {
@@ -210,11 +236,19 @@ priv fn rust_bir_survey(mut work: RustBirWork, prog: blood.query.ClosedBundle, s
     RustBirSurvey { report: move report, linked: move linked }
 }
 
-fn rust_bir_inventory(prog: blood.query.ClosedBundle, sources: Map<blood.link.UnitId, compiler.UnitSource>, fragment: bool) -> RustBirResult fails { HostRefusal } {
+fn rust_bir_inventory(prog: blood.query.ClosedBundle, sources: Map<blood.link.UnitId, compiler.UnitSource>, fragment: bool, strict_entry: bool) -> RustBirResult fails { HostRefusal } {
     let .Main { name, entry_unit, .. } = prog.entry else { fail HostRefusal { text: "Rust BIR inventory requires a program entry" } }
     let work = rust_bir_begin(prog, sources)?
+    if entry_unit >= prog.units.len() { fail HostRefusal { text: "$name: missing closed entry unit" } }
+    let startup_refusal: Option<str> = if strict_entry {
+        let site = rust_bir_site(rust_bir_context(prog.units[entry_unit], entry_unit, sources), .None)
+        try { rust_bir_enable_native_entry(mut work, prog, site)?; .None } catch { reason => .Some(reason.text) }
+    } else { .None }
     let survey = rust_bir_survey(mut work, prog, sources, name, entry_unit)?
-    if survey.linked[entry_unit] {
+    if startup_refusal is .Some(reason) {
+        survey.report.entry_linked_ready = false
+        survey.report.entry_wrapper_refusal = .Some(reason.clone())
+    } else if survey.linked[entry_unit] {
         try { rust_bir_app_entry_probe(mut work, prog, sources, entry_unit, survey.linked)? } catch {
             reason => {
                 survey.report.entry_linked_ready = false
@@ -232,6 +266,8 @@ fn rust_bir_inventory(prog: blood.query.ClosedBundle, sources: Map<blood.link.Un
     // bodies, so rebuild only their emission-local string and constant tables.
     work.literals.clear()
     std.text.clear(mut work.literal_defs)
+    work.sites.rows.clear()
+    std.text.clear(mut work.sites.defs)
     work.baked.clear()
     std.text.clear(mut work.baked_text)
     work.glue_live.clear()

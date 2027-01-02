@@ -1,0 +1,102 @@
+/// Compiler-generated structured fork protocol. The scheduler and box state
+/// transitions remain the selected std.rt BIR products, not Rust replacements.
+namespace blood.drive;
+
+priv fn rust_bir_fork_layout(mut out: str, mut data: RustBirLayouts, c: RustBirPlaceCtx, step: compiler.BirForkOp, helper: str, drop_word: str) fails { HostRefusal } {
+    let m = data.tables.module
+    match step {
+        .Open { dst, payload_ty, token, .. } => {
+            let ty = rust_bir_global_type(data, c.u.row, payload_ty)
+            let layout = compiler.type_layout(m, mut data.memo, ty) ?? fail HostRefusal { text: "${c.site}: Fork.Open needs a checked payload layout" }
+            out.push("            r$dst.write($helper(${layout.size}u64, ${layout.align}u64, r$token.ptr(), $drop_word));\n")
+        }
+        .Seal { dst, raw_task, ticket, .. } => {
+            let r = rust_bir_global_type(data, c.u.row, c.f.reg_types[raw_task.to_u64()])
+            let d = rust_bir_global_type(data, c.u.row, c.f.reg_types[dst.to_u64()])
+            let t = rust_bir_global_type(data, c.u.row, c.f.reg_types[ticket.to_u64()])
+            let code = "            { let ticket = r$ticket.ptr(); let raw = r$raw_task.ptr(); let dst = r$dst.ptr();\n"
+            let words = ""
+            for i in 0u64..4u64 {
+                let off = rust_bir_member_offset(m, mut data.memo, t, i, c.site)?
+                code.push("              let t$i = ticket.project::<u64>($off).read();\n")
+                words.push("t$i, ")
+            }
+            code.push("              $helper($words);\n")
+            for i in 0u64..2u64 {
+                let (from, _) = compiler.rust_bir_task_field(m, mut data.memo, r, i) ?? fail HostRefusal { text: "${c.site}: Fork.Seal lacks the native input Task field $i" }
+                let (to, _) = compiler.rust_bir_task_field(m, mut data.memo, d, i) ?? fail HostRefusal { text: "${c.site}: Fork.Seal lacks the native output Task field $i" }
+                code.push("              dst.project::<u64>($to).write(raw.project::<u64>($from).read());\n")
+            }
+            let (cell, _) = compiler.rust_bir_task_field(m, mut data.memo, d, 2u64) ?? fail HostRefusal { text: "${c.site}: Fork.Seal lacks the outcome cell field" }
+            let (option, ty) = compiler.rust_bir_task_field(m, mut data.memo, d, 3u64) ?? fail HostRefusal { text: "${c.site}: Fork.Seal lacks the inline outcome field" }
+            let (_, layout) = rust_bir_enum_layout(mut data, ty, c.site)?
+            let none = if compiler.encoded_unit(layout, 0u32) is .Some { rust_bir_make_variant(mut data, ty, 0u32, [], c.site)? }
+                else if layout.encoding is .Tagged | .Fieldless { "${rust_bir_blank_aggregate(mut data, ty, true, c.site)?}result }" }
+                else { fail HostRefusal { text: "${c.site}: Fork.Seal lacks a native None encoding" } }
+            code.push("              dst.project::<u64>($cell).write(t0); dst.project::<B2T$ty>($option).write($none); r$dst.set_present(true); }\n")
+            out.push(code)
+        }
+        _ => fail HostRefusal { text: "${c.site}: unexpected fork layout request" }
+    }
+}
+
+priv fn rust_bir_fork_cleanup(mut work: RustBirWork, prog: blood.query.ClosedBundle, c: RustBirPlaceCtx, cleanup: u32) -> str fails { HostRefusal } {
+    let row = rust_bir_callee(mut work, prog, c.u, cleanup, c.site)?
+    rust_bir_name(row, rust_bir_label(prog.units[row].unit))
+}
+
+/// Only this native mode supplies the matching job thunk and runtime box ABI.
+priv fn rust_bir_native_fork_mode(prog: blood.query.ClosedBundle) -> bool {
+    let target = compiler.target_from_triple(prog.target) ?? return false
+    prog.rt_mode is .Program && (compiler.target_is_darwin(target) || compiler.target_os_tag(target) == 0u8)
+}
+
+priv fn rust_bir_fork_inst(mut out: str, mut work: RustBirWork, prog: blood.query.ClosedBundle, c: RustBirPlaceCtx, op: compiler.BirOp, at: compiler.InstPosition) -> bool fails { HostRefusal } {
+    let .Fork { step } = op else { return false }
+    if !rust_bir_native_fork_mode(prog) {
+        fail HostRefusal { text: "${c.site}: Fork requires the native program job and outcome-box ABI" }
+    }
+    let offset = std.tasks.TASK_BOX_PAYLOAD
+    match step {
+        .Open | .Seal => {
+            let kind = if step is .Open { compiler.ForkHelper.Open } else { compiler.ForkHelper.Handoff }
+            let helper = rust_bir_runtime_name(prog, mut work, kind.symbol(), c.site)?
+            let drop_word = "0u64"
+            if step is .Open { cleanup: .Some(code) } {
+                let callee = rust_bir_fork_cleanup(mut work, prog, c, code)?
+                drop_word = "{ fn drop_task(env: *mut ()) { $callee(rt::P::<u64>::from_raw(env.cast()).read()); } (drop_task as *const ()).expose_provenance() as u64 }"
+            }
+            let data = std.mem.take(mut work.physical) ?? fail HostRefusal { text: "${c.site}: Fork requires a checked physical layout" }
+            let result: Result<(), HostRefusal> = try { rust_bir_fork_layout(mut out, mut data, c, step, helper, drop_word)? }
+            work.physical = .Some(move data)
+            result?
+        }
+        .ReadToken { dst, cell } => {
+            let ty = rust_bir_place_type(c, c.f.reg_types[dst.to_u64()])?
+            out.push("            r$dst.write(rt::P::<u8>::from_address(${rust_bir_reg(cell)}).project::<$ty>($offset).read());\n")
+        }
+        .Publish { cell, outcome, cleanup, .. } => {
+            let finish = rust_bir_runtime_name(prog, mut work, compiler.ForkHelper.Finish.symbol(), c.site)?
+            let release = rust_bir_runtime_name(prog, mut work, compiler.ForkHelper.Release.symbol(), c.site)?
+            let mark = std.tasks.TASK_BOX_INTERRUPTED
+            let init = ""
+            if outcome is .Value { reg } {
+                let ty = rust_bir_place_type(c, c.f.reg_types[reg.to_u64()])?
+                let store = rust_bir_init_cell(mut work, prog, c, at, reg, "payload", "Fork.Publish")?
+                init = "let payload = rt::P::<u8>::from_address(cell).project::<$ty>($offset); $store"
+                mark = std.tasks.TASK_BOX_DONE
+            }
+            let drop = if cleanup is .Some(code) { "${rust_bir_fork_cleanup(mut work, prog, c, code)?}(cell);" } else { "" }
+            out.push("            { let cell = ${rust_bir_reg(cell)}; $init let prev = $finish(cell, ${mark}u64); if prev != 0 { $drop $release(cell, prev); } }\n")
+        }
+        .DropBox { cell, payload_ty } => {
+            let layout = c.layout ?? fail HostRefusal { text: "${c.site}: Fork.DropBox needs the checked payload ownership" }
+            if layout.own[payload_ty.to_u64()] {
+                let ty = rust_bir_place_type(c, payload_ty)?
+                let drop = rust_bir_slot_glue(prog, mut work, c, payload_ty, "payload", c.site, .Drop)?
+                out.push("            { let payload = rt::P::<u8>::from_address(${rust_bir_reg(cell)}).project::<$ty>($offset); $drop payload.clear_bytes(); }\n")
+            }
+        }
+    }
+    true
+}

@@ -1,0 +1,12 @@
+namespace std.rt;
+
+@inline(never)
+fn bir_capture_text(text: str) -> u8 {
+    let result = 0u8
+    let (code, env, size) = rt_job_parts_fn(|| -> () { result = text.byte(1u64) })
+    if size != 32u64 { return 99u8 }
+    let trap = rt_job_run_uncounted(code, env).to_u8()
+    result + trap
+}
+
+pub fn bir_job_text_probe() -> u8 { bir_capture_text("fruit") }

@@ -1,0 +1,25 @@
+namespace probe;
+
+enum Tree {
+    Nil,
+    Stem { head: u8, data: [u64; 4], child: Tree },
+    Branch { head: u8, data: [u64; 4], left: Tree, right: Tree },
+}
+
+@inline(never)
+fn make(depth: u32) -> Tree {
+    if depth == 0 { return .Nil }
+    let empty: Tree = .Nil
+    let leaf: Tree = .Stem { head: 3u8, data: [0u64; 4], child: move empty }
+    let tail = make(depth - 1)
+    .Branch { head: 63u8, data: [1u64; 4], left: move leaf, right: move tail }
+}
+
+pub fn main() -> u8 {
+    let tree = make(132)
+    match tree {
+        .Nil => 0u8,
+        .Stem { head, data: _, child: _ } => head,
+        .Branch { head, data: _, left: _, right: _ } => head,
+    }
+}

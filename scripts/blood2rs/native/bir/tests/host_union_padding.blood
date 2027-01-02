@@ -1,0 +1,13 @@
+namespace probe;
+
+@repr(C) @derive(Copy)
+priv struct Pair { x: u8, y: u32 }
+
+@repr(C, union)
+priv struct Overlay { word: u64, narrow: u8, pair: Pair }
+
+pub fn main() -> u8 {
+    let narrow = Overlay { narrow: 9u8 }
+    let pair = Overlay { pair: Pair { x: 3u8, y: 7u32 } }
+    if narrow.word == 9u64 && pair.word == 0x0000000700000003u64 { 43u8 } else { 1u8 }
+}

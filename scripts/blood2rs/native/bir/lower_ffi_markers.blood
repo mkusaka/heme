@@ -1,0 +1,44 @@
+/// Native C markers link to ordinary Blood calls, not foreign symbols.
+namespace blood.drive;
+
+priv fn rust_bir_ffi_marker(mut out: str, mut work: RustBirWork, prog: blood.query.ClosedBundle, ctx: RustBirPlaceCtx, dst: u32, errno: Option<u32>, sig: compiler.CSignature, args: Vec<compiler.BirCallArg>) -> bool fails { HostRefusal } {
+    let site = ctx.site
+    let .Some(marker) = blood.link.rt_marker_of(sig) else {
+        for reserved in blood.link.RT_MARKERS {
+            if sig.symbol == reserved.symbol { fail HostRefusal { text: "$site: contradictory C runtime marker kind for '${sig.symbol}'" } }
+        }
+        if sig.kind is .RuntimeArg { fail HostRefusal { text: "$site: unknown C runtime argument marker '${sig.symbol}'" } }
+        return false
+    }
+    try { blood.link.rt_validate_marker_call(errno, sig, args)? } catch {
+        _ => fail HostRefusal { text: "$site: contradictory C runtime marker ABI for '${sig.symbol}'" }
+    }
+    if sig.variadic_from is .Some || sig.callbacks.len() != 0 || sig.ctx_params.len() != 0 || !(sig.params[0] is .Int { scalar: .U64 }) {
+        fail HostRefusal { text: "$site: contradictory C runtime marker parameter for '${sig.symbol}'" }
+    }
+
+    let key = marker.helper
+    let id = prog.rt_by_name.get_cloned(key) ?? fail HostRefusal { text: "$site: missing closed C runtime marker helper $key" }
+    let row = prog.unit_by_id.get_cloned(id) ?? fail HostRefusal { text: "$site: unresolved closed C runtime marker helper $key" }
+    if row >= prog.units.len() || prog.units[row].id != id { fail HostRefusal { text: "$site: contradictory closed C runtime marker helper $key" } }
+    let target = prog.units[row].unit
+    let f = rust_bir_read_fn(target, site)?
+    if f.params.len() != 1 || f.fails is .Some || compiler.checks_requires(f) {
+        fail HostRefusal { text: "$site: contradictory call convention of C runtime marker helper $key" }
+    }
+    let param = f.params[0]
+    if !(param.convention is .Read && target.unit.types[param.ty.to_u64()] is .Scalar { scalar: .U64 }) {
+        fail HostRefusal { text: "$site: contradictory parameter type of C runtime marker helper $key" }
+    }
+    let .Some(data) = work.physical else { fail HostRefusal { text: "$site: C runtime marker requires checked result layouts" } }
+    let expected = rust_bir_global_type(data, ctx.u.row, ctx.f.reg_types[dst.to_u64()])
+    if rust_bir_global_type(data, row, f.return_type) != expected {
+        fail HostRefusal { text: "$site: contradictory result type of C runtime marker helper $key" }
+    }
+    let arg = rust_bir_linked_arg(mut work, prog, ctx, args[0], target.unit.types, param.ty, param.convention)?
+    rust_bir_enqueue(mut work, row)
+    let symbol = rust_bir_name(row, rust_bir_label(target))
+    rust_bir_host_set(mut out, dst, "$symbol($arg)")
+    work.ffi_marker_emitted = true
+    true
+}

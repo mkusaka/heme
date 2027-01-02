@@ -1,0 +1,37 @@
+/// Read the discriminant in place. The verifier permits one thin `view E`
+/// as well as a direct `E`; the view register contains an address, not a tag.
+namespace blood.drive;
+
+priv fn rust_bir_enum_tag_inst(mut out: str, mut work: RustBirWork, c: RustBirPlaceCtx, op: compiler.BirOp) -> bool fails { HostRefusal } {
+    let .ExtractEnumTag { dst, src, enum_hash } = op else { return false }
+    let data = std.mem.take(mut work.physical) ?? return false
+    let result: Result<str, HostRefusal> = try { rust_bir_enum_tag_expr(mut data, c, dst, src, enum_hash)? }
+    work.physical = .Some(move data)
+    let tag = match move result { .Ok(v) => move v, .Err(e) => fail e }
+    out.push("            r$dst.ptr().write($tag);\n")
+    true
+}
+
+priv fn rust_bir_enum_tag_expr(mut data: RustBirLayouts, c: RustBirPlaceCtx, dst: u32, src: u32, enum_hash: u32) -> str fails { HostRefusal } {
+    let m = data.tables.module
+    let site = c.site
+    let src_local = c.f.reg_types[src.to_u64()]
+    let (local, through) = rust_bir_enum_tag_source(c.types, src_local, enum_hash, site)?
+    let at = if through { rust_bir_reg(src) } else { "r$src.ptr()" }
+    let ty = rust_bir_global_type(data, c.u.row, local)
+    let dst_ty = rust_bir_global_type(data, c.u.row, c.f.reg_types[dst.to_u64()])
+    let (def, layout) = rust_bir_enum_layout(mut data, ty, site)?
+    if layout.encoding is .Uninhabited { fail HostRefusal { text: "$site: cannot extract a tag from an uninhabited enum" } }
+    let row = compiler.memo_enum_row(data.memo, def) ?? fail HostRefusal { text: "$site: missing checked tag layout" }
+    let tag = rust_bir_rehome_tag(layout, m.enums[row.to_u64()].variants.len(), at, site)?
+    "($tag) as B2T$dst_ty"
+}
+
+priv fn rust_bir_enum_tag_source(types: Vec<compiler.BirTypeNode>, ty: u32, enum_hash: u32, site: str) -> (u32, bool) fails { HostRefusal } {
+    if ty.to_u64() >= types.len() { fail HostRefusal { text: "$site: missing checked enum tag source type" } }
+    let (local, through) = if types[ty.to_u64()] is .View { elem } { (elem, true) } else { (ty, false) }
+    if local.to_u64() >= types.len() { fail HostRefusal { text: "$site: missing checked enum tag pointee type" } }
+    let .Enum { def } = types[local.to_u64()] else { fail HostRefusal { text: "$site: expected a closed enum type or thin enum view" } }
+    if def != enum_hash { fail HostRefusal { text: "$site: ExtractEnumTag enum reference does not match its source" } }
+    (local, through)
+}

@@ -1,0 +1,13 @@
+/// The Rust link handoff preserves the native compiler's resolved deployment pin.
+namespace blood.emit;
+
+pub fn rust_bir_native_macos_deployment(target: blood.drive_core.Target, cc: Option<CcIdentity>) -> Option<str> needs { std.os.Libc } {
+    let prefix = cc_macos_triple_prefix(target) ?? return .None
+    let flag = match cc {
+        .Some(identity) => cc_target_flag_for_identity(identity, target)
+        .None => cc_effective_target_flag(target)
+    }
+    if !flag.starts_with(prefix) { return .None }
+    let version = cc_parse_macos_deployment_target(flag[prefix.len()..flag.len()]) ?? return .None
+    .Some(cc_macos_deployment_target_text(version))
+}

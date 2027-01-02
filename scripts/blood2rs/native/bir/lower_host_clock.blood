@@ -1,0 +1,26 @@
+/// Clock operations invoke the same target-pruned Blood runtime units as the native emitter.
+namespace blood.drive;
+
+priv fn rust_bir_host_clock_inst(mut out: str, mut work: RustBirWork, prog: blood.query.ClosedBundle, c: RustBirPlaceCtx, op: compiler.BirOp) -> bool fails { HostRefusal } {
+    if op is .MonotonicNs { dst } {
+        let callee = rust_bir_runtime_name(prog, mut work, blood.link.RT_CLOCK, c.site)?
+        rust_bir_host_set(mut out, dst, "$callee()")
+        return true
+    }
+    let .WallNs { dst } = op else { return false }
+    let callee = rust_bir_runtime_name(prog, mut work, blood.link.RT_WALL, c.site)?
+    let ty = c.f.reg_types[dst.to_u64()]
+    match c.types[ty.to_u64()] {
+        .Scalar { scalar: .I64 } => rust_bir_host_set(mut out, dst, "$callee()")
+        .Scalar { scalar: .U64 } => rust_bir_host_set(mut out, dst, "$callee() as u64")
+        .Struct => {
+            let .Some(layout) = c.layout else { fail HostRefusal { text: "${c.site}: WallNs requires the checked one-word result layout" } }
+            let fields = layout.shapes[ty.to_u64()].fields
+            if fields.len() != 1u64 { fail HostRefusal { text: "${c.site}: WallNs result is not one i64 word" } }
+            let off = fields[0] ?? fail HostRefusal { text: "${c.site}: WallNs result lacks a physical field offset" }
+            out.push("            r$dst.ptr().project::<i64>($off).write($callee());\n")
+        }
+        _ => fail HostRefusal { text: "${c.site}: WallNs result is not one i64 word" }
+    }
+    true
+}
