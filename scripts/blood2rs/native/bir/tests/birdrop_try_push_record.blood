@@ -1,0 +1,27 @@
+namespace probe;
+
+struct Payload { words: buf<str>, marker: u64 }
+
+@inline(never)
+fn make(marker: u64) -> Payload {
+    let text = std.text.concat("nested managed value", "-outlives the source slot")
+    let words = std.buf.new<str>()
+    std.buf.push(mut words, move text)
+    Payload { words: move words, marker }
+}
+
+pub fn main() -> u8 {
+    let slots = std.buf.new<Payload>()
+    std.buf.reserve(mut slots, (1u64).black_box())
+    let left = make((23u64).black_box())
+    let .Ok(_) = std.buf.try_push(mut slots, left.clone()) else { return 1u8 }
+    let no_slots = std.buf.new<Payload>()
+    let right = make((61u64).black_box())
+    let .Err(kept) = std.buf.try_push(mut no_slots, right.clone()) else { return 2u8 }
+    let saved = std.buf.pop(mut slots)
+    if saved.marker != 23u64 || kept.marker != 61u64 { return 3u8 }
+    if std.buf.len(saved.words) != 1u64 || std.buf.len(kept.words) != 1u64 { return 4u8 }
+    if std.buf.get(saved.words, 0u64) != std.buf.get(left.words, 0u64) { return 5u8 }
+    if std.buf.get(kept.words, 0u64) != std.buf.get(right.words, 0u64) { return 6u8 }
+    140u8
+}
