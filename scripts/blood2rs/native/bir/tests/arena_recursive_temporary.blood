@@ -1,0 +1,31 @@
+namespace probe;
+
+enum Chain { End, Link { label: str, tail: Chain } }
+
+@inline(never)
+fn make(n: u64) -> Chain {
+    if n == 0u64 { return .End }
+    let label = std.text.concat("temporary-arena-value-", "contains-a-heap-string")
+    let tail = make(n - 1u64)
+    .Link { label: move label, tail: move tail }
+}
+
+@inline(never)
+fn total(value: view Chain) -> u64 {
+    match value {
+        .End => 0u64,
+        .Link { label, tail } => label.len() + total(tail),
+    }
+}
+
+pub fn main() -> u8 {
+    provide { Arena } {
+        let zeros = std.slice.new<Chain>((0u64).black_box(), make((3u64).black_box()))
+        if zeros.len != 0u64 { return 1u8 }
+        let copies = std.slice.new<Chain>((2u64).black_box(), make((4u64).black_box()))
+        if copies.len != 2u64 { return 2u8 }
+        let expected = 4u64 * "temporary-arena-value-contains-a-heap-string".len()
+        if total(copies[0u64]) != expected || total(copies[1u64]) != expected { return 3u8 }
+    }
+    138u8
+}
