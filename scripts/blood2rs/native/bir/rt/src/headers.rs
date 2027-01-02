@@ -17,10 +17,12 @@ impl<T> Clone for Buf<T> {
 }
 
 impl<T> Buf<T> {
+    #[inline(always)]
     pub fn elem_size(self) -> u64 {
         std::mem::size_of::<T>() as u64
     }
 
+    #[inline(always)]
     pub fn empty() -> Self {
         Self {
             data: P::from_raw(std::ptr::null_mut()),
@@ -31,6 +33,7 @@ impl<T> Buf<T> {
 }
 
 impl<T> P<Buf<T>> {
+    #[inline(always)]
     pub fn set_len(self, len: u64) {
         self.project::<u64>(std::mem::offset_of!(Buf<T>, len))
             .write(len);
@@ -48,6 +51,7 @@ pub struct Str {
 }
 
 impl Str {
+    #[inline(always)]
     pub fn empty() -> Self {
         Self {
             data: P::from_raw(std::ptr::null_mut()),
@@ -57,6 +61,7 @@ impl Str {
     }
 
     /// `bytes` is the generated literal's underlying storage including its zero terminator.
+    #[inline(always)]
     pub fn literal(bytes: &'static [u8]) -> Self {
         Self {
             data: P::from_raw(bytes.as_ptr().cast_mut()),
@@ -91,6 +96,7 @@ impl Str {
         [data, self.len_word, self.cap]
     }
 
+    #[inline(always)]
     pub fn from_view(view: Slice<u8>, borrowed_cap: u64) -> Self {
         Self {
             data: view.data,
@@ -186,6 +192,7 @@ impl Slice<u8> {
         ))
     }
 
+    #[inline(always)]
     pub fn byte_eq(self, other: Self) -> bool {
         if self.len != other.len {
             return false;
@@ -217,6 +224,7 @@ impl Slice<u8> {
         bytes == literal
     }
 
+    #[inline(always)]
     pub fn utf8_boundary(self, index: u64) -> bool {
         index == self.len
             || (index < self.len && self.data.element(index as usize).read() & 0xc0 != 0x80)

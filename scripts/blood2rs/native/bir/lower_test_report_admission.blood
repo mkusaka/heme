@@ -1,9 +1,9 @@
-/// Classify a large report selection with the checked emitter before compiling it.
+/// Classify the affected test bodies after a checked report render refuses.
 /// The driver re-closes the supported test IDs; it never edits the dispatcher.
 namespace blood.drive;
 
 fn rust_bir_test_report_refusals(prog: blood.query.ClosedBundle,
-    sources: Map<blood.link.UnitId, compiler.UnitSource>, crc_mode: Option<compiler.RustBirIeeeMode>,
+    sources: Map<blood.link.UnitId, compiler.UnitSource>, host_target: Option<compiler.RustBirHostTarget>,
 ) -> Map<blood.ingest.Lineage, str> fails { HostRefusal } {
     let .Tests { cases, dispatch_unit } = prog.entry else { fail HostRefusal { text: "Rust BIR test report needs a checked test selection" } }
     if cases.len() == 0 || dispatch_unit >= prog.units.len() { fail HostRefusal { text: "missing checked Rust test dispatch or cases" } }
@@ -12,7 +12,7 @@ fn rust_bir_test_report_refusals(prog: blood.query.ClosedBundle,
     if prog.const_trap is .Trapped { fail HostRefusal { text: "$site: deferred constant trap has no Rust test entry rule" } }
     rust_bir_report_header(prog, u, site)?
     let work = rust_bir_begin(prog, sources)?
-    work.crc_mode = crc_mode
+    work.host_target = host_target
     let start = try { blood.emit.rust_bir_native_startup(prog)? } catch {
         _ => fail HostRefusal { text: "$site: cannot construct the checked native test startup plan" }
     }

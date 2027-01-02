@@ -3,21 +3,18 @@ if [[ $rs_rc != 102 ]]; then
     exit 1
 fi
 frame_shape one_loop 0
-frame_shape two_loops 1
+frame_shape two_loops 0
 awk '
-    /^pub\(crate\) fn f_[0-9]+_probe_probe_one_loop\(/ { inside = 1 }
+    /^pub\(crate\) fn f_[0-9]+_probe_probe_(one_loop|two_loops)\(/ { inside = 1; fn = $0 }
     /^}/ { inside = 0 }
-    inside && /blood_loop: loop \{/ { loop = 1 }
-    inside && /continue .*blood_loop;/ { backedge = 1 }
-    END { exit !(loop && backedge) }
-' rust/*.rs
-# The two-loop frame retains its conditional dispatch but has straight-line chains.
-awk '
-    /^pub\(crate\) fn f_[0-9]+_probe_probe_two_loops\(/ { inside = 1 }
-    /^}/ { inside = 0 }
-    inside && /^        [0-9]+ => \{$/ { chain = 1; scopes = 0 }
-    inside && chain && /^        \{ \/\// { if (++scopes > 1) fused = 1 }
-    inside && /^            bb = if / { branch = 1 }
-    inside && /^        [0-9]+ => \{ \/\// { chain = 0 }
-    END { exit !(fused && branch) }
+    inside && /\047blood_loop[0-9]+: loop \{/ { loops[fn]++ }
+    inside && /continue \047blood_loop[0-9]+;/ { repeat[fn]++ }
+    END {
+        for (fn in loops) {
+            want = fn ~ /two_loops/ ? 2 : 1
+            if (loops[fn] != want || repeat[fn] < want) exit 1
+            seen++
+        }
+        exit !(seen == 2)
+    }
 ' rust/*.rs

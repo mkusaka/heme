@@ -732,6 +732,18 @@ impl Piece for str {
         s.push_str(self);
     }
 }
+impl Piece for String {
+    fn size(&self) -> usize {
+        self.as_str().size()
+    }
+    fn put(&self, s: &mut Str) {
+        self.as_str().put(s);
+    }
+    fn is_short(&self) -> bool {
+        self.as_str().is_short()
+    }
+}
+
 impl Piece for Str {
     fn size(&self) -> usize {
         self.len()

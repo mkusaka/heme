@@ -1,0 +1,11 @@
+namespace probe;
+
+@inline(never)
+fn payload() -> str {
+    "left-é-\u{2027}\u{202a}\u{202b}\u{202c}\u{202d}\u{202e}\u{202f}-😀-\u{2065}\u{2066}\u{2067}\u{2068}\u{2069}\u{206a}-\"\\\nright"
+}
+
+pub fn main() -> u8 needs { std.sys.Stdio } {
+    let bytes = payload()
+    if (try std.sys.Stdio.write_out(bytes)).is_ok() { 37u8 } else { 1u8 }
+}

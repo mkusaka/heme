@@ -1,0 +1,71 @@
+/// Marshal checked writable scalar C entry parameters. Follow export_marshal_params:
+/// check all regions first, then validate tags or stage bools, then write back bools.
+namespace blood.drive;
+
+priv struct RustBirCScalarRegion { arg: u64, bytes: u64 }
+
+priv fn rust_bir_c_export_scalar_ptr(
+    mut data: RustBirLayouts, param: compiler.ExportParam, ty: u32, cc: compiler.ParamConvention,
+    i: u64, mut regions: Vec<RustBirCScalarRegion>, mut setup: str, mut restore: str, site: str, trap: str
+) -> (str, str) fails { HostRefusal } {
+    let m = data.tables.module
+    let scalar = match param {
+        .ScalarPtr { scalar } => scalar
+        .BoolPtr => compiler.BirScalar.U8
+        .EnumTagPtr { tag } => tag.scalar
+        _ => fail HostRefusal { text: "$site: contradictory C export scalar pointer at parameter $i" }
+    }
+    let layout = compiler.scalar_layout(scalar)
+    let abi = compiler.param_abi(m, mut data.memo, ty, cc)
+    if !(cc is .Inout && abi is .RefPtr { align: a, access: .ExclusiveMut, via: .Place, size: n } && a == layout.align && n == layout.size) {
+        fail HostRefusal { text: "$site: C export scalar pointer parameter $i requires a matched exclusive place ABI" }
+    }
+    let physical = compiler.type_layout(m, mut data.memo, ty)
+        ?? fail HostRefusal { text: "$site: no physical layout for C export scalar pointer parameter $i" }
+    if physical.size != layout.size || physical.align != layout.align || data.own[ty.to_u64()] {
+        fail HostRefusal { text: "$site: contradictory C export scalar pointee layout at parameter $i" }
+    }
+    let raw = rust_bir_c_scalar(scalar, site)?
+    let value = match param {
+        .ScalarPtr => {
+            if !(m.types[ty.to_u64()] is .Scalar { scalar: s } && s == scalar) {
+                fail HostRefusal { text: "$site: contradictory C export scalar pointee at parameter $i" }
+            }
+            "rt::P::from_raw(a$i)"
+        }
+        .BoolPtr => {
+            if !(m.types[ty.to_u64()] is .Bool) { fail HostRefusal { text: "$site: contradictory C export bool pointee at parameter $i" } }
+            setup.push("let c_bool_raw_$i = rt::P::from_raw(a$i); let c_bool_$i = rt::Slot::with(c_bool_raw_$i.read() != 0);\n")
+            restore.push("c_bool_raw_$i.write(c_bool_$i.read() as u8);\n")
+            "c_bool_$i.ptr()"
+        }
+        .EnumTagPtr { tag } => {
+            let word = rust_bir_c_enum_word(mut data, ty, scalar, site)?
+            if word.variants != tag.variants { fail HostRefusal { text: "$site: contradictory C export enum count for parameter $i" } }
+            setup.push(rust_bir_c_enum_check(word, "rt::P::from_raw(a$i).read()", trap))
+            "rt::P::from_raw(a$i.cast::<B2T$ty>())"
+        }
+        _ => fail HostRefusal { text: "$site: contradictory C export scalar pointer at parameter $i" }
+    }
+    regions.push(RustBirCScalarRegion { arg: i, bytes: layout.size })
+    ("*mut $raw", value)
+}
+
+priv fn rust_bir_c_export_scalar_regions(regions: Vec<RustBirCScalarRegion>, trap: str) -> str {
+    let out = ""
+    // An ExclusiveMut place is both writable and NoAlias. In this plan every C memory
+    // region is such a place, so the native c_pair_checked predicate selects every pair.
+    if regions.len() < 2 { return out }
+    for r in regions {
+        let i = r.arg
+        out.push("let c_start_$i = a$i.addr(); let Some(c_end_$i) = c_start_$i.checked_add(${r.bytes}usize) else { $trap; };\n")
+    }
+    for i in 0..regions.len() {
+        for j in i + 1..regions.len() {
+            let a = regions[i].arg
+            let b = regions[j].arg
+            out.push("if c_start_$a < c_end_$b && c_start_$b < c_end_$a { $trap; }\n")
+        }
+    }
+    out
+}

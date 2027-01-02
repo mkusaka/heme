@@ -1,0 +1,15 @@
+namespace generic_fn_probe
+
+pub trait Measure { fn units(value: Self) -> u64; }
+
+pub fn keep<T>(move value: T) -> T { value }
+pub fn units<T: Measure>(value: T) -> u64 { Measure.units(value) }
+pub fn relay<U: Measure>(value: U) -> u64 { units(value) }
+
+pub fn wide() -> u64 { keep(42u64) }
+pub fn text() -> str { keep("text") }
+
+test "concrete calls preserve pure generic values" {
+    assert wide() == 42u64
+    assert text() == "text"
+}

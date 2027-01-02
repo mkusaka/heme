@@ -1,0 +1,15 @@
+namespace generic_probe
+
+@derive(Eq, Show, Hash)
+pub struct Item<T: Eq = u64> { value: T }
+
+@derive(Copy, Eq, Show, Hash)
+pub enum Message<T> { None, Value(T) }
+
+pub struct Root {
+    defaulted: Item,
+    explicit: Item<str>,
+    nested: Message<Message<u32>>,
+}
+
+pub fn identity(x: u64) -> u64 { x }

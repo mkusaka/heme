@@ -1,0 +1,18 @@
+namespace probe;
+
+@repr(u8) @derive(Copy)
+priv enum Phase { First, Second, Last }
+
+@c_fn("probe_advance")
+priv fn advance(mut phase: Phase, mut enabled: bool) -> u8 {
+    if !(phase is .Second) || !enabled { return 2u8 }
+    phase = .Last
+    enabled = false
+    47u8
+}
+
+shareable extern service Native {
+    fn drive() -> u8 = "probe_drive_enum";
+}
+
+pub fn main() -> u8 { provide { Native } { Native.drive() } }

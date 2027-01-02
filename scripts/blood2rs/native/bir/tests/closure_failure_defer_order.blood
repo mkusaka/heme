@@ -1,0 +1,54 @@
+namespace probe;
+
+struct TextError { text: str }
+@derive(Copy)
+struct NumberError { value: u8 }
+@derive(Copy)
+struct OuterError {}
+
+@inline(never)
+fn mark(mut log: u64, digit: u64) { log = log * 10u64 + digit }
+
+@inline(never)
+fn produce(mode: u8, mut inner_log: u64) -> u8 fails { TextError, NumberError } {
+    defer mark(mut inner_log, 3u64)
+    defer mark(mut inner_log, 2u64)
+    mark(mut inner_log, 1u64)
+    if mode == 1u8 {
+        fail TextError { text: std.text.concat(std.text.from_scalar(65u32 + mode.to_u32()), "a deliberately heap-sized text payload for the failure row") }
+    }
+    if mode == 2u8 { fail NumberError { value: 7u8 } }
+    3u8
+}
+
+@inline(never)
+fn forward(body: || -> u8 fails E) -> u8 fails E { body()? }
+
+@inline(never)
+fn relay(mode: u8, mut inner_log: u64, mut outer_log: u64) -> u8 fails { OuterError, NumberError, TextError } {
+    defer mark(mut outer_log, 6u64)
+    mark(mut outer_log, 4u64)
+    if mode == 3u8 { fail OuterError {} }
+    let value = forward(|| produce(mode, mut inner_log)?)?
+    mark(mut outer_log, 5u64)
+    value
+}
+
+@inline(never)
+fn inspect(mode: u8) -> u8 {
+    let inner = 0u64
+    let outer = 0u64
+    let observation = try { relay(mode, mut inner, mut outer)? } catch {
+        TextError { text } => if text.len() > 40u64 && text.byte(0u64) == 66u8 && text.byte(text.len() - 1u64) == 119u8 { 27u8 } else { 0u8 }
+        NumberError { value } => value
+        OuterError => 11u8
+    }
+    if mode == 0u8 && inner == 123u64 && outer == 456u64 { return observation }
+    if (mode == 1u8 || mode == 2u8) && inner == 123u64 && outer == 46u64 { return observation }
+    if mode == 3u8 && inner == 0u64 && outer == 46u64 { return observation }
+    0u8
+}
+
+pub fn main() -> u8 {
+    inspect(0u8.black_box()) + inspect(1u8.black_box()) + inspect(2u8.black_box()) + inspect(3u8.black_box())
+}

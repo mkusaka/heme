@@ -16,7 +16,8 @@ priv fn rust_bir_checked_host_inst(mut out: str, mut work: RustBirWork, prog: bl
     if rust_bir_cell_io_inst(mut out, mut work, prog, c, inst.op, at)? { return true }
     if rust_bir_fork_inst(mut out, mut work, prog, c, inst.op, at)? { return true }
     if rust_bir_host_clock_inst(mut out, mut work, prog, c, inst.op)? { return true }
-    if rust_bir_host_crc_inst(mut out, c, inst.op, work.crc_mode)? { return true }
+    if rust_bir_host_crc_inst(mut out, c, inst.op, work.host_target)? { return true }
+    if rust_bir_host_cpu_inst(mut out, c, inst.op, prog.target, work.host_target)? { return true }
     if inst.op is .RtFreeGuarded { addr } {
         let drop = rust_bir_runtime_name(prog, mut work, "std.rt.rt_free", c.site)?
         out.push("            let _ = $drop(${rust_bir_reg(addr)});\n")
@@ -126,11 +127,6 @@ priv fn rust_bir_host_inst(mut out: str, target: str, types: Vec<compiler.BirTyp
         }
         .CurrentTid { dst } => (.Some(dst), "rt::thread::current_id()")
         .PerfCounter { dst, counter: .Steps } => (.Some(dst), "0u64") // Native BIR has no step counter.
-        .CpuHas { dst, .. } => {
-            let t = compiler.target_from_triple(target) ?? fail HostRefusal { text: "$site: unrecognized closed target $target" }
-            if t is .X86_64Linux || t is .X86_64Windows { fail HostRefusal { text: "$site: CpuHas requires the x86 target feature probe" } }
-            (.Some(dst), "false")
-        }
         .TargetLinux { dst } | .TargetOs { dst } => {
             let t = compiler.target_from_triple(target) ?? fail HostRefusal { text: "$site: unrecognized closed target $target" }
             let tag = compiler.target_os_tag(t)

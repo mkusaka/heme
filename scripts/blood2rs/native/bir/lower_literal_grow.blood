@@ -1,0 +1,161 @@
+/// Reserve an owned list's fresh buffer at its checked consuming store.
+namespace blood.drive;
+
+@derive(Copy)
+priv struct RustBirLiteralGrow { slot: u32, elem: u32, count: u64 }
+
+priv fn rust_bir_literal_position(block: u32, i: u64) -> u64 {
+    (block.to_u64() << 32u64) | i
+}
+
+priv fn rust_bir_literal_quiet(info: compiler.InstOwnership) -> bool {
+    info.dead_uses.len() == 0u64 && info.single_use_dead.len() == 0u64 && info.unused_def is .None
+}
+
+priv fn rust_bir_literal_whole(place: compiler.BirPlace, slot: u32) -> bool {
+    place.root == slot && place.projections.len() == 0u64
+}
+
+priv fn rust_bir_plan_literal_grows(prog: blood.query.ClosedBundle, work: RustBirWork, row: u64, f: compiler.BirFunction, types: Vec<compiler.BirTypeNode>) -> Map<u64, RustBirLiteralGrow> {
+    if !(prog.entry_abi is .Program) || !(prog.rt_mode is .Program) || f.budget is .Some || f.signal_safe { return Map.new() }
+    let (counted, _) = rust_bir_value_budget(work, prog.units[row].id)
+    if counted { return Map.new() }
+    let .Some(own) = f.counted else { return Map.new() }
+    let nr = f.reg_types.len()
+    let ns = f.slots.len()
+    if own.blocks.len() != f.blocks.len() || own.regs.len() != nr || own.slots.len() != ns { return Map.new() }
+    let has_head = false
+    for b in f.blocks {
+        for inst in b.insts {
+            if inst.op is .BufNew { has_head = true; break }
+        }
+        if has_head { break }
+    }
+    if !has_head { return Map.new() }
+
+    let defs = std.buf.filled<u64>(nr, 0u64)
+    let reads = std.buf.filled<u64>(nr, 0u64)
+    let kills = std.buf.filled<u64>(nr, 0u64)
+    let dead = std.buf.filled<bool>(nr, false)
+    let touches = std.buf.filled<u64>(ns, 0u64)
+    let ids = compiler.LocalOperands { defs: [], reads: [], slots: [], writes: [], places: [], capture: .IdsOnly }
+    for bi in 0u64..f.blocks.len() {
+        let b = f.blocks[bi]
+        let ob = own.blocks[bi]
+        if ob.insts.len() != b.insts.len() || b.insts.len() > std.u32.MAX.to_u64() || ob.entry.len() != ns { return Map.new() }
+        for reg in ob.dead_on_entry {
+            if reg.to_u64() >= nr { return Map.new() }
+            dead.set(reg.to_u64(), true)
+        }
+        for i in 0u64..b.insts.len() {
+            let inst = b.insts[i]
+            let info = ob.insts[i]
+            if inst.op is .PerfCounter { counter: .HeapAllocs | .HeapBytes | .BufferCopies, .. } { return Map.new() }
+            if inst.op is .CCall { sig, .. } && compiler.is_setjmp_sym(sig.symbol) { return Map.new() }
+            if inst.op is .MakeStackFn || inst.ownership is .Some(.LendValue) { return Map.new() }
+            ids.defs.clear()
+            ids.reads.clear()
+            ids.slots.clear()
+            compiler.BirIds.push_locals(inst.op, mut ids)
+            if inst.ownership is .Some(value) && !(value is .ScopeEnd) { compiler.BirIds.push_locals(value, mut ids) }
+            for reg in ids.defs {
+                let r = reg.to_u64()
+                if r >= nr { return Map.new() }
+                defs.set(r, defs.get(r) + 1u64)
+            }
+            for reg in ids.reads {
+                let r = reg.to_u64()
+                if r >= nr { return Map.new() }
+                reads.set(r, reads.get(r) + 1u64)
+            }
+            for slot in ids.slots {
+                let s = slot.to_u64()
+                if s >= ns { return Map.new() }
+                touches.set(s, touches.get(s) + 1u64)
+            }
+            for reg in info.dead_uses {
+                let r = reg.to_u64()
+                if r >= nr { return Map.new() }
+                kills.set(r, kills.get(r) + 1u64)
+            }
+            if info.unused_def is .Some(reg) {
+                if reg.to_u64() >= nr { return Map.new() }
+                dead.set(reg.to_u64(), true)
+            }
+        }
+        if compiler.term_read(b.term) is .Some(reg) {
+            let r = reg.to_u64()
+            if r >= nr { return Map.new() }
+            reads.set(r, reads.get(r) + 1u64)
+        }
+    }
+
+    let plans: Map<u64, RustBirLiteralGrow> = Map.new()
+    for bi in 0u64..f.blocks.len() {
+        let b = f.blocks[bi]
+        let ob = own.blocks[bi]
+        for j in 0u64..b.insts.len() {
+            if j + 5u64 >= b.insts.len() { break }
+            let .BufNew { dst, elem_ty } = b.insts[j].op else { continue }
+            if b.insts[j].ownership is .Some || !rust_bir_literal_quiet(ob.insts[j]) { continue }
+            let r = dst.to_u64()
+            if r >= nr || defs.get(r) != 1u64 || reads.get(r) != 2u64 || kills.get(r) != 1u64 || dead.get(r)
+                || own.regs[r].borrowed || own.regs[r].needs_zero { continue }
+            let store = b.insts[j + 1u64]
+            let .StorePlace { place, src } = store.op else { continue }
+            let slot = place.root
+            let s = slot.to_u64()
+            if src != dst || s >= ns || !rust_bir_literal_whole(place, slot) { continue }
+            let target = f.slots[s]
+            if target.id != slot || !(target.kind is .Temp | .Local) || !(target.ownership is .Ordinary | .Lexical)
+                || target.guarded || own.slots[s].borrowed || target.ty != f.reg_types[r] || !(ob.entry[s] is .Uninit) { continue }
+            if target.ty.to_u64() >= types.len() || !(types[target.ty.to_u64()] is .Buf { elem } && elem == elem_ty) { continue }
+            let .Some(.Fill { access: .Root { at }, src: .Consume { reg } }) = store.ownership else { continue }
+            if reg != dst || !rust_bir_literal_whole(at, slot) { continue }
+            let fill = ob.insts[j + 1u64]
+            if fill.unused_def is .Some || fill.dead_uses.len() != 1u64 || fill.dead_uses[0] != dst
+                || fill.single_use_dead.len() != 1u64 || !compiler.can_move_reg(own, fill, dst) { continue }
+            let k = j + 2u64
+            while k < b.insts.len() && k - (j + 2u64) < 4096u64 {
+                let push = b.insts[k]
+                let .BufPush { place: pp, elem } = push.op else { break }
+                if push.ownership is .Some || !rust_bir_literal_whole(pp, slot) || elem == dst
+                    || elem.to_u64() >= nr || f.reg_types[elem.to_u64()] != elem_ty { break }
+                let io = ob.insts[k]
+                if io.unused_def is .Some || io.changes.len() != 0u64 { break }
+                let only_elem = true
+                for v in io.dead_uses { if v != elem { only_elem = false; break } }
+                for v in io.single_use_dead { if v != elem { only_elem = false; break } }
+                if !only_elem { break }
+                k += 1u64
+            }
+            let count = k - (j + 2u64)
+            if count < 2u64 || k + 1u64 >= b.insts.len() || touches.get(s) != count + 4u64 { continue }
+            let take = b.insts[k]
+            let .TakeSlot { dst: list, slot: took } = take.op else { continue }
+            let .Some(.Take { dst: taken, access: .Root { at: source_place } }) = take.ownership else { continue }
+            if took != slot || taken != list || !rust_bir_literal_whole(source_place, slot) { continue }
+            let .MakeStruct { fields, .. } = b.insts[k + 1u64].op else { continue }
+            if b.insts[k + 1u64].ownership is .Some || fields.len() != 1u64 || fields[0] != list { continue }
+            let key = rust_bir_literal_position(b.id, j + 1u64)
+            if plans.contains(key) { return Map.new() }
+            plans.insert(key, RustBirLiteralGrow { slot, elem: elem_ty, count })
+        }
+    }
+    plans
+}
+
+/// Render after the ordinary Fill succeeds, before its dead empty register is cleaned up.
+priv fn rust_bir_literal_grow_store(mut out: str, mut work: RustBirWork, prog: blood.query.ClosedBundle, c: RustBirPlaceCtx, inst: compiler.BirInst, at: compiler.InstPosition) fails { HostRefusal } {
+    let .StorePlace { place, .. } = inst.op else { return }
+    if at.index > std.u32.MAX.to_u64() { return }
+    let .Some(plan) = work.literal_grows.get_cloned(rust_bir_literal_position(at.block, at.index)) else { return }
+    let (ptr, elem) = rust_bir_mut_buffer_place(mut work, prog, c, place)?
+    if elem != plan.elem || !rust_bir_literal_whole(place, plan.slot) { fail HostRefusal { text: "${c.site}: contradictory BIR list reserve plan" } }
+    let (size, align) = rust_bir_growth_layout(mut work, c, elem)?
+    let (key, align_arg) = rust_bir_growth_helper("std.rt.buf_grow_val", size, align)
+    let (sym, offsets) = rust_bir_growth_tuple(prog, mut work, key, 2, if align_arg.len() == 0 { 5u64 } else { 6u64 }, .None, c.site)?
+    let site = rust_bir_sequence_runtime_site(mut work, prog, c)?
+    let last = plan.count - 1u64
+    out.push("            { let home = $ptr; let reserved = $sym(0u64, ${last}u64, 0u64, ${size}u64, $align_arg$site); home.write(rt::Buf { data: rt::P::from_address(rt::read_field::<_, u64>(&reserved, ${offsets[0]})), len: 0u64, cap: rt::read_field::<_, u64>(&reserved, ${offsets[1]}) }); }\n")
+}

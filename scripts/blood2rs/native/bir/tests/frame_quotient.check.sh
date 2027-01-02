@@ -6,16 +6,16 @@ awk '
     /^pub\(crate\) fn f_[0-9]+_std_find_u32_tail\(/ { inside = 1; found++ }
     /^}/ { inside = 0 }
     inside && /let mut bb =/ { dispatch++ }
-    inside && /blood_loop: loop \{/ { loops++ }
-    inside && /continue .*blood_loop;/ { repeat++ }
+    inside && /blood_loop[0-9]+: loop \{/ { loops++ }
+    inside && /continue \047blood_loop[0-9]+;/ { repeat++ }
     END { exit !(found == 1 && !dispatch && loops == 1 && repeat > 0) }
 ' rust/*.rs
-frame_shape wide_fanout 1
+frame_shape wide_fanout 0
 awk '
     /^pub\(crate\) fn f_[0-9]+_probe_probe_wide_fanout\(/ { inside = 1 }
     /^}/ { inside = 0 }
     inside && /\/\/ "b[0-9]+"/ { blocks++ }
-    inside && /u8 => [0-9]+,/ { cases++ }
+    inside && /u8 => \{/ { cases++ }
     END { exit !(blocks > 64 && cases == 56) }
 ' rust/*.rs
 # The wider acyclic caller also uses lexical forward exits, not a dispatcher.

@@ -1,0 +1,94 @@
+/// Present a checked read-only text register as data and length when no use needs a str header.
+namespace blood.drive;
+
+priv fn rust_bir_sequence_read_pair_def(c: RustBirPlaceCtx, inst: compiler.BirInst) -> Option<u32> {
+    let .Some(.Read { dst, access: .Root { at: place } }) = inst.ownership else { return .None }
+    let .LoadPlace { dst: loaded, place: original } = inst.op else { return .None }
+    if loaded != dst || original.root != place.root || original.projections.len() != 0 || place.projections.len() != 0 { return .None }
+    let f = c.f
+    if dst.to_u64() >= f.reg_types.len() || place.root.to_u64() >= f.slots.len() { return .None }
+    let slot = f.slots[place.root.to_u64()]
+    if !(slot.kind is .ParamBorrow) || slot.ty != f.reg_types[dst.to_u64()] || !(c.types[slot.ty.to_u64()] is .Str) { return .None }
+    let .Some(own) = f.counted else { return .None }
+    if dst.to_u64() >= own.regs.len() || !own.regs[dst.to_u64()].borrowed || own.regs[dst.to_u64()].needs_zero { return .None }
+    .Some(dst)
+}
+
+priv fn rust_bir_sequence_read_pairs(mut work: RustBirWork, c: RustBirPlaceCtx) -> Map<u32, compiler.InstPosition> fails { HostRefusal } {
+    let plan = Map.new<u32, compiler.InstPosition>()
+    let read_text_param = for p in c.f.params {
+        if p.convention is .Read && c.types[p.ty.to_u64()] is .Str { break true }
+    } else { false }
+    if !read_text_param { return plan }
+    for b in c.f.blocks {
+        for i in 0..b.insts.len() {
+            let inst = b.insts[i]
+            if rust_bir_sequence_read_pair_def(c, inst) is .Some(reg) {
+                plan.insert(reg, compiler.InstPosition { block: b.id, index: i, origin: inst.origin })
+            }
+        }
+    }
+    if plan.len() == 0u64 { return plan }
+    let used = Set.new<u32>()
+    let reads: Vec<u32> = []
+    for b in c.f.blocks {
+        for i in 0..b.insts.len() {
+            let inst = b.insts[i]
+            let at = compiler.InstPosition { block: b.id, index: i, origin: inst.origin }
+            let (first, second) = compiler.op_defs(inst.op)
+            for reg in [first, second, compiler.own_def_reg(inst.ownership)] {
+                if reg is .Some(r) && plan.get_cloned(r) is .Some(def) && (def.block != b.id || def.index != i) {
+                    let _ = plan.remove(r)
+                }
+            }
+            let allowed: Option<u32> = if inst.ownership is .None {
+                match inst.op {
+                    .StrLen { src, .. } => .Some(src)
+                    .StrByte { src, index, .. } if src != index => .Some(src)
+                    _ => .None
+                }
+            } else { Option<u32>.None }
+            reads.clear()
+            compiler.op_push_reads(inst.op, mut reads)
+            if inst.op is .TestCheck { rust_bir_test_check_reads(mut reads, mut work, c.f, c.u, at)? }
+            for r in reads {
+                if plan.get_cloned(r) is .Some(def) {
+                    if allowed is .Some(src) && src == r && def.block == b.id && def.index < i {
+                        let _ = used.insert(r)
+                    } else { let _ = plan.remove(r) }
+                }
+            }
+            if inst.ownership is .Some(own_op) {
+                reads.clear()
+                rust_bir_local_own_uses(mut reads, own_op)
+                for r in reads { let _ = plan.remove(r) }
+            }
+        }
+        match b.term {
+            .Branch { cond: r } | .Switch { discr: r } | .Return { value: r } => { let _ = plan.remove(r) }
+            _ => ()
+        }
+    }
+    for i in 0..c.f.reg_types.len() {
+        let reg = i.to_u32()
+        if !used.contains(reg) { let _ = plan.remove(reg) }
+    }
+    plan
+}
+
+priv fn rust_bir_sequence_read_pair_inst(mut out: str, work: RustBirWork, c: RustBirPlaceCtx, inst: compiler.BirInst, at: Option<compiler.InstPosition>) -> bool fails { HostRefusal } {
+    let reg = rust_bir_sequence_read_pair_def(c, inst) ?? return false
+    let def = work.sequence_read_pairs.get_cloned(reg) ?? return false
+    if !(at is .Some(pos) && pos.block == def.block && pos.index == def.index) { return false }
+    let .Some(.Read { access, .. }) = inst.ownership else { return false }
+    let (ptr, ty) = rust_bir_read_place(c, compiler.access_place(access))?
+    out.push("            let text_pair_$reg = ${rust_bir_text_parts(ptr, c.types, ty, c.site)?};\n")
+    true
+}
+
+priv fn rust_bir_sequence_read_parts(work: RustBirWork, c: RustBirPlaceCtx, reg: u32, at: Option<compiler.InstPosition>) -> str fails { HostRefusal } {
+    if work.sequence_read_pairs.get_cloned(reg) is .Some(def) && at is .Some(pos) && pos.block == def.block && pos.index > def.index {
+        return "text_pair_$reg"
+    }
+    rust_bir_text_reg(c, reg)?
+}

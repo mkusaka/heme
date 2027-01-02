@@ -3,11 +3,10 @@ frame_shape nested_scan 0
 awk '
     /^pub[(]crate[)] fn f_[0-9]+_probe_probe_nested_scan[(]/ { seen++; inside=1 }
     /^}/ { inside=0 }
-    inside && /\047blood_outer: loop/ { parents++ }
-    inside && /\047blood_loop: loop/ { children++ }
-    inside && /continue \047blood_outer/ { backs++ }
-    inside && /break \047blood_outer;/ { exits++ }
-    END { exit !(seen==1 && parents==1 && children==1 && backs>=1 && exits>=1) }
+    inside && /\047blood_loop[0-9]+: loop/ { loops++ }
+    inside && /continue \047blood_loop[0-9]+;/ { backs++ }
+    inside && /break \047bb[0-9]+;/ { exits++ }
+    END { exit !(seen==1 && loops==2 && backs>=2 && exits>=1) }
 ' rust/*.rs
 
 native_trap=0

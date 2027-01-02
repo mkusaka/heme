@@ -1,0 +1,95 @@
+--- a/compiler/drive/semantic_facts.blood
++++ b/compiler/drive/semantic_facts.blood
+@@ -421,8 +421,34 @@
+         r.status = "item_anchor"
+     }
+     report.references.push(move r)
++}
++
++/// A spanless generated text body can be projected only when it consists
++/// entirely of a single nontrapping text constant and a return of that temp.
++priv fn literal_derive_body(g:blood.cfg.Cfg) -> Option<str> {
++    if g.header.param_count!=1u32 || g.header.needs.len()!=0 || g.header.fails.len()!=0 || g.header.from.len()!=0 ||
++       g.locals.rows.len()!=1 || g.locals.rows[0].binder!=.View || g.closures.rows.len()!=0 || g.uses.rows.len()!=0 ||
++       g.blocks.rows.len()!=1 || blood.Ordinal.index(g.entry)!=0 || g.ops.rows.len()!=1 || g.temps.rows.len()!=1 {return .None}
++    let block=g.blocks.rows[0]
++    if block.ops.len()!=1 || blood.Ordinal.index(block.ops[0])!=0 {return .None}
++    let .Pure{dst,scalar:.Text{value},args,traps}=g.ops.rows[0] else {return .None}
++    let .Return{value:ret}=block.term else {return .None}
++    if args.len()!=0 || traps || dst!=ret || blood.Ordinal.index(dst)!=0 || g.temp_ty(dst)!=g.header.ret {return .None}
++    let ty=blood.Ordinal.index(g.header.ret)
++    if ty>=g.types.nodes.len() || !(g.types.nodes[ty] is .Str) {return .None}
++    .Some(value.clone())
+ }
+
++priv fn literal_derive_method(mut cs:blood.query.QuerySession,mut cache:QueryDiagNameCache,slots:Vec<Option<blood.ingest.Lineage>>,
++    file:str,caller:str,id:blood_core.DefId,target:blood_core.DefId,member:u64,i:u64,phase:str,g:blood.cfg.Cfg,mut report:FactReport,facts_complete:Option<bool>=.None) needs {std.sys.Fs} {
++    let text=literal_derive_body(g) ?? return
++    let names=facts_names(mut cs,mut cache,slots,caller,g.types,[])
++    let param=semantic_ty(g,names,g.locals.rows[0].ty) ?? return
++    if param=="" {return}
++    report.literal_derive_methods.push(FactLiteralDeriveMethod{file:file.clone(),caller:caller.clone(),id_hi:id.hi,id_lo:id.lo,target_hi:target.hi,
++        target_lo:target.lo,member,graph_index:i,phase:phase.clone(),facts_complete,param,text})
++}
++
+ priv fn semantic_access_observation(file: str, caller: str, body: str, id: blood_core.DefId,
+                                     kind: str, mut report: FactReport,
+                                     identity_match: Option<bool> = .None, facts_complete: Option<bool> = .None) {
+@@ -501,8 +527,7 @@
+         return
+     }
+     if sealed.kind is .ImplOps { slot_lineages: access_slots, .. } {
+-        // Derived methods do not have authored Surface member bodies.
+-        if query_derive_origin(mut cs,sites,id) is .Some(_) {return}
++        let derive_origin=query_derive_origin(mut cs,sites,id)
+         for proof in sealed.op_analysis {
+             let i=proof.graph_index.to_u64()
+             let member=proof.member.to_u64()
+@@ -511,6 +536,14 @@
+             let checked_facts=blood.query.decode_answer<blood.Facts>(proof.facts) ?? continue
+             let op_caller="$caller#method:$member"
+             let op_body="$op_caller#cfg"
++            if derive_origin is .Some(origin) {
++                if checked_facts.complete && checked_facts.sig.total && checked_facts.sig.deterministic && checked_facts.drops.len()==0 &&
++                   checked_facts.release.rows.len()==0 && checked_facts.arg_changes.len()==0 {
++                    literal_derive_method(mut cs,mut cache,slot_lineages,file,caller,id,origin.show_target,member,i,"typed",ops[i],mut report)
++                    literal_derive_method(mut cs,mut cache,access_slots,file,caller,id,origin.show_target,member,i,"checked",cfg,mut report,.Some(checked_facts.complete))
++                }
++                continue
++            }
+             report.method_access.push(FactMethodAccess{file:file.clone(),owner:caller.clone(),caller:op_caller.clone(),body:op_body.clone(),
+                 id_hi:id.hi,id_lo:id.lo,graph_index:i,member,facts_complete:checked_facts.complete})
+             if !checked_facts.complete {continue}
+--- a/compiler/drive/facts_report.blood
++++ b/compiler/drive/facts_report.blood
+@@ -71,6 +71,22 @@
+ }
+
+ @derive(std.Json)
++priv struct FactLiteralDeriveMethod {
++    priv file: str
++    priv caller: str
++    priv id_hi: u64
++    priv id_lo: u64
++    priv target_hi: u64
++    priv target_lo: u64
++    priv member: u64
++    priv graph_index: u64
++    priv phase: str
++    priv facts_complete: Option<bool>
++    priv param: str
++    priv text: str
++}
++
++@derive(std.Json)
+ priv struct FactReport {
+     priv version: u32 = 1
+     priv schema: u32 = 2
+@@ -88,6 +104,7 @@
+     priv value_checked_bodies: Vec<str> = []
+     priv access_body_kinds: Vec<FactAccessBody> = []
+     priv method_access: Vec<FactMethodAccess> = []
++    priv literal_derive_methods: Vec<FactLiteralDeriveMethod> = []
+     priv contracts: Vec<ContractRow> = []
+     priv fallible_terms: Vec<EffectTerm> = []
+     priv closure_graphs: Vec<EffectClosureGraph> = []

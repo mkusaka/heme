@@ -1,0 +1,7 @@
+namespace probe;
+
+const OVERFLOW: u8 = 255u8 + 1u8
+
+pub fn main() -> u8 {
+    OVERFLOW
+}

@@ -6,20 +6,26 @@ priv struct RustBirUnit { row: u64, label: str, blame: str, source: Option<compi
 priv struct RustBirWork {
     index: RustBirIndex
     startup: Option<blood.emit.RustBirNativeStartup> = .None
-    crc_mode: Option<compiler.RustBirIeeeMode> = .None
+    host_target: Option<compiler.RustBirHostTarget> = .None
     physical: Option<RustBirLayouts> = .None
     pending: Vec<u64> = []
     seen: Set<u64> = Set.new()
     call_headers: Map<u64, RustBirCallHeader> = Map.new()
     ffi_marker_emitted: bool = false
+    native_export_purpose: Option<blood.drive_core.EmitPurpose> = .None
+    native_exports: Vec<RustBirNativeExportRoot> = []
     cell_receipt: Option<RustBirCellReceipt> = .None
     arena_init_receipt: Option<RustBirArenaInitReceipt> = .None
+    try_push_receipt: Option<RustBirTryPushReceipt> = .None
+    literal_grows: Map<u64, RustBirLiteralGrow> = Map.new()
     baked_sequence_loaded: Option<u32> = .None
+    sequence_read_pairs: Map<u32, compiler.InstPosition> = Map.new()
     literals: Map<str, u64> = Map.new()
     literal_defs: str = ""
     sites: RustBirSitePool = RustBirSitePool {}
     baked: Map<u64, RustBakedSymbol> = Map.new()
     baked_text: str = ""
+    baked_stage_memo: Option<compiler.EmitMemo> = .None
     glue_defs: Map<u64, RustBirGlueDef> = Map.new()
     glue_live: Set<u64> = Set.new()
     glue_text: str = ""
@@ -48,14 +54,20 @@ priv fn rust_bir_name(row: u64, label: str) -> str {
     out
 }
 
-/// Rust string syntax, also suitable for a single-line source comment. Only slice at ASCII
-/// bytes, so a valid Unicode label never gets split in the middle of a character.
+/// Rust string syntax, also suitable for a single-line source comment. Escape
+/// ASCII syntax and checked terminal-control scalars at whole UTF-8 boundaries.
 priv fn rust_bir_quote(s: str) -> str {
     let hex = "0123456789abcdef"
     let out = "\""
     let start = 0u64
     for i in 0..s.len() {
         let c = s.byte(i)
+        if c == 0xc2u8 || c == 0xd8u8 || c == 0xe2u8 {
+            if rust_bir_quote_unicode_hazard(mut out, s, start, i, hex) is .Some(next) {
+                start = next
+                continue
+            }
+        }
         if c >= 32u8 && c != 127u8 && c != 34u8 && c != 92u8 { continue }
         out.push(s[start..i])
         if c == 34u8 { out.push("\\\"") }
@@ -105,9 +117,13 @@ priv fn rust_bir_emit_inst(mut out: str, mut work: RustBirWork, prog: blood.quer
     work.ffi_marker_emitted = false
     work.cell_receipt = .None
     work.arena_init_receipt = .None
+    work.try_push_receipt = .None
     work.baked_sequence_loaded = .None
     // Solved ownership takes precedence over the legacy opcode, as in native codegen.
-    if rust_bir_ownership_inst(mut out, mut work, prog, ctx, inst, .Some(at))? { return }
+    if rust_bir_ownership_inst(mut out, mut work, prog, ctx, inst, .Some(at))? {
+        rust_bir_literal_grow_store(mut out, mut work, prog, ctx, inst, at)?
+        return
+    }
     if rust_bir_linked_places_inst(mut out, mut work, prog, ctx, inst.op)? { return }
     if rust_bir_sequences_inst(mut out, mut work, prog, ctx, inst.op, .Some(at))? { return }
     if rust_bir_calls_inst(mut out, mut work, prog, ctx, inst.op)? { return }
@@ -123,6 +139,7 @@ priv fn rust_bir_emit_inst(mut out: str, mut work: RustBirWork, prog: blood.quer
 priv fn rust_bir_emit_fn(mut out: str, mut work: RustBirWork, prog: blood.query.ClosedBundle,
     sources: Map<blood.link.UnitId, compiler.UnitSource>, row: u64, as_entry: bool = false,
 ) -> str fails { HostRefusal } {
+    work.sequence_read_pairs = Map.new()
     let lu = prog.units[row]
     let u = rust_bir_context(lu, row, sources)
     let site = rust_bir_site(u, .None)
@@ -130,7 +147,7 @@ priv fn rust_bir_emit_fn(mut out: str, mut work: RustBirWork, prog: blood.query.
     let types = lu.unit.unit.types
     if as_entry { rust_bir_entry_check(prog, f, types, site)? }
     let arena_ready = work.startup is .Some(plan) && plan.arena_capacity != 0u64
-    for gap in rust_bir_fn_gaps(f, arena_ready, rust_bir_native_fork_mode(prog)) { fail HostRefusal { text: "$site: unsupported BIR function: $gap" } }
+    for gap in rust_bir_fn_gaps(f, prog, row, arena_ready, rust_bir_native_fork_mode(prog)) { fail HostRefusal { text: "$site: unsupported BIR function: $gap" } }
     if rust_bir_runtime_budget_gap(prog, work, lu.id, f) is .Some(gap) { fail HostRefusal { text: "$site: unsupported BIR budget: $gap" } }
     let (counted, allocates) = rust_bir_value_budget(work, lu.id)
     let deadlines = rust_bir_allocation_deadlines(f, allocates)
@@ -139,7 +156,13 @@ priv fn rust_bir_emit_fn(mut out: str, mut work: RustBirWork, prog: blood.query.
     let header = rust_bir_call_header(f)
     let caller_site = header.caller_site
     work.call_headers.insert(row, move header)
-    out.push("// ${rust_bir_quote(site)}\npub(crate) fn $name(")
+    out.push("// ${rust_bir_quote(site)}\n")
+    // The source's own inlining requests. Without them small helpers stay calls, and their frames stay in memory.
+    if f.inline_never { out.push("#[inline(never)]\n") }
+    else if f.always_inline { out.push("#[inline(always)]\n") }
+    else if f.inline_hint { out.push("#[inline]\n") }
+    if f.cold { out.push("#[cold]\n") }
+    out.push("pub(crate) fn $name(")
     for i in 0..f.params.len() {
         let p = f.params[i]
         let ty = rust_bir_frame_type(work, u, types, p.ty, site)?
@@ -153,45 +176,67 @@ priv fn rust_bir_emit_fn(mut out: str, mut work: RustBirWork, prog: blood.query.
         return ret
     }
     let locals = rust_bir_locals(mut work, f, types, u, site)?
+    rust_bir_cpu_features_frame(mut out, f, work.host_target)
     rust_bir_emit_register_storage(mut out, work, u, f, types, site, locals)?
     rust_bir_emit_slots(mut out, work, u, f, types, site)?
     let layout = rust_bir_place_layout(work, row)
     let orders = compiler.RustBirAtomOrders.new()
+    work.literal_grows = rust_bir_plan_literal_grows(prog, work, row, f, types)
     let const_u8 = rust_bir_host_state_refs(prog, work.index, lu.unit, f)
     let cells = rust_bir_frame_host_cells(mut work, prog, u, f)
     let frame = RustBirPlaceCtx { f, types, site, u, origin: .None, layout }
+    let baked_projections = rust_bir_baked_projection_plan(mut work, prog, frame)?
+    let sequence_read_pairs = rust_bir_sequence_read_pairs(mut work, frame)?
+    work.sequence_read_pairs = move sequence_read_pairs
     rust_bir_ownership_frame(mut out, frame)
     rust_bir_failure_frame(mut out, mut work, prog, f, u, layout)?
     if counted { rust_bir_step_enter(mut out, f) }
     rust_bir_allocation_enter(mut out, deadlines)
-    let (plan, regions) = rust_bir_checked_frame_plan(f)
-    let dispatch = plan.order.len() == 0u64
-    let many = f.blocks.len() > 1u64
-    let chains = if dispatch { rust_bir_dispatch_chains(f, regions) } else { RustBirDispatchChains {} }
-    let reorder = chains.next.len() != 0u64 || regions.groups.len() != 0u64 || (!dispatch && (many || plan.header is .Some))
+    let shell = rust_bir_cfg_frame(f, site)?
+    let dispatch = shell is .None
     rust_bir_frame_shell(mut out, dispatch)
-    let prefix = if reorder { std.mem.take(mut out) } else { "" }
+    let prefix = if dispatch { "" } else { std.mem.take(mut out) }
     let bodies: Vec<str> = []
-    // Lower in original checked position order even when Rust presents the blocks in a different order.
+    let switch_keys: Vec<Vec<str>> = []
+    // Lower every checked block in original order, including statically unreachable blocks.
     for bi in 0..f.blocks.len() {
         let b = f.blocks[bi]
-        let within = rust_bir_in_region(regions, bi)
-        rust_bir_frame_block(mut out, b, dispatch && !within && !rust_bir_dispatch_scoped(chains, bi), many)
+        let selector = !dispatch && rust_bir_cfg_selects(b)
+        if selector { out.push("        let blood_term$bi =\n") }
+        rust_bir_frame_block(mut out, b, dispatch)
         rust_bir_header_block_entry(mut out, mut work, prog, frame, bi)?
         for i in 0..b.insts.len() {
             let inst = b.insts[i]
             rust_bir_emit_origin_run_note(mut out, u, b.insts, i, inst.origin)
             if counted { rust_bir_step_inst(mut out, u, inst) }
             let ctx = RustBirPlaceCtx { f, types, site: rust_bir_site(u, inst.origin), u, origin: inst.origin, layout }
-            rust_bir_emit_inst(mut out, mut work, prog, ctx, inst, const_u8, cells, mut orders, compiler.InstPosition { block: b.id, index: i, origin: inst.origin }, locals)?
+            let at = compiler.InstPosition { block: b.id, index: i, origin: inst.origin }
+            // Keep the original positioned checks and bookkeeping even when a
+            // verified read-only stage does not need local materialization.
+            if bi < baked_projections.len() && baked_projections[bi][i] is .Some(text) {
+                let checked = ""
+                rust_bir_emit_inst(mut checked, mut work, prog, ctx, inst, const_u8, cells, mut orders, at, locals)?
+                out.push(text)
+            } else { rust_bir_emit_inst(mut out, mut work, prog, ctx, inst, const_u8, cells, mut orders, at, locals)? }
             rust_bir_header_inst_done(mut out, mut work, prog, ctx, bi, i)?
         }
         if counted { rust_bir_step_term(mut out, u, b.term) }
-        let edges = if within { rust_bir_region_edge(regions, bi, plan, dispatch) } else { rust_bir_frame_edges(plan, b.id) }
+        let keys: Vec<str> = []
         match b.term {
-            .Jump { target } => if !rust_bir_dispatch_fuses(chains, bi) { rust_bir_frame_jump(mut out, target, edges, regions.owner) }
-            .Branch { cond, then_bb, else_bb } => rust_bir_frame_branch(mut out, rust_bir_local_read(locals, cond), then_bb, else_bb, edges, regions.owner)
-            .Switch { discr, discr_ty, cases, default_bb } => rust_bir_switch_term(mut out, rust_bir_local_read(locals, discr), discr_ty, cases, default_bb, site, edges, regions.owner)?
+            .Jump { target } => if dispatch { rust_bir_frame_jump(mut out, target) }
+            .Branch { cond, then_bb, else_bb } => {
+                let condition = rust_bir_local_read(locals, cond)
+                if dispatch { rust_bir_frame_branch(mut out, condition, then_bb, else_bb) }
+                else { out.push("            $condition\n") }
+            }
+            .Switch { discr, discr_ty, cases, default_bb } => {
+                let value = rust_bir_local_read(locals, discr)
+                if dispatch { rust_bir_switch_term(mut out, value, discr_ty, cases, default_bb, site)? }
+                else {
+                    keys = rust_bir_cfg_switch_keys(discr_ty, cases, site)?
+                    out.push("            $value\n")
+                }
+            }
             .Return { value, origin } => {
                 let ctx = RustBirPlaceCtx { f, types, site: rust_bir_site(u, origin), u, origin, layout }
                 out.push("            let result = ${rust_bir_local_read(locals, value)};\n")
@@ -202,19 +247,20 @@ priv fn rust_bir_emit_fn(mut out: str, mut work: RustBirWork, prog: blood.query.
             .Trap { kind, origin } => rust_bir_trap_term(mut out, u, origin, kind)
             .Interrupt { origin } => fail HostRefusal { text: "${rust_bir_site(u, origin)}: BIR interrupt has no Rust rule" }
         }
-        rust_bir_frame_block_end(mut out, dispatch, many)
-        if reorder { bodies.push(std.mem.take(mut out)) }
-    }
-    if reorder {
-        out = move prefix
-        if dispatch { rust_bir_dispatch_link(mut out, chains, regions, bodies) }
-        else {
-            rust_bir_stitch_region(mut bodies, regions)
-            rust_bir_frame_link(mut out, plan, bodies)
+        out.push("        }\n")
+        if selector { out.push("        ;\n") }
+        if !dispatch {
+            bodies.push(std.mem.take(mut out))
+            switch_keys.push(move keys)
         }
+    }
+    if shell is .Some(plan) {
+        out = move prefix
+        rust_bir_cfg_link(mut out, plan, f, bodies, switch_keys)
     }
     rust_bir_frame_shell_end(mut out, dispatch)
     rust_bir_emit_c_export(mut out, mut work, name, u, f, prog.target)?
+    work.sequence_read_pairs = Map.new()
     ret
 }
 
@@ -224,19 +270,19 @@ priv fn rust_bir_read_fn(lu: blood.link.LinkUnit, site: str) -> compiler.BirFunc
     f
 }
 
-priv fn rust_bir_fn_gaps(f: compiler.BirFunction, arena_ready: bool, fork_ready: bool) -> Vec<str> {
+priv fn rust_bir_fn_gaps(f: compiler.BirFunction, prog: blood.query.ClosedBundle, row: u64, arena_ready: bool, fork_ready: bool) -> Vec<str> {
     let out: Vec<str> = []
     if rust_bir_failure_gap(f) is .Some(gap) { out.push(move gap) }
     if f.uses_arena && !arena_ready { out.push("arena") }
     if rust_bir_ffi_gap(f) is .Some(gap) { out.push(move gap) }
-    if f.target_mask != 255u8 || f.target_features != 0u16 { out.push("target override") }
+    if rust_bir_function_target_gap(f, prog, row) is .Some(gap) { out.push(move gap) }
     if f.fork_role is .Unknown || (!(f.fork_role is .Ordinary) && !fork_ready) { out.push("fork role") }
     out
 }
 
-priv const RUST_BIR_PREAMBLE: str = "// Generated from the pinned Blood compiler's closed BIR.\n#![forbid(unsafe_code)]\n#![allow(dead_code, non_camel_case_types, non_snake_case, non_upper_case_globals, unused_assignments, unused_mut, unused_parens, unused_variables, unused_imports)]\n#[cold]\nfn blood_trap(msg: &str) -> ! { rt::process::trap(msg) }\n\n"
+priv const RUST_BIR_PREAMBLE: str = "// Generated from the pinned Blood compiler's closed BIR.\n#![forbid(unsafe_code)]\n#![allow(dead_code, non_camel_case_types, non_snake_case, non_upper_case_globals, unused_assignments, unused_mut, unused_parens, unused_variables, unused_imports)]\n#[cold]\n#[inline(never)]\nfn blood_trap(msg: &str) -> ! { rt::process::trap(msg) }\n// By value, so that the operands of a check need no address.\n#[cold]\n#[inline(never)]\nfn blood_bounds(label: &str, index: impl std::fmt::Display, len: impl std::fmt::Display) -> ! {\n    blood_trap(&format!(\"{label}: index {index} out of bounds for len {len}\"))\n}\n\n"
 
-struct RustBirResult { text: str, units: u64, modules: Vec<str> = [], coverage: str = "" }
+struct RustBirResult { text: str, units: u64, modules: Vec<str> = [], coverage: str = "", native_exports: Vec<RustBirNativeExportRoot> = [] }
 
 @derive(std.Json)
 struct RustBirAudit { path: str, entry: str, emitted: u64, closed: u64, mode: str, view_clones: u64 = 0 }
@@ -260,12 +306,13 @@ priv fn rust_bir_preamble(mut out: str, mut work: RustBirWork) fails { HostRefus
     }
 }
 
-fn rust_bir_program(prog: blood.query.ClosedBundle, sources: Map<blood.link.UnitId, compiler.UnitSource>, strict_entry: bool, crc_mode: Option<compiler.RustBirIeeeMode>) -> RustBirResult fails { HostRefusal } {
+fn rust_bir_program(prog: blood.query.ClosedBundle, sources: Map<blood.link.UnitId, compiler.UnitSource>, strict_entry: bool, host_target: Option<compiler.RustBirHostTarget>, purpose: blood.drive_core.EmitPurpose) -> RustBirResult fails { HostRefusal } {
     let .Main { name, entry_unit, .. } = prog.entry else { fail HostRefusal { text: "Rust BIR lowering requires a program entry" } }
     if entry_unit >= prog.units.len() { fail HostRefusal { text: "$name: BIR entry index $entry_unit is out of range" } }
     let out = ""
     let work = rust_bir_begin(prog, sources)?
-    work.crc_mode = crc_mode
+    work.host_target = host_target
+    work.native_export_purpose = .Some(purpose)
     let u = rust_bir_context(prog.units[entry_unit], entry_unit, sources)
     let site = rust_bir_site(u, .None)
     if strict_entry { rust_bir_enable_native_entry(mut work, prog, site)? }
@@ -291,5 +338,7 @@ fn rust_bir_program(prog: blood.query.ClosedBundle, sources: Map<blood.link.Unit
     out.push(work.sites.defs)
     out.push(work.baked_text)
     out.push(work.glue_text)
-    rust_bir_module_finish(move modules, move out, work.pending.len())
+    let result = rust_bir_module_finish(move modules, move out, work.pending.len())
+    result.native_exports = std.mem.take(mut work.native_exports)
+    result
 }

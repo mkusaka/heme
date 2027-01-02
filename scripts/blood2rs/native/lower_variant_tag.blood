@@ -5,7 +5,7 @@ namespace heme_b2r_native
 /// field visibility-span sentinel as well as the settled field ordering.
 /// Legacy reports cannot newly activate positional variants.
 pub fn tuple_variant(v:heme_b2r_wire.Variant) -> bool {
-    if v.fields.len()==0 || v.visibility=="" || v.private_variant || v.has_attrs {return false}
+    if v.fields.len()==0 || v.visibility=="" || v.private_variant || custom_variant_attrs(v) {return false}
     for i in 0..v.fields.len() {
         let f=v.fields[i]
         if f.name!="$i" || f.visibility!="bare" || f.private_field || f.has_attrs || f.vis_span is .Some(_) || f.default_value is .Some(_) {return false}

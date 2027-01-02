@@ -14,6 +14,7 @@ mkdir -p "$work/work/src" "$work/tmp" "$work/cache" "$work/packages" "$work/obje
 export BLOOD_CACHE_DIR="$work/cache" BLOOD_PKG_CACHE="$work/packages" BLOOD_OBJ_CACHE="$work/objects" TMPDIR="$work/tmp"
 export BLOOD_BACKTRACE=0 BLOOD_STD_STORE=0
 unset BLOOD_RT_NOCACHE BLOOD_NO_VERDICT_CACHE BLOOD_TEST_COHORT BLOOD_B2R_TEST_AUDIT_DIR BLOOD_B2R_TEST_BUILD
+unset BLOOD_B2R_REPORT_SHARED_ONLY BLOOD_B2R_REPORT_PREFLIGHT REPORT_TEST_RETAIN_BINARY
 cd "$work/work"
 git init -q
 printf 'Workspace { toolchain: "0.0.28", members: ["std", "."] }\n' > workspace.blood
@@ -115,7 +116,8 @@ if [[ ${REPORT_TEST_REFUSE_COHORT:-0} == 1 && $kind == cohort.bin ]]; then
     echo 'intentional cohort refusal' >&2
     exit 42
 fi
-exec "$REPORT_TEST_REAL_BUILDER" "$@"
+"$REPORT_TEST_REAL_BUILDER" "$@"
+if [[ -n ${REPORT_TEST_RETAIN_BINARY:-} ]]; then cp -p "$2" "$REPORT_TEST_RETAIN_BINARY"; fi
 SH
 chmod +x "$work/count-cohort-build"
 export REPORT_TEST_REAL_BUILDER="$here/build-test-report.sh"
@@ -133,5 +135,41 @@ cmp -s "$work/fallback.builds" <(printf 'cohort.bin\nselected.bin\nselected.bin\
 }
 projection rust-fallback 2 1
 diff -u "$work/native-cohort.verdict.json" "$work/rust-fallback.verdict.json"
+BLOOD_TEST_COHORT=0 BLOOD_NO_VERDICT_CACHE=1 run_report native 1 native-shared "$blood" "$cohort" "$fallible"
+BLOOD_TEST_COHORT=1 BLOOD_B2R_REPORT_SHARED_ONLY=1 REPORT_TEST_BUILDS="$work/shared.builds" \
+    REPORT_TEST_RETAIN_BINARY="$work/shared.bin" run_report cohort 1 rust-shared "$bir" "$cohort" "$fallible"
+projection native-shared 3 2
+projection rust-shared 3 2
+diff -u "$work/native-shared.verdict.json" "$work/rust-shared.verdict.json"
+cmp "$work/shared.builds" <(printf 'cohort.bin\n')
+# Invoke the exact built cohort by identity, not by numeric slot. An ID from
+# another valid selection in this workspace must not run any cohort member.
+pass_id=$("$jq" -er '[.choices[] | select(.observation.stop == "Complete")] | select(length == 1) | .[0].id' "$work/rust-shared.json")
+unselected_id=$("$jq" -er '.choices[0].id' "$work/native-pass.json")
+"$jq" -e --arg id "$unselected_id" 'all(.choices[]; .id != $id)' "$work/rust-shared.json" >/dev/null
+bir_step env BLOOD_TEST_DONE="$work/admitted.done" "$work/shared.bin" "$pass_id" \
+    > "$work/admitted.stdout" 2> "$work/admitted.stderr"
+cmp "$work/admitted.done" <(printf 'BLOOD_TEST_DONE1')
+[[ ! -s $work/admitted.stdout && ! -s $work/admitted.stderr ]]
+rc=0
+bir_step env BLOOD_TEST_DONE="$work/unselected.done" "$work/shared.bin" "$unselected_id" \
+    > "$work/unselected.stdout" 2> "$work/unselected.stderr" || rc=$?
+[[ $rc == 2 && ! -e $work/unselected.done && ! -s $work/unselected.stdout ]]
+cmp "$work/unselected.stderr" <(printf 'blood argument error: invalid CLI scalar literal\n')
+BLOOD_TEST_COHORT=1 BLOOD_B2R_REPORT_SHARED_ONLY=1 REPORT_TEST_REFUSE_COHORT=1 REPORT_TEST_BUILDS="$work/shared-refusal.builds" \
+    run_report cohort 2 rust-shared-refusal "$bir" "$cohort" "$fallible"
+cmp "$work/shared-refusal.builds" <(printf 'cohort.bin\n')
+"$jq" -e '.picked == 3 and .refused == 3 and .executed == 0 and .cached == 0 and
+    all(.choices[]; (.refusal | contains("intentional cohort refusal")))' "$work/rust-shared-refusal.json" >/dev/null
+BLOOD_TEST_COHORT=1 BLOOD_B2R_REPORT_SHARED_ONLY=1 REPORT_TEST_BUILDS="$work/one-root.builds" \
+    run_report cohort 1 rust-one-root "$bir" "$fallible"
+cmp "$work/one-root.builds" <(printf 'cohort.bin\n')
+projection rust-one-root 1 1
+diff -u "$work/native-fail.verdict.json" "$work/rust-one-root.verdict.json"
+BLOOD_TEST_COHORT=1 BLOOD_B2R_REPORT_SHARED_ONLY=1 REPORT_TEST_REFUSE_COHORT=1 REPORT_TEST_BUILDS="$work/one-root-refusal.builds" \
+    run_report cohort 2 rust-one-root-refusal "$bir" "$fallible"
+cmp "$work/one-root-refusal.builds" <(printf 'cohort.bin\n')
+"$jq" -e '.picked == 1 and .refused == 1 and .executed == 0 and .cached == 0 and
+    (.choices[0].refusal | contains("intentional cohort refusal"))' "$work/rust-one-root-refusal.json" >/dev/null
 shasum -a 256 -c "$work/source.sha256"
-echo 'Rust reports match ordinary, named-failure, cohort, and singleton-fallback observations; native cache unchanged'
+echo 'Rust reports match ordinary, named-failure, cohort, and singleton-fallback observations; shared-only groups preserve build refusals; native cache unchanged'

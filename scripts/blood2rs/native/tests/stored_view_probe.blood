@@ -1,0 +1,19 @@
+namespace stored_view_probe
+
+@derive(Copy)
+pub struct TextCursor { pub text: view str, pub start: u64 }
+
+pub struct ByteCursor { pub bytes: [u8], pub offset: u64 }
+
+pub fn text_cursor(text: view str) -> TextCursor { TextCursor { start: 7u64, text } }
+
+pub fn byte_cursor(bytes: [u8]) -> ByteCursor { ByteCursor { bytes, offset: 1u64 } }
+
+pub fn caller(text: view str) -> u64 { text_cursor(text).start }
+
+test "a stored view keeps the chosen input and cursor" {
+    let text = text_cursor("sample")
+    assert text.text == "sample" && text.start == 7u64
+    let bytes = byte_cursor([4u8, 9u8])
+    assert bytes.bytes[1] == 9u8 && bytes.offset == 1u64
+}

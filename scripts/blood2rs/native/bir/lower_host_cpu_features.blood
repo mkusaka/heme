@@ -1,0 +1,38 @@
+/// Lower the native target-mask CPU query without changing the target ISA of a Rust frame.
+namespace compiler;
+
+/// One toolchain profile for the close. The SIMD ISA is the native baseline,
+/// before any per-function feature override.
+@derive(Copy)
+pub struct RustBirHostTarget {
+    pub crc: RustBirIeeeMode,
+    pub cpu_allowed: u16,
+    pub simd_isa: SimdIsa,
+}
+
+namespace blood.drive;
+
+priv fn rust_bir_cpu_features_frame(mut out: str, f: compiler.BirFunction, profile: Option<compiler.RustBirHostTarget>) {
+    if !(profile is .Some(p) && p.cpu_allowed != 0u16) { return }
+    for block in f.blocks {
+        for inst in block.insts {
+            if inst.op is .CpuHas {
+                out.push("    static BIR_CPU_FEATURES: rt::cpu_features::CpuFeatures = rt::cpu_features::CpuFeatures::new();\n")
+                return
+            }
+        }
+    }
+}
+
+priv fn rust_bir_host_cpu_inst(mut out: str, c: RustBirPlaceCtx, op: compiler.BirOp,
+    target: str, profile: Option<compiler.RustBirHostTarget>) -> bool fails { HostRefusal } {
+    let .CpuHas { dst, mask } = op else { return false }
+    let on = compiler.target_from_triple(target) ?? fail HostRefusal { text: "${c.site}: unrecognized closed target $target" }
+    let allowed = if on is .X86_64Linux || on is .X86_64Windows {
+        let p = profile ?? fail HostRefusal { text: "${c.site}: CpuHas needs the checked native target feature profile" }
+        p.cpu_allowed
+    } else { 0u16 }
+    let code = if allowed == 0u16 { "false" } else { "BIR_CPU_FEATURES.has(${rust_bir_reg(mask)}, ${allowed}u16)" }
+    rust_bir_host_set(mut out, dst, code)
+    true
+}

@@ -1,0 +1,15 @@
+namespace probe;
+
+@inline(never)
+fn replace(mut items: buf<str>, index: u64, move replacement: str) {
+    std.buf.set(mut items, index, move replacement)
+}
+
+pub fn main() -> u8 {
+    let items = std.buf.new<str>()
+    items.push(std.text.repeat("old value ", 3))
+    let saved: view str = std.buf.get(items, 0)
+    let replacement = std.text.repeat("replacement ", 3)
+    replace(mut items, (0u64).black_box(), move replacement)
+    saved.len().to_u8()
+}

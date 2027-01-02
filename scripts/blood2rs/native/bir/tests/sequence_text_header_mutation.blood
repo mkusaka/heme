@@ -1,0 +1,23 @@
+namespace probe;
+
+@inline(never)
+fn grow_then_read(mut text: str, at: u64) -> u64 {
+    let before = text.len()
+    text.push("xy")
+    before * 1000 + text.len() * 10 + text.byte(at).to_u64()
+}
+
+@inline(never)
+fn branch_then_read(text: str, check: bool, at: u64) -> u8 {
+    if check && text.len() == 0 { return 0 }
+    text.byte(at)
+}
+
+pub fn main() -> u8 {
+    let text = if (1u64).black_box() == 1 { "12345678901234567890123" } else { "" }
+    if branch_then_read(text, false, 22) != '3' { return 1 }
+    if branch_then_read(text, true, 22) != '3' { return 2 }
+    if grow_then_read(mut text, 24) != 23371 { return 3 }
+    if branch_then_read(text, false, 24) != 'y' || text.len() != 25 { return 4 }
+    100
+}

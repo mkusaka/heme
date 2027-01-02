@@ -1,0 +1,18 @@
+namespace probe;
+
+@c_fn("probe_borrow_words")
+priv fn adjust(mut first: u32, mut second: u32, mut flag: bool) -> u32 {
+    if first != 17u32 || second != 29u32 || !flag { return 1u32 }
+    first += 7u32
+    second += 11u32
+    flag = false
+    47u32
+}
+
+shareable extern service Native {
+    fn drive() -> u32 = "probe_drive_words";
+}
+
+pub fn main() -> u8 {
+    provide { Native } { Native.drive().to_u8() }
+}

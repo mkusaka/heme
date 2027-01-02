@@ -2,6 +2,30 @@
 /// similarly named traits (e.g. Show versus Debug, Hash versus std::hash).
 namespace heme_b2r_native
 
+/// The compiler uses the trait and nominal's short names for a derive
+/// claim but the name alone is not evidence of which impl was built.
+priv fn checked_nominal_derive(s:State,d:heme_b2r_wire.Decl,trait_name:str) -> Option<HeaderReceipt> {
+    let owner=full_name(d)
+    let item=if last_dot(owner) is .Some(off) {owner[off+1..owner.len()].clone()}else{owner.clone()}
+    let scope=if last_dot(owner) is .Some(off) {owner[0..off+1].clone()}else{""}
+    let trait_leaf=if last_dot(trait_name) is .Some(off) {trait_name[off+1..trait_name.len()].clone()}else{trait_name.clone()}
+    let marker="$scope${trait_leaf}_for_$item"
+    let key=caller_identity(d.origin_file,marker)
+    let nominal=checked_nominal_header(s.semantics,d.origin_file,owner,d.origin_start,d.origin_end) ?? return .None
+    let impl_header=s.semantics.headers.get_cloned(key) ?? return .None
+    if impl_header.kind!="impl" || impl_header.start!=nominal.start || impl_header.end>d.origin_end || impl_header.generic_count!=d.generic_count {return .None}
+    let slots=s.semantics.contract_slots.get_view(key) ?? return .None
+    let traits=slots.filter(|a| a.kind=="trait" && a.name==trait_name)
+    let targets=slots.filter(|a| a.kind==d.kind && a.name==owner)
+    if traits.len()!=1 || targets.len()!=1 || traits[0].slot==targets[0].slot {return .None}
+    let target=targets[0]
+    if target.file!=d.origin_file || target.start!=nominal.start || target.end!=nominal.end {return .None}
+    let provider=traits[0]
+    let h=s.semantics.headers.get_view(caller_identity(provider.file,provider.name)) ?? return .None
+    if h.kind!="trait" || h.start!=provider.start || h.end!=provider.end {return .None}
+    .Some(impl_header)
+}
+
 priv fn lowered_enum_fold(mut s:State,d:heme_b2r_wire.Decl,show:bool) -> Option<str> {
     let path=full_name(d)
     let display=if last_dot(path) is .Some(i) {path[i+1..path.len()].clone()}else{path.clone()}
@@ -31,18 +55,42 @@ priv fn lowered_enum_fold(mut s:State,d:heme_b2r_wire.Decl,show:bool) -> Option<
     .Some("match $scrutinee { ${join(arms,", ")} }")
 }
 
-priv fn lowered_enum_derives(mut s:State,d:heme_b2r_wire.Decl,n:str,hash:bool,show:bool) -> Option<str> {
+priv fn derived_trait_where(d:heme_b2r_wire.Decl,trait_name:str) -> str {
+    if d.generic_params.len()==0 {return ""}
+    let bounds:Vec<str>=[]
+    for g in d.generic_params {
+        if ident(g.name) is .Some(name) {bounds.push("$name: $trait_name")}
+    }
+    " where ${join(bounds,", ")}"
+}
+
+priv fn derived_display_impl(d:heme_b2r_wire.Decl,n:str,g:GenericNominal,body:str) -> str {
+    let prefix=g.impl_binders
+    let target="$n${g.args}"
+    let bound=derived_trait_where(d,"::heme_rt::Piece")
+    let code="\nimpl$prefix ::core::fmt::Display for $target$bound { fn fmt(&self, f: &mut ::core::fmt::Formatter<'_>) -> ::core::fmt::Result { $body } }"
+    if prefix=="" {code.push("\n::heme_rt::shown_piece!($n);")}
+    else {code.push("\nimpl$prefix ::heme_rt::Piece for $target$bound { fn size(&self) -> usize { 0 } fn put(&self, s: &mut ::heme_rt::Str) { use ::core::fmt::Write; write!(s, ${quoted("{self}")}).expect(${quoted("writing to text cannot fail")}); } }")}
+    code
+}
+
+priv fn derived_hash_impl(d:heme_b2r_wire.Decl,n:str,g:GenericNominal,body:str) -> str {
+    let bound=derived_trait_where(d,"::heme_rt::Hash")
+    "\nimpl${g.impl_binders} ::heme_rt::Hash for $n${g.args}$bound { fn hash(&self) -> u64 { $body } }"
+}
+
+priv fn lowered_enum_derives(mut s:State,d:heme_b2r_wire.Decl,n:str,g:GenericNominal,hash:bool,show:bool) -> Option<str> {
     if !nominal_pattern_order(s,d) {
         return bad(mut s,d.start,d.end,"enum derive needs exact nominal fields and variant order")
     }
     let out=""
     if hash {
         let body=lowered_enum_fold(mut s,d,false) ?? return .None
-        out.push("\nimpl ::heme_rt::Hash for $n { fn hash(&self) -> u64 { $body } }")
+        out.push(derived_hash_impl(d,n,g,body))
     }
     if show {
         let body=lowered_enum_fold(mut s,d,true) ?? return .None
-        out.push("\nimpl ::core::fmt::Display for $n { fn fmt(&self, f: &mut ::core::fmt::Formatter<'_>) -> ::core::fmt::Result { $body } }\n::heme_rt::shown_piece!($n);")
+        out.push(derived_display_impl(d,n,g,body))
     }
     s.uses_rt=true
     .Some(out)

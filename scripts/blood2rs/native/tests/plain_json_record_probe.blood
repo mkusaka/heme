@@ -1,0 +1,85 @@
+namespace plain_json_record_probe
+
+@derive(std.Json)
+pub struct Entry {
+    enabled: bool = true
+    title: str
+    serial: u64
+    note: str = "seed"
+}
+
+@derive(std.Json)
+pub struct Label { text: str }
+
+@derive(std.Json)
+pub struct AllOptional { flag: bool = true, label: str = "default" }
+
+@derive(std.Json)
+pub struct Limits { count: u32, port: u16, low: i8, high: i16 }
+
+@derive(std.Json)
+pub struct OmitFields {
+    @std.Json(omit_empty: true) lead: str
+    @std.Json(omit_empty: true) note: str = "seed"
+    key: str
+    @std.Json(omit_empty: true) tail: str = ""
+    @std.Json(omit_empty: false) keep: str = ""
+}
+
+@derive(std.Json)
+pub struct OmitAll { @std.Json(omit_empty: true) text: str }
+
+@derive(std.Json)
+pub struct Renamed { @std.Json(rename: "external") text: str }
+
+test "Plain derived Json records preserve cursor, defaults, and failures" {
+    let a=std.json.decode<Entry>("{\"title\":\"one\",\"serial\":7}")?
+    assert a.enabled && a.title == "one" && a.serial == 7u64 && a.note == "seed"
+    assert std.json.encode(a) == "{\"enabled\":true,\"title\":\"one\",\"serial\":7,\"note\":\"seed\"}"
+    let b=std.json.decode<Entry>("{\"note\":\"extra\",\"serial\":3,\"unknown\":[[0]],\"titl\\u0065\":\"two\",\"enabled\":false}")?
+    assert !b.enabled && b.title == "two" && b.serial == 3u64 && b.note == "extra"
+    let input: [u8] = "xx {\"text\":\"ok\"}tail"
+    let at: u64 = 2
+    let label: Label=std.Json.from_json(input,mut at)?
+    assert label.text == "ok" && at == 16u64
+    let short: [u8; 5] = [0; 5]
+    let written: u64 = 2
+    std.Json.to_json(label, mut short, mut written)
+    assert written == 15u64 && short[0] == 0u8 && short[2] == '{' && short[3] == '"' && short[4] == 't'
+    let deep_at: u64 = 2
+    let deep=try { let _: Label=std.Json.from_json_at(input,mut deep_at,std.json.MAX_DEPTH)?; assert false; std.json.Bad { at: 0, expected: "", found: .Other } } catch { e => e }
+    assert deep_at == 2u64 && deep.at == 3u64 && deep.found is .Open
+    let optional=std.json.decode<AllOptional>("{}")?
+    assert optional.flag && optional.label == "default"
+    let opt_text=std.json.decode<AllOptional>("{\"label\":\"present\"}")?
+    assert opt_text.flag && opt_text.label == "present"
+    let limits=std.json.decode<Limits>("{\"count\":4294967295,\"port\":65535,\"low\":-128,\"high\":32767}")?
+    assert limits.count == std.u32.MAX && limits.port == std.u16.MAX && limits.low == std.i8.MIN && limits.high == std.i16.MAX
+    assert std.json.encode(limits) == "{\"count\":4294967295,\"port\":65535,\"low\":-128,\"high\":32767}"
+    let outside=try { let _ = std.json.decode<Limits>("{\"count\":4294967296}")?; assert false; std.json.Bad { at: 0, expected: "", found: .Other } } catch { e => e }
+    assert outside.at == 9u64 && outside.expected == "u32" && outside.found is .Number
+    assert outside.field is .Some { value: "count" }
+    let omitted=OmitFields { lead: "", note: "", key: "k", tail: "", keep: "" }
+    assert std.json.encode(omitted) == "{\"key\":\"k\",\"keep\":\"\"}"
+    let present=OmitFields { lead: "a", note: "", key: "k", tail: "z", keep: "" }
+    assert std.json.encode(present) == "{\"lead\":\"a\",\"key\":\"k\",\"tail\":\"z\",\"keep\":\"\"}"
+    let from=std.json.decode<OmitFields>("{\"key\":\"k\",\"tail\":\"z\"}")?
+    assert from.lead == "" && from.note == "seed" && from.tail == "z" && from.keep == ""
+    assert std.json.encode(from) == "{\"note\":\"seed\",\"key\":\"k\",\"tail\":\"z\",\"keep\":\"\"}"
+    let empty=std.json.decode<OmitAll>("{}")?
+    assert empty.text == "" && std.json.encode(empty) == "{}"
+    let short_omit: [u8; 4] = [0; 4]
+    let at_omit: u64 = 2
+    std.Json.to_json(omitted, mut short_omit, mut at_omit)
+    assert at_omit == 23u64 && short_omit[2] == '{' && short_omit[3] == '"'
+    let absent: Label=std.Json.absent()?
+    assert absent.text == ""
+    let absent_entry: Entry=std.Json.absent()?
+    assert absent_entry.enabled && absent_entry.title == "" && absent_entry.serial == 0u64 && absent_entry.note == "seed"
+    let err=try { let _ = std.json.decode<Entry>("{\"title\":\"a\"}")?; assert false; std.json.Bad { at: 0, expected: "", found: .Other } } catch { e => e }
+    assert err.at == 0u64 && err.expected == "u64" && err.found is .Missing
+    assert err.field is .Some { value: "serial" }
+    let dup=try { let _ = std.json.decode<Label>("{\"text\":\"a\",\"text\":\"b\"}")?; assert false; std.json.Bad { at: 0, expected: "", found: .Other } } catch { e => e }
+    assert dup.at == 12u64 && dup.expected == "a unique field" && dup.found is .Str
+    assert dup.field is .Some { value: "text" }
+}

@@ -1,0 +1,101 @@
+/// Blood Ord is not Rust Ord: it has no Eq supertrait and separately
+/// exposes unorderedness. Compare in checked declaration order, not by
+/// Rust's nominal layout or a cast of the runtime discriminant.
+namespace heme_b2r_native
+
+priv fn enum_order_pat(v:heme_b2r_wire.Variant,bindings:Vec<str>) -> Option<str> {
+    let name=ident(v.name) ?? return .None
+    if v.fields.len()==0 {return .Some("Self::$name")}
+    if bindings.len()==0 {
+        return .Some(if tuple_variant(v) {"Self::$name(..)"}else{"Self::$name { .. }"})
+    }
+    if bindings.len()!=v.fields.len() {return .None}
+    if tuple_variant(v) {return .Some("Self::$name(${join(bindings,", ")})")}
+    let parts:Vec<str>=[]
+    for i in 0..v.fields.len() {
+        let field=ident(v.fields[i].name) ?? return .None
+        parts.push("$field: ${bindings[i]}")
+    }
+    .Some("Self::$name { ${join(parts,", ")} }")
+}
+
+priv fn ord_compare(fields:Vec<heme_b2r_wire.Field>,left:Vec<str>,right:Vec<str>,borrowed:bool) -> str {
+    let code=""
+    let prefix=if borrowed {""}else{"&"}
+    for i in 0..fields.len() {
+        code.push("let b2r_order = ::heme_rt::BloodOrd::blood_cmp($prefix${left[i]}, $prefix${right[i]}); if b2r_order != ::core::cmp::Ordering::Equal { return b2r_order; }")
+    }
+    code.push("::core::cmp::Ordering::Equal")
+    code
+}
+
+priv fn ord_unordered(fields:Vec<heme_b2r_wire.Field>,places:Vec<str>,borrowed:bool) -> str {
+    let prefix=if borrowed {""}else{"&"}
+    let parts:Vec<str>=["::heme_rt::BloodOrd::blood_unordered($prefix${places[i]})" for i in 0..fields.len()]
+    if parts.len()==0 {"false"}else{join(parts," || ")}
+}
+
+priv struct OrderBodies {cmp:str,unordered:str}
+
+priv fn enum_order_bodies(d:heme_b2r_wire.Decl) -> Option<OrderBodies> {
+    if d.variants.len()==0 {return .Some(OrderBodies{cmp:"match *self {}",unordered:"match *self {}"})}
+    let same:Vec<str>=[]
+    let tags:Vec<str>=[]
+    let any:Vec<str>=[]
+    for i in 0..d.variants.len() {
+        let v=d.variants[i]
+        let left:Vec<str>=["b2r_left_$j" for j in 0..v.fields.len()]
+        let right:Vec<str>=["b2r_right_$j" for j in 0..v.fields.len()]
+        let pat=enum_order_pat(v,left) ?? return .None
+        let alt=enum_order_pat(v,right) ?? return .None
+        same.push("($pat, $alt) => { ${ord_compare(v.fields,left,right,true)} }")
+        any.push("$pat => ${ord_unordered(v.fields,left,true)}")
+        let tag=enum_order_pat(v,[]) ?? return .None
+        tags.push("$tag => ${i}u64")
+    }
+    if tags.len()>1 {
+        let branches=join(tags,", ")
+        same.push("_ => { let tag = |x: &Self| match x { $branches }; tag(self).cmp(&tag(rhs)) }")
+    }
+    .Some(OrderBodies{cmp:"match (self, rhs) { ${join(same,", ")} }",unordered:"match self { ${join(any,", ")} }"})
+}
+
+priv fn represented_ord_field(s:State,id:u64,depth:u64) -> bool {
+    if depth>96 || id>=s.source.types.len() {return false}
+    let t=s.source.types[id]
+    if t.id!=id {return false}
+    if t.kind=="unit" {return true}
+    if t.kind=="array" {return t.children.len()==1 && represented_ord_field(s,t.children[0],depth+1)}
+    if t.kind!="path" {return false}
+    if declaration_generic(s,t.name) is .Some(_) {return t.children.len()==0}
+    if ["bool","u8","u16","u32","u64","i8","i16","i32","i64","f32","f64","str"].any(|n| n==t.name) {return t.children.len()==0}
+    if ["Vec","std.Vec","Option","std.Option","Result","std.Result"].any(|n| n==t.name) {
+        return t.children.all(|c| represented_ord_field(s,c,depth+1))
+    }
+    let dep=type_decl_id(s,t.name) ?? return false
+    let d=s.source.declarations[dep]
+    full_name(d)!=s.current && has_derive(d,"Ord") && t.children.all(|c| represented_ord_field(s,c,depth+1))
+}
+
+priv fn derived_order_impl(mut s:State,d:heme_b2r_wire.Decl,n:str,g:GenericNominal) -> Option<str> {
+    if !has_derive(d,"Ord") {return .Some("")}
+    if !nominal_pattern_order(s,d) {return bad(mut s,d.start,d.end,"Ord derive needs exact checked field and variant order")}
+    for f in d.fields {
+        if !represented_ord_field(s,f.ty,0) {return bad(mut s,f.start,f.end,"field requires an unsupported Blood Ord implementation or recursive walk")}
+    }
+    for v in d.variants {for f in v.fields {
+        if !represented_ord_field(s,f.ty,0) {return bad(mut s,f.start,f.end,"field requires an unsupported Blood Ord implementation or recursive walk")}
+    }}
+    let bodies=if d.kind=="enum" {enum_order_bodies(d) ?? return .None}else{
+        let left:Vec<str>=[]
+        let right:Vec<str>=[]
+        for f in d.fields {
+            let id=ident(f.name) ?? return .None
+            left.push("self.$id");right.push("rhs.$id")
+        }
+        OrderBodies{cmp:ord_compare(d.fields,left,right,false),unordered:ord_unordered(d.fields,left,false)}
+    }
+    let bounds=derived_trait_where(d,"::heme_rt::BloodOrd")
+    s.uses_rt=true
+    .Some("\nimpl${g.impl_binders} ::heme_rt::BloodOrd for $n${g.args}$bounds { fn blood_cmp(&self, rhs: &Self) -> ::core::cmp::Ordering { ${bodies.cmp} } fn blood_unordered(&self) -> bool { ${bodies.unordered} } }")
+}

@@ -1,0 +1,201 @@
+/// A checked, transport-independent dominator-tree structuring plan.
+namespace blood.drive;
+
+priv const RUST_BIR_CFG_NONE: u64 = 18446744073709551615u64
+
+@derive(Copy)
+priv struct RustBirCfgDfsVisit { node: u64, edge: u64 }
+
+@derive(Copy)
+priv enum RustBirCfgGraphScope { Loop { node: u64 }, Merge { node: u64 } }
+
+@derive(Copy)
+priv enum RustBirCfgGraphTransfer { Inline, Continue, Break }
+
+@derive(Copy)
+priv enum RustBirCfgGraphEvent {
+    Open { scope: RustBirCfgGraphScope },
+    Close { scope: RustBirCfgGraphScope },
+    Body { node: u64 },
+    Edge { from: u64, ordinal: u64, target: u64, transfer: RustBirCfgGraphTransfer },
+    EndEdge { from: u64, ordinal: u64 },
+}
+
+@derive(Copy)
+priv enum RustBirCfgGraphTask { Tree { node: u64 }, Close { scope: RustBirCfgGraphScope }, Edge { from: u64, ordinal: u64 }, EndEdge { from: u64, ordinal: u64 } }
+
+priv struct RustBirCfgGraphShell { events: Vec<RustBirCfgGraphEvent>, bodies: u64, active_peak: u64 }
+priv enum RustBirCfgGraphPlan { Structured { shell: RustBirCfgGraphShell }, Irreducible, Invalid }
+
+priv fn rust_bir_cfg_intersect(idom: Vec<u64>, rank: Vec<u64>, first: u64, second: u64) -> u64 {
+    let a = first
+    let b = second
+    while a != b {
+        if rank[a] > rank[b] { a = idom[a] } else { b = idom[b] }
+    }
+    a
+}
+
+priv fn rust_bir_cfg_rpo(edges: Vec<Vec<u64>>) -> Vec<u64> {
+    let seen = Vec.filled(edges.len(), false)
+    let stack: Vec<RustBirCfgDfsVisit> = [RustBirCfgDfsVisit { node: 0u64, edge: 0u64 }]
+    let post: Vec<u64> = []
+    seen[0] = true
+    while stack.len() != 0u64 {
+        let top = stack.len() - 1u64
+        let visit = stack[top]
+        if visit.edge == edges[visit.node].len() {
+            post.push(visit.node)
+            stack.truncate(top)
+        } else {
+            let to = edges[visit.node][visit.edge]
+            stack[top].edge += 1u64
+            if !seen[to] {
+                seen[to] = true
+                stack.push(RustBirCfgDfsVisit { node: to, edge: 0u64 })
+            }
+        }
+    }
+    let order: Vec<u64> = []
+    for i in 0..post.len() { order.push(post[post.len() - 1u64 - i]) }
+    order
+}
+
+priv fn rust_bir_cfg_structure(edges: Vec<Vec<u64>>) -> RustBirCfgGraphPlan {
+    let n = edges.len()
+    if n == 0u64 { return .Invalid }
+    let pred = Vec.filled<Vec<u64>>(n, [])
+    for v in 0..n {
+        for to in edges[v] {
+            if to >= n { return .Invalid }
+            pred[to].push(v)
+        }
+    }
+    let order = rust_bir_cfg_rpo(edges)
+    let rank = Vec.filled(n, RUST_BIR_CFG_NONE)
+    for i in 0..order.len() { rank[order[i]] = i }
+    let idom = Vec.filled(n, RUST_BIR_CFG_NONE)
+    idom[0] = 0u64
+    let changed = true
+    while changed {
+        changed = false
+        for i in 1..order.len() {
+            let v = order[i]
+            let meet = RUST_BIR_CFG_NONE
+            for p in pred[v] {
+                if idom[p] == RUST_BIR_CFG_NONE { continue }
+                meet = if meet == RUST_BIR_CFG_NONE { p } else { rust_bir_cfg_intersect(idom, rank, p, meet) }
+            }
+            if meet == RUST_BIR_CFG_NONE { return .Invalid }
+            if idom[v] != meet {
+                idom[v] = meet
+                changed = true
+            }
+        }
+    }
+    let loops = Vec.filled(n, false)
+    let merge = Vec.filled(n, false)
+    let joins = Vec.filled<Vec<u64>>(n, [])
+    for v in order {
+        let forward = 0u64
+        for p in pred[v] {
+            if rank[p] == RUST_BIR_CFG_NONE { continue }
+            if rank[p] < rank[v] { forward += 1u64; continue }
+            // In a reducible graph each backward edge targets a dominator.
+            if rust_bir_cfg_intersect(idom, rank, p, v) != v { return .Irreducible }
+            loops[v] = true
+        }
+        if forward >= 2u64 {
+            merge[v] = true
+            joins[idom[v]].push(v)
+        }
+    }
+    rust_bir_cfg_shell(edges, rank, idom, loops, merge, joins, order.len())
+}
+
+priv fn rust_bir_cfg_shell(edges: Vec<Vec<u64>>, rank: Vec<u64>, idom: Vec<u64>, loops: Vec<bool>, merge: Vec<bool>,
+    joins: Vec<Vec<u64>>, expected: u64,
+) -> RustBirCfgGraphPlan {
+    let n = edges.len()
+    let active_loop = Vec.filled(n, false)
+    let active_merge = Vec.filled(n, false)
+    let emitted = Vec.filled(n, false)
+    let scopes: Vec<RustBirCfgGraphScope> = []
+    let events: Vec<RustBirCfgGraphEvent> = []
+    let work: Vec<RustBirCfgGraphTask> = [.Tree { node: 0u64 }]
+    let bodies = 0u64
+    let peak = 0u64
+    let branch_depth = 0u64
+    while work.len() != 0u64 {
+        let top = work.len() - 1u64
+        let task = work[top]
+        work.truncate(top)
+        match task {
+            .Tree { node } => {
+                if emitted[node] { return .Invalid }
+                emitted[node] = true
+                bodies += 1u64
+                if loops[node] {
+                    let scope: RustBirCfgGraphScope = .Loop { node }
+                    active_loop[node] = true
+                    scopes.push(scope)
+                    events.push(.Open { scope })
+                    work.push(.Close { scope })
+                }
+                let j = joins[node].len()
+                while j != 0u64 {
+                    j -= 1u64
+                    let target = joins[node][j]
+                    let scope: RustBirCfgGraphScope = .Merge { node: target }
+                    active_merge[target] = true
+                    scopes.push(scope)
+                    events.push(.Open { scope })
+                    work.push(.Tree { node: target })
+                    work.push(.Close { scope })
+                }
+                events.push(.Body { node })
+                let k = edges[node].len()
+                while k != 0u64 {
+                    k -= 1u64
+                    work.push(.Edge { from: node, ordinal: k })
+                }
+            }
+            .Close { scope } => {
+                if scopes.len() == 0u64 { return .Invalid }
+                let last = scopes.len() - 1u64
+                let prior = scopes[last]
+                match (prior, scope) {
+                    (.Loop { node: a }, .Loop { node: b }) if a == b => active_loop[a] = false
+                    (.Merge { node: a }, .Merge { node: b }) if a == b => active_merge[a] = false
+                    _ => return .Invalid
+                }
+                scopes.truncate(last)
+                events.push(.Close { scope })
+            }
+            .Edge { from, ordinal } => {
+                let target = edges[from][ordinal]
+                let transfer: RustBirCfgGraphTransfer = if rank[target] <= rank[from] {
+                    if !active_loop[target] { return .Invalid }
+                    .Continue
+                } else if merge[target] {
+                    if !active_merge[target] { return .Invalid }
+                    .Break
+                } else {
+                    if idom[target] != from { return .Invalid }
+                    .Inline
+                }
+                if edges[from].len() > 1u64 { branch_depth += 2u64 }
+                events.push(.Edge { from, ordinal, target, transfer })
+                work.push(.EndEdge { from, ordinal })
+                if transfer is .Inline { work.push(.Tree { node: target }) }
+            }
+            .EndEdge { from, ordinal } => {
+                if edges[from].len() > 1u64 { branch_depth -= 2u64 }
+                events.push(.EndEdge { from, ordinal })
+            }
+        }
+        peak = std.num.max<u64>(peak, scopes.len() + branch_depth)
+    }
+    if bodies != expected || scopes.len() != 0u64 || branch_depth != 0u64 { return .Invalid }
+    .Structured { shell: RustBirCfgGraphShell { events: move events, bodies, active_peak: peak } }
+}

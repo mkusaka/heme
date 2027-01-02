@@ -2,7 +2,9 @@
 namespace blood.drive;
 
 /// Ownership effects of a typed cell access that was actually rendered.
-priv enum RustBirCellReceipt { Load { dst: u32 }, Store { val: u32 } }
+priv enum RustBirCellReceipt {
+    Load { dst: u32 }, Store { val: u32 }, ForkSeal { dst: u32, raw_task: u32, ticket: u32 },
+}
 
 priv fn rust_bir_cell_io_inst(mut out: str, mut work: RustBirWork, prog: blood.query.ClosedBundle, c: RustBirPlaceCtx, op: compiler.BirOp, at: compiler.InstPosition) -> bool fails { HostRefusal } {
     let (reg, addr) = match op {

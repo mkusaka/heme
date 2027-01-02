@@ -1,0 +1,47 @@
+namespace probe;
+
+@inline(never)
+fn numbers(x: u64) -> Vec<u64> {
+    [x, x + 1, x + 2, x + 3, x + 4, x + 5, x + 6, x + 7, x + 8, x + 9]
+}
+
+@inline(never)
+fn words(x: str) -> Vec<str> {
+    [std.text.concat(x, "a"), std.text.concat(x, "b"), std.text.concat(x, "c"),
+        std.text.concat(x, "d"), std.text.concat(x, "e"), std.text.concat(x, "f"),
+        std.text.concat(x, "g"), std.text.concat(x, "h"), std.text.concat(x, "i"),
+        std.text.concat(x, "j")]
+}
+
+@inline(never)
+@budget(max_heap_allocs: 8, runtime: true)
+fn budgeted(x: u64) -> Vec<u64> {
+    [x, x + 1, x + 2, x + 3, x + 4, x + 5, x + 6, x + 7, x + 8, x + 9]
+}
+
+@inline(never)
+fn observed(x: u64) -> bool {
+    let before = std.perf.heap_allocs()
+    let items: Vec<u64> = [x, x + 1, x + 2, x + 3]
+    let after = std.perf.heap_allocs()
+    items[3] == x + 3 && after == before + 1u64
+}
+
+@inline(never)
+fn manual(x: u64) -> Vec<u64> {
+    let items: Vec<u64> = []
+    items.push(x)
+    items.push(x + 1u64)
+    items
+}
+
+pub fn main() -> u8 {
+    let x = (64u64).black_box()
+    let items = numbers(x)
+    if items.len() != 10u64 || items[0] != x || items[9] != x + 9u64 { return 1u8 }
+    let prefix = "1234567890123456789012345678901234567890"
+    let text = words(prefix)
+    if text.len() != 10u64 || text[0] != std.text.concat(prefix, "a") || text[9] != std.text.concat(prefix, "j") { return 2u8 }
+    if budgeted(x)[9] != x + 9u64 || !observed(x) || manual(x)[1] != x + 1u64 { return 3u8 }
+    73u8
+}

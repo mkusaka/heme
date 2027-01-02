@@ -1,0 +1,42 @@
+namespace probe;
+
+struct Entry { title: str, tail: buf<str> }
+
+@inline(never)
+fn make(prefix: str) -> Entry {
+    let title = std.text.concat(prefix, "-an-owned-title-that-spills-inline")
+    let tail = std.buf.new<str>()
+    std.buf.push(mut tail, std.text.concat(prefix, "-an-owned-tail-that-spills-inline"))
+    Entry { title: move title, tail: move tail }
+}
+
+@inline(never)
+fn fill(mut entries: buf<Entry>, rounds: u64, skip: bool) {
+    let i = 0u64
+    while i < rounds {
+        i = i + 1u64
+        if i % 2u64 == 0u64 {
+            let value = make("even")
+            if skip { continue }
+            std.buf.push(mut entries, move value)
+        } else {
+            let value = make("odd")
+            if skip && i == 3u64 { break }
+            std.buf.push(mut entries, move value)
+        }
+    }
+}
+
+pub fn main() -> u8 {
+    let completed = std.buf.new<Entry>()
+    fill(mut completed, (5u64).black_box(), false.black_box())
+    let shortened = std.buf.new<Entry>()
+    fill(mut shortened, (5u64).black_box(), true.black_box())
+    if std.buf.len(completed) != 5u64 || std.buf.len(shortened) != 1u64 { return 1u8 }
+    let odd = std.buf.pop(mut shortened)
+    let last = std.buf.pop(mut completed)
+    let even = std.buf.pop(mut completed)
+    if odd.title != last.title || even.title == last.title { return 2u8 }
+    if std.buf.len(odd.tail) != 1u64 || std.buf.get(odd.tail, 0u64) != std.buf.get(last.tail, 0u64) { return 3u8 }
+    146u8
+}

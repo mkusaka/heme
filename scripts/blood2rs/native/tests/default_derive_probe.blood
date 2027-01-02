@@ -1,0 +1,29 @@
+namespace default_probe
+
+@derive(std.Eq, std.Default, std.Show)
+pub struct Inner { label: str = "label", rank: u64 }
+
+@derive(std.Default)
+pub struct Outer<T> {
+    inner: Inner,
+    items: Vec<T>,
+    zeros: [u64; 40],
+    item: T,
+}
+
+@derive(std.Default)
+pub enum Pick {
+    Start,
+    @std.Default(default: false) Other,
+    @std.Default(default) Chosen { value: u64 = 8u64, label: str },
+}
+
+pub fn identity(x: u64) -> u64 { x }
+
+test "Default uses declared values before type defaults" {
+    let a: Outer<u64> = std.Default.default()
+    assert a.inner.label == "label" && a.inner.rank == 0u64 && a.zeros[39] == 0u64
+    assert a.items.is_empty() && a.item == 0u64
+    let b: Pick = std.Default.default()
+    assert b is Pick.Chosen { value: 8u64, label: "" }
+}

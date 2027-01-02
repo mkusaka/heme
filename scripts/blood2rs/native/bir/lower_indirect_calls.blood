@@ -53,7 +53,7 @@ priv fn rust_bir_indirect_move(c: RustBirPlaceCtx, at: Option<compiler.InstPosit
     }
 }
 
-priv fn rust_bir_emit_indirect_call(mut out: str, work: RustBirWork, c: RustBirPlaceCtx,
+priv fn rust_bir_emit_indirect_call(mut out: str, mut work: RustBirWork, prog: blood.query.ClosedBundle, c: RustBirPlaceCtx,
     dst: u32, callee: u32, args: Vec<compiler.BirCallArg>, at: Option<compiler.InstPosition>,
 ) fails { HostRefusal } {
     if callee.to_u64() >= c.f.reg_types.len() {
@@ -81,7 +81,7 @@ priv fn rust_bir_emit_indirect_call(mut out: str, work: RustBirWork, c: RustBirP
         }
         types.push("$transport, ")
         let arg = rust_bir_stage_call_text(mut setup, c, args[i], p.convention, c.types[p.ty.to_u64()], i)?
-            ?? rust_bir_arg_sig(c, args[i], c.types, p.ty, p.convention)?
+            ?? rust_bir_linked_arg(mut work, prog, c, args[i], c.types, p.ty, p.convention)?
         operands.push("$arg, ")
     }
     out.push("            r$dst.ptr().write({ let callable = ${rust_bir_reg(callee)}; let thunk: fn(*mut (), $types) -> $ret_ty = callable.thunk(); ${setup}thunk(callable.env, $operands) });\n")

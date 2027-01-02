@@ -1,0 +1,50 @@
+namespace probe;
+
+@derive(Copy)
+struct Rejected { value: u8 }
+
+@inline(never)
+fn loop_work(count: u64) -> u64 {
+    let sum = 0u64
+    for i in 0u64..count { sum += i.black_box() }
+    sum
+}
+
+@inline(never)
+@budget(max_steps: 64)
+fn bounded(exceed: bool) -> () fails { Rejected } {
+    let value = if exceed { (loop_work(200u64.black_box()) % 12u64).to_u8() } else { 17u8 }
+    fail Rejected { value }
+}
+
+@inline(never)
+@budget(max_steps: 10000)
+fn caught_on_worker(exceed: bool) -> u8 {
+    let failure = try { bounded(exceed)?; 0u8 } catch { Rejected { value } => value }
+    let total = loop_work(200u64.black_box())
+    if total == 19900u64 { failure + 51u8 } else { 1u8 }
+}
+
+@inline(never)
+fn run_worker(exceed: bool) -> u8 needs { std.tasks.Tasks } {
+    let caller = std.perf.thread_id()
+    let ready = std.sync.WaitFlag.new()
+    let answer = scope {
+        let job = fork {
+            defer { ready.notify_all() }
+            let off_caller = std.perf.thread_id() != caller
+            let value = caught_on_worker(exceed)
+            if off_caller { value } else { 2u8 }
+        }
+        let signaled = ready.wait_timeout(3_000_000_000u64)
+        let result = job.join_ok()
+        if signaled { result } else { 3u8 }
+    }
+    std.sync.WaitFlag.close(move ready)
+    answer
+}
+
+pub fn main() -> u8 needs { std.sys.Env } {
+    let exceed = std.sys.Env.arg(0u64) is .Some
+    provide { std.tasks.PoolTasks } { run_worker(exceed) }
+}

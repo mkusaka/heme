@@ -1,0 +1,18 @@
+/// Escape checked Unicode terminal controls in emitted Rust source. The escape
+/// changes source spelling only; Rust decodes the original scalar and bytes.
+namespace blood.drive;
+
+priv fn rust_bir_quote_unicode_hazard(mut out: str, s: str, start: u64, at: u64, hex: str) -> Option<u64> {
+    let .Some(d) = std.text.term_hazard_at(s, at) else { return .None }
+    let cp: u32 = d.c
+    // The pinned classifier's non-ASCII hazards are all within four hex digits.
+    let value = cp.to_u64()
+    out.push(s[start..at])
+    out.push("\\u{")
+    for shift in [12u64, 8u64, 4u64, 0u64] {
+        let digit = (value >> shift) & 15u64
+        out.push(hex[digit..digit+1])
+    }
+    out.push("}")
+    .Some(at + d.len)
+}

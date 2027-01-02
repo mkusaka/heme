@@ -1,0 +1,165 @@
+--- a/compiler/query/stage/body/wire.blood
++++ b/compiler/query/stage/body/wire.blood
+@@ -56,9 +56,18 @@
+ }
+ 
+ @derive(bind.Pack)
++pub struct OpBodyAnalysis {
++    pub graph_index: u32
++    pub member: u32
++    pub cfg: Vec<u8>
++    pub facts: Vec<u8>
++}
++
++@derive(bind.Pack)
+ pub struct BodyMemberSealed {
+     /// Isolated exporter only; never share this private CheckedUnit format with stock Blood.
+     pub analysis: Option<(blood.cfg.Cfg, blood.Facts)> = .None
++    pub op_analysis: Vec<OpBodyAnalysis> = []
+     lin: blood.ingest.Lineage
+     def_hash: blood.Hash
+     kind: BodyMemberKind
+@@ -255,6 +264,11 @@
+ /// `unshared` turns true when an op's summary reaches an `extern service` not marked
+ /// `shareable`, or one of its impl evidence rows names a layer that does.
+ pub fn body_verify_impl_ops(own_sig: blood.Sig, mut ops: Vec<blood.cfg.Cfg>, move env: blood.Sigs, move callees: Vec<Option<blood.FactsSig>>, own_row: Option<u32>, mut unshared: Option<blood.NominalOrigin>, mut bounds: Vec<blood.SlotBound>, mut deterministic: bool, mut host_reach: u32, mut op_host_reach: Vec<u32>, mut may_interrupt: bool, mut op_may_interrupt: Vec<bool>, target_os_mask: u8) -> Option<ConductFault> {
++    let unused: Vec<OpBodyAnalysis> = []
++    body_verify_impl_ops_observed(own_sig, mut ops, move env, move callees, own_row, mut unshared, mut bounds, mut deterministic, mut host_reach, mut op_host_reach, mut may_interrupt, mut op_may_interrupt, target_os_mask, false, mut unused)
++}
++
++pub fn body_verify_impl_ops_observed(own_sig: blood.Sig, mut ops: Vec<blood.cfg.Cfg>, move env: blood.Sigs, move callees: Vec<Option<blood.FactsSig>>, own_row: Option<u32>, mut unshared: Option<blood.NominalOrigin>, mut bounds: Vec<blood.SlotBound>, mut deterministic: bool, mut host_reach: u32, mut op_host_reach: Vec<u32>, mut may_interrupt: bool, mut op_may_interrupt: Vec<bool>, target_os_mask: u8, observe:bool, mut analysis:Vec<OpBodyAnalysis>) -> Option<ConductFault> {
+     let trait_row: Option<u64> = Option.None
+     let trait_ops_map: Vec<u64> = []
+     let inherited_ops: Vec<bool> = []
+@@ -415,6 +429,11 @@
+                 std.Result.Err { error } => { found = Option.Some { value: error } }
+                 std.Result.Ok { value: checked } => {
+                     let facts = checked.facts
++                    // Preserve the actual Access solve. ImplOps otherwise stores
++                    // the pre-solve template for re-specialization, not this graph.
++                    if observe && own_sig.node is .Impl && i < trait_ops_map.len() {
++                        analysis.push(OpBodyAnalysis { graph_index:i.to_u32(), member:trait_ops_map[i].to_u32(), cfg:blood_core.packed(checked.cfg),facts:blood_core.packed(facts) })
++                    }
+                     if !facts.sig.deterministic { deterministic = false }
+                     unshared = blood.own.unshared_join(unshared, facts.sig.unshared_extern)
+                     unshared = blood.own.unshared_join(unshared, body_evidence_unshared(ops[i], one[0].env, one[0].base_callees))
+--- a/compiler/query/stage/body.blood
++++ b/compiler/query/stage/body.blood
+@@ -137,9 +137,10 @@
+     move facts_sig: BodyFactsSig,
+     move spliced: Vec<blood_core.DefId> = [],
+     move analysis: Option<(blood.cfg.Cfg, blood.Facts)> = .None,
++    move op_analysis: Vec<OpBodyAnalysis> = [],
+ ) -> Vec<blood_core.Output> {
+     let loan = blood_core.packed(facts_sig)
+-    let unit = AccessUnit.Solved(BodyMemberSealed { lin, def_hash, kind, facts_sig, spliced, analysis })
++    let unit = AccessUnit.Solved(BodyMemberSealed { lin, def_hash, kind, facts_sig, spliced, analysis, op_analysis })
+     body_publish_access(move loan, move unit)
+ }
+ 
+@@ -876,7 +877,8 @@
+                 gap => return body_refuse(mut ctx, id, ConductFault.Unsupported { stage: .Access, gap })?
+             }
+         }
+-        match body_verify_impl_ops(own_sig, mut ops, move env, move callees, self_row, mut unshared, mut bounds, mut deterministic, mut raw_host_reach, mut op_host_reach, mut may_interrupt, mut op_may_interrupt, target_os_mask) {
++        let op_analysis: Vec<OpBodyAnalysis> = []
++        match body_verify_impl_ops_observed(own_sig, mut ops, move env, move callees, self_row, mut unshared, mut bounds, mut deterministic, mut raw_host_reach, mut op_host_reach, mut may_interrupt, mut op_may_interrupt, target_os_mask, check_caps, mut op_analysis) {
+             .Some(fault) => return body_refuse(mut ctx, id, fault)?
+             .None => ()
+         }
+@@ -898,6 +900,7 @@
+             lin, def_hash,
+             .ImplOps { ops: packed_ops, slot_lineages, written_ops: impl_written_ops, op_spliced: move op_spliced },
+             move facts,
++            [], .None, move op_analysis,
+         )
+     }
+     if check_caps && provides.len() != 0 {
+--- a/compiler/drive/facts_report.blood
++++ b/compiler/drive/facts_report.blood
+@@ -55,6 +55,19 @@
+     priv kind: str
+     priv identity_match: Option<bool> = .None
+     priv facts_complete: Option<bool> = .None
++}
++
++@derive(std.Json)
++priv struct FactMethodAccess {
++    priv file: str
++    priv owner: str
++    priv caller: str
++    priv body: str
++    priv id_hi: u64
++    priv id_lo: u64
++    priv graph_index: u64
++    priv member: u64
++    priv facts_complete: bool
+ }
+ 
+ @derive(std.Json)
+@@ -74,6 +87,7 @@
+     /// (layout-erased for planning) branch rather than Solved.Concrete.
+     priv value_checked_bodies: Vec<str> = []
+     priv access_body_kinds: Vec<FactAccessBody> = []
++    priv method_access: Vec<FactMethodAccess> = []
+     priv contracts: Vec<ContractRow> = []
+     priv fallible_terms: Vec<EffectTerm> = []
+     priv closure_graphs: Vec<EffectClosureGraph> = []
+--- a/compiler/drive/semantic_facts.blood
++++ b/compiler/drive/semantic_facts.blood
+@@ -500,6 +500,29 @@
+         }
+         return
+     }
++    if sealed.kind is .ImplOps { slot_lineages: access_slots, .. } {
++        // Derived methods do not have authored Surface member bodies.
++        if query_derive_origin(mut cs,sites,id) is .Some(_) {return}
++        for proof in sealed.op_analysis {
++            let i=proof.graph_index.to_u64()
++            let member=proof.member.to_u64()
++            if i>=ops.len() {continue}
++            let cfg=blood.query.decode_answer<blood.cfg.Cfg>(proof.cfg) ?? continue
++            let checked_facts=blood.query.decode_answer<blood.Facts>(proof.facts) ?? continue
++            let op_caller="$caller#method:$member"
++            let op_body="$op_caller#cfg"
++            report.method_access.push(FactMethodAccess{file:file.clone(),owner:caller.clone(),caller:op_caller.clone(),body:op_body.clone(),
++                id_hi:id.hi,id_lo:id.lo,graph_index:i,member,facts_complete:checked_facts.complete})
++            if !checked_facts.complete {continue}
++            report.checked_bodies.push(facts_body(op_caller,checked_facts))
++            semantic_graph(mut cs,mut cache,slot_lineages,ctx,file,op_caller,op_body,"typed",kind,ops[i],.None,mut report)
++            semantic_graph(mut cs,mut cache,access_slots,ctx,file,op_caller,op_body,"checked",kind,cfg,.Some(checked_facts.clone()),mut report)
++            for j in 0..access_slots.len() {
++                if access_slots[j] is .Some(lin) {semantic_reference(mut cs,mut cache,sites,lin,op_caller,"typed_slot",.Some(j),mut report)}
++            }
++        }
++        return
++    }
+     let .Concrete { slot_lineages: access_slots, .. } = sealed.kind else { return }
+     let .Some((checked, facts)) = sealed.analysis else { return }
+     if !facts.complete { return }
+--- a/compiler/drive/template_contract.blood
++++ b/compiler/drive/template_contract.blood
+@@ -236,6 +236,10 @@
+     priv export_name: Option<str> = .None
+     priv service_shareable: Option<bool> = .None
+     priv default_ops: Vec<u32> = []
++    priv impl_trait: Option<ContractPathRow> = .None
++    priv impl_for: Option<ContractTy> = .None
++    priv impl_trait_args: Vec<ContractTy> = []
++    priv impl_members: Vec<u32> = []
+     priv layer_self_ty: Option<ContractTy> = .None
+     priv params: Vec<ContractParam> = []
+     priv result: Option<ContractTy> = .None
+@@ -323,6 +327,12 @@
+                     result: contract_ty(row.sig,names,op.ret), fails, symbol: op.symbol.clone(),
+                     target_mask: op.target_mask, ptr_params: op.ptr_params, defaults: op.defaults.clone(), private_op:op.private,variadic_from:op.variadic_from,from_rows: contract_from(op.from) })
+             }
++        }
++        .Impl { target, args, self_ty, ops, .. } => {
++            r.impl_trait=.Some(contract_path(mut cs,mut cache,owner,row.edges,target))
++            r.impl_for=.Some(contract_ty(row.sig,names,self_ty))
++            r.impl_trait_args=[contract_ty(row.sig,names,t) for t in args]
++            r.impl_members=ops.clone()
+         }
+         .Trait { ops, defaults, .. } => {
+             r.default_ops=defaults.clone()

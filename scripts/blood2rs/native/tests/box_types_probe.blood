@@ -1,0 +1,21 @@
+namespace box_types_probe
+
+pub enum Node { Leaf, Branch { child: Box<Node> } }
+
+pub struct Root {
+    node: Option<Box<Node>> = .None,
+}
+
+pub fn empty_root() -> Root { Root {} }
+
+pub fn child() -> Box<Node> { Box.new(Node.Leaf) }
+
+pub fn branch() -> Node { Node.Branch { child: child() } }
+
+pub fn populated() -> bool { !child().is_empty() }
+
+test "an owned box breaks the inline recursive field edge" {
+    assert empty_root().node is .None
+    assert populated()
+    assert branch() is Node.Branch { .. }
+}

@@ -1,0 +1,22 @@
+namespace literal_derive_probe
+
+@deriver(literal_derive_probe.derive_label)
+pub trait Label { fn label(probe: Option<Self>) -> str }
+
+pub fn derive_label(s: std.meta.Schema) -> std.meta.DerivePlan {
+    let info=std.meta.def_info(s,s.target)
+    let text="quoted \"${info.name}\"\nsecond line"
+    let b=std.meta.builder(s)
+    std.meta.emit_one(b,"label",std.meta.OverflowMode.Default,quote { $text })
+}
+
+@repr(C, nopad) @derive(Copy, literal_derive_probe.Label)
+pub struct Record { word: u32, low: u16, high: u16 }
+
+@repr(C) @derive(Copy, literal_derive_probe.Label)
+pub struct Entry { byte: u8, value: u32 }
+
+test "Generated labels keep the literal bytes" {
+    assert Label.label(Option<Record>.None) == "quoted \"Record\"\nsecond line"
+    assert Label.label(Option<Entry>.None) == "quoted \"Entry\"\nsecond line"
+}
