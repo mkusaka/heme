@@ -1,0 +1,33 @@
+namespace probe;
+
+const ORIGINAL: buf<u8> = std.buf.filled<u8>(2u64, 7u8)
+
+@inline(never)
+fn change(mut value: u8) -> u8 {
+    value += 40u8
+    value
+}
+
+@inline(never)
+fn invoke(callback: fn(mut u8) -> u8, mut items: buf<u8>, index: u64) -> u8 {
+    callback(mut items[index])
+}
+
+@inline(never)
+@budget(max_heap_allocs: 0)
+fn bounds() -> u8 {
+    let items = ORIGINAL
+    invoke(change, mut items, 2u64.black_box())
+}
+
+pub fn main() -> u8 needs { std.sys.Env } {
+    if std.sys.Env.arg(0u64) is .Some { return bounds() }
+    let items = ORIGINAL
+    let before = std.perf.heap_allocs()
+    let result = invoke(change, mut items, 1u64.black_box())
+    if std.perf.heap_allocs() != before + 1u64 { return 1u8 }
+    if items[1] != 47u8 || items[0] != 7u8 || ORIGINAL[1] != 7u8 { return 2u8 }
+    let again = invoke(change, mut items, 0u64.black_box())
+    if std.perf.heap_allocs() != before + 1u64 || ORIGINAL[0] != 7u8 { return 3u8 }
+    result + again
+}
