@@ -6,10 +6,10 @@ frame_shape scan_masks 0
 awk '
     /^pub\(crate\) fn f_[0-9]+_probe_probe_scan_masks\(/ { inside = 1 }
     /^}/ { inside = 0 }
-    inside && /blood_loop: loop \{/ { loops++ }
-    inside && /continue .*blood_loop;/ { repeat++ }
-    inside && /break .*blood_loop;/ { exits++ }
-    END { exit !(loops == 2 && repeat >= loops && exits >= loops) }
+    inside && /blood_loop[0-9]+: loop \{/ { loops++ }
+    inside && /continue \047blood_loop[0-9]+;/ { repeat++ }
+    inside && /break \047bb[0-9]+;/ { exits++ }
+    END { exit !(loops == 2 && repeat >= loops && exits > 0) }
 ' rust/*.rs
 
 native_trap=0

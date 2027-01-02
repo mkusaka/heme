@@ -1,0 +1,34 @@
+namespace probe;
+
+@inline(never)
+fn mosaic(seed: u64, limit: u64) -> u64 {
+    let total = seed
+    for i in 0u64..limit {
+        for j in 0u64..9u64 {
+            if (i ^ j) & 3u64 == 2u64 { continue }
+            let delta = match (seed + i * 3u64 + j) & 7u64 {
+                0u64 => i + 1u64
+                1u64 => j + 2u64
+                2u64 => if total & 16u64 != 0u64 { 11u64 } else { 7u64 }
+                3u64 => 13u64
+                _ => total & 15u64
+            }
+            total = total.wrapping_add(delta)
+            if total & 15u64 == 9u64 { break }
+        }
+        if total & 63u64 == 47u64 { return total ^ 250u64 }
+    }
+    for k in 0u64..5u64 {
+        if total & 31u64 == k { break }
+        total = total.wrapping_mul(3u64).wrapping_add(k)
+    }
+    total
+}
+
+pub fn main() -> u8 {
+    let total = 0u64
+    for seed in 0u64..69u64 {
+        total = total.wrapping_add(mosaic(std.u64.black_box(seed), std.u64.black_box(seed % 15u64)))
+    }
+    (total ^ (total >> 8u64)).to_u8()
+}

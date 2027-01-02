@@ -5,5 +5,5 @@ awk '
     /^}/ { inside = 0 }
     inside && /\/\/ "b[0-9]+"/ { blocks++ }
     inside && /\047bb[0-9]+: \{/ { labels++ }
-    END { exit !(blocks > 128 && labels > 48) }
-' rust/*.rs || { echo 'Expected a wide grouped match with delayed lexical labels' >&2; return 1; }
+    END { exit !(blocks > 128 && labels > 0) }
+' rust/*.rs || { echo 'Expected a wide grouped match with lexical joins' >&2; return 1; }

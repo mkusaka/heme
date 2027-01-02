@@ -192,19 +192,18 @@ priv fn rust_bir_emit_fn(mut out: str, mut work: RustBirWork, prog: blood.query.
     rust_bir_failure_frame(mut out, mut work, prog, f, u, layout)?
     if counted { rust_bir_step_enter(mut out, f) }
     rust_bir_allocation_enter(mut out, deadlines)
-    let (plan, regions) = rust_bir_checked_frame_plan(f)
-    let dispatch = plan.order.len() == 0u64
-    let many = f.blocks.len() > 1u64
-    let chains = if dispatch { rust_bir_dispatch_chains(f, regions) } else { RustBirDispatchChains {} }
-    let reorder = chains.next.len() != 0u64 || regions.groups.len() != 0u64 || (!dispatch && (many || plan.header is .Some))
+    let shell = rust_bir_cfg_frame(f, site)?
+    let dispatch = shell is .None
     rust_bir_frame_shell(mut out, dispatch)
-    let prefix = if reorder { std.mem.take(mut out) } else { "" }
+    let prefix = if dispatch { "" } else { std.mem.take(mut out) }
     let bodies: Vec<str> = []
-    // Lower in original checked position order even when Rust presents the blocks in a different order.
+    let switch_keys: Vec<Vec<str>> = []
+    // Lower every checked block in original order, including statically unreachable blocks.
     for bi in 0..f.blocks.len() {
         let b = f.blocks[bi]
-        let within = rust_bir_in_region(regions, bi)
-        rust_bir_frame_block(mut out, b, dispatch && !within && !rust_bir_dispatch_scoped(chains, bi), many)
+        let selector = !dispatch && rust_bir_cfg_selects(b)
+        if selector { out.push("        let blood_term$bi =\n") }
+        rust_bir_frame_block(mut out, b, dispatch)
         rust_bir_header_block_entry(mut out, mut work, prog, frame, bi)?
         for i in 0..b.insts.len() {
             let inst = b.insts[i]
@@ -222,11 +221,22 @@ priv fn rust_bir_emit_fn(mut out: str, mut work: RustBirWork, prog: blood.query.
             rust_bir_header_inst_done(mut out, mut work, prog, ctx, bi, i)?
         }
         if counted { rust_bir_step_term(mut out, u, b.term) }
-        let edges = if within { rust_bir_region_edge(regions, bi, plan, dispatch) } else { rust_bir_frame_edges(plan, b.id) }
+        let keys: Vec<str> = []
         match b.term {
-            .Jump { target } => if !rust_bir_dispatch_fuses(chains, bi) { rust_bir_frame_jump(mut out, target, edges, regions.owner) }
-            .Branch { cond, then_bb, else_bb } => rust_bir_frame_branch(mut out, rust_bir_local_read(locals, cond), then_bb, else_bb, edges, regions.owner)
-            .Switch { discr, discr_ty, cases, default_bb } => rust_bir_switch_term(mut out, rust_bir_local_read(locals, discr), discr_ty, cases, default_bb, site, edges, regions.owner)?
+            .Jump { target } => if dispatch { rust_bir_frame_jump(mut out, target) }
+            .Branch { cond, then_bb, else_bb } => {
+                let condition = rust_bir_local_read(locals, cond)
+                if dispatch { rust_bir_frame_branch(mut out, condition, then_bb, else_bb) }
+                else { out.push("            $condition\n") }
+            }
+            .Switch { discr, discr_ty, cases, default_bb } => {
+                let value = rust_bir_local_read(locals, discr)
+                if dispatch { rust_bir_switch_term(mut out, value, discr_ty, cases, default_bb, site)? }
+                else {
+                    keys = rust_bir_cfg_switch_keys(discr_ty, cases, site)?
+                    out.push("            $value\n")
+                }
+            }
             .Return { value, origin } => {
                 let ctx = RustBirPlaceCtx { f, types, site: rust_bir_site(u, origin), u, origin, layout }
                 out.push("            let result = ${rust_bir_local_read(locals, value)};\n")
@@ -237,16 +247,16 @@ priv fn rust_bir_emit_fn(mut out: str, mut work: RustBirWork, prog: blood.query.
             .Trap { kind, origin } => rust_bir_trap_term(mut out, u, origin, kind)
             .Interrupt { origin } => fail HostRefusal { text: "${rust_bir_site(u, origin)}: BIR interrupt has no Rust rule" }
         }
-        rust_bir_frame_block_end(mut out, dispatch, many)
-        if reorder { bodies.push(std.mem.take(mut out)) }
-    }
-    if reorder {
-        out = move prefix
-        if dispatch { rust_bir_dispatch_link(mut out, chains, regions, bodies) }
-        else {
-            rust_bir_stitch_region(mut bodies, regions)
-            rust_bir_frame_link(mut out, plan, bodies)
+        out.push("        }\n")
+        if selector { out.push("        ;\n") }
+        if !dispatch {
+            bodies.push(std.mem.take(mut out))
+            switch_keys.push(move keys)
         }
+    }
+    if shell is .Some(plan) {
+        out = move prefix
+        rust_bir_cfg_link(mut out, plan, f, bodies, switch_keys)
     }
     rust_bir_frame_shell_end(mut out, dispatch)
     rust_bir_emit_c_export(mut out, mut work, name, u, f, prog.target)?

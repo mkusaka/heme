@@ -1,0 +1,81 @@
+/// Render the single checked dominator-tree control-flow plan.
+namespace blood.drive;
+
+// Pinned rustc accepted 2,048 authored nested labels but overflowed at 4,096.
+// Reserve room for Rust scopes inside each unchanged lowered BIR block.
+priv const RUST_BIR_CFG_NEST_LIMIT: u64 = 1024u64
+
+priv fn rust_bir_cfg_frame(f: compiler.BirFunction, site: str) -> Option<RustBirCfgGraphShell> fails { HostRefusal } {
+    let edges: Vec<Vec<u64>> = []
+    for i in 0..f.blocks.len() {
+        let b = f.blocks[i]
+        if b.id.to_u64() != i { fail HostRefusal { text: "$site: checked CFG block position disagrees with its ID" } }
+        let targets: Vec<u64> = match b.term {
+            .Jump { target } => [target.to_u64()]
+            .Branch { then_bb, else_bb } => [then_bb.to_u64(), else_bb.to_u64()]
+            .Switch { cases, default_bb } => {
+                let out: Vec<u64> = [c.block.to_u64() for c in cases]
+                out.push(default_bb.to_u64())
+                move out
+            }
+            .Return | .Trap | .Interrupt => []
+        }
+        edges.push(move targets)
+    }
+    match rust_bir_cfg_structure(edges) {
+        .Structured { shell } => if shell.active_peak <= RUST_BIR_CFG_NEST_LIMIT { .Some(move shell) } else { .None }
+        .Irreducible => .None
+        .Invalid => fail HostRefusal { text: "$site: inconsistent checked CFG or dominator structure" }
+    }
+}
+
+priv fn rust_bir_cfg_selects(b: compiler.BirBlock) -> bool {
+    b.term is .Branch | .Switch
+}
+
+priv fn rust_bir_cfg_switch_keys(scalar: compiler.BirScalar, cases: Vec<compiler.BirSwitchCase>, site: str) -> Vec<str> fails { HostRefusal } {
+    if !compiler.is_int(scalar) { fail HostRefusal { text: "$site: BIR switch discriminant is not an integer" } }
+    let keys: Vec<str> = []
+    for c in cases { keys.push(rust_bir_switch_pattern(scalar, c.case, site)?) }
+    keys.push("_")
+    keys
+}
+
+priv fn rust_bir_cfg_link(mut out: str, shell: RustBirCfgGraphShell, f: compiler.BirFunction,
+    bodies: Vec<str>, switch_keys: Vec<Vec<str>>,
+) {
+    for event in shell.events {
+        match event {
+            .Open { scope: .Loop { node } } => out.push("    'blood_loop$node: loop {\n")
+            .Open { scope: .Merge { node } } => out.push("    'bb$node: {\n")
+            .Close => out.push("    }\n")
+            .Body { node } => {
+                out.push(bodies[node])
+                if f.blocks[node].term is .Switch { cases } && cases.len() != 0u64 {
+                    out.push("            match blood_term$node {\n")
+                }
+            }
+            .Edge { from, ordinal, target, transfer } => {
+                match f.blocks[from].term {
+                    .Branch => if ordinal == 0u64 { out.push("            if blood_term$from {\n") }
+                               else { out.push("            else {\n") }
+                    .Switch { cases } if cases.len() != 0u64 => out.push("                ${switch_keys[from][ordinal]} => {\n")
+                    _ => ()
+                }
+                match transfer {
+                    .Inline => ()
+                    .Continue => out.push("            continue 'blood_loop$target;\n")
+                    .Break => out.push("            break 'bb$target;\n")
+                }
+            }
+            .EndEdge { from, ordinal } => match f.blocks[from].term {
+                .Branch => out.push("            }\n")
+                .Switch { cases } if cases.len() != 0u64 => {
+                    out.push("                },\n")
+                    if ordinal == cases.len() { out.push("            };\n") }
+                }
+                _ => ()
+            }
+        }
+    }
+}

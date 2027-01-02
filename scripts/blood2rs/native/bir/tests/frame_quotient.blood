@@ -11,7 +11,7 @@ fn short_search(i: u64) -> u64 {
     std.text.find_sub_in(text, 0u64, text.len(), needle) ?? text.len()
 }
 
-// A wide fan-out beyond the simultaneous label budget stays in dispatch.
+// A wide switch is still a checked lexical match with exact literal arms.
 fn wide_fanout(key: u8) -> u8 {
     match key {
         0u8 => { return 71u8 }, 1u8 => { return 13u8 }, 2u8 => { return 79u8 }, 3u8 => { return 3u8 },
