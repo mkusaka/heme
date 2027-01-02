@@ -99,6 +99,7 @@ priv fn rust_bir_buf_push(mut work: RustBirWork, prog: blood.query.ClosedBundle,
     let (ptr, elem) = rust_bir_mut_buffer_place(mut work, prog, c, place)?
     if elem != c.f.reg_types[reg.to_u64()] { fail HostRefusal { text: "${c.site}: contradictory BIR push element type" } }
     let transfer = rust_bir_sequence_consume(c, reg, at)? ?? rust_bir_sequence_element_glue(mut work, prog, c, elem, "item", .Retain)?
+    if rust_bir_literal_push(work, c, place, ptr, elem, reg, at, transfer)? is .Some(code) { return code }
     let (size, align) = rust_bir_growth_layout(mut work, c, elem)?
     let (key, align_arg) = rust_bir_growth_helper("std.rt.buf_grow_val", size, align)
     let (sym, offsets) = rust_bir_growth_tuple(prog, mut work, key, 2, if align_arg.len() == 0 { 5u64 } else { 6u64 }, .None, c.site)?

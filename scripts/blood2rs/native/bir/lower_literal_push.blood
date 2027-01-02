@@ -1,0 +1,20 @@
+/// The admitted list plan reserves the entire run in the preceding consuming Fill.
+namespace blood.drive;
+
+priv fn rust_bir_literal_push(work: RustBirWork, c: RustBirPlaceCtx, place: compiler.BirPlace, ptr: str,
+    elem: u32, reg: u32, at: Option<compiler.InstPosition>, transfer: str) -> Option<str> fails { HostRefusal } {
+    let .Some(pos) = at else { return .None }
+    if pos.index > std.u32.MAX.to_u64() { return .None }
+    let .Some(step) = work.literal_grows.get_cloned(rust_bir_literal_position(pos.block, pos.index)) else { return .None }
+    let .Push { slot, elem: expected, reg: source, index } = step else {
+        fail HostRefusal { text: "${c.site}: contradictory BIR list push position" }
+    }
+    if elem != expected || source != reg || !rust_bir_literal_whole(place, slot) {
+        fail HostRefusal { text: "${c.site}: contradictory BIR list push plan" }
+    }
+    // The native grow helper at Fill returns at least the requested capacity
+    // or traps. No intervening BIR op can change the handle between these
+    // planned pushes. Publish only the prefix that has actually been written
+    // and retained or transferred, exactly as in an ordinary push.
+    .Some("{ let home = $ptr; let item = home.read().data.element(${index}usize); item.write(${rust_bir_reg(reg)}); $transfer home.set_len(${index + 1u64}u64); }")
+}
