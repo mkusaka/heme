@@ -5,6 +5,10 @@ fn rust_bir_test_report_active() -> bool needs { std.os.Libc } {
     blood.drive_core.env_text("BLOOD_B2R_TEST_BUILD") != ""
 }
 
+fn rust_bir_test_report_shared_only() -> bool needs { std.os.Libc } {
+    rust_bir_test_report_active() && blood.drive_core.env_is_one("BLOOD_B2R_REPORT_SHARED_ONLY")
+}
+
 fn rust_bir_test_report_supported(t: blood.runner.SelectedTest, policy: blood.runner.TestPolicy) -> bool {
     blood.runner.plain_native_mode(t, policy) && policy.source is .Default &&
         t.abi.kind is .Single && !t.abi.has_tape && !t.abi.uses_fibers && t.prop is .None &&
@@ -40,12 +44,15 @@ fn rust_bir_test_report_program(prog: blood.query.ClosedBundle, sources: Map<blo
     if cases.len() == 0 || dispatch_unit >= prog.units.len() { fail HostRefusal { text: "missing checked test dispatch or cases" } }
     let work = rust_bir_begin(prog, sources)?
     let on_failure = ""
+    let case_ids = ""
     for i in 0..cases.len() {
         let c = cases[i]
         let row = prog.unit_by_id.get_cloned(c.unit_id) ?? fail HostRefusal { text: "${c.name}: missing closed BIR test body" }
         if row >= prog.units.len() || prog.units[row].id != c.unit_id || !prog.units[row].content.eq(c.run_id) {
             fail HostRefusal { text: "${c.name}: contradictory closed BIR test body" }
         }
+        let id = blood.query.as_id(c.lin)
+        case_ids.push("(${id.hi}u64, ${id.lo}u64),\n")
         let case_site = rust_bir_site(rust_bir_context(prog.units[row], row, sources), .None)
         if i == 0u64 && prog.const_trap is .Trapped {
             fail HostRefusal { text: "$case_site: deferred constant trap has no Rust test entry rule" }
@@ -99,7 +106,7 @@ fn rust_bir_test_report_program(prog: blood.query.ClosedBundle, sources: Map<blo
         rust_bir_module_add(mut modules, move body)
         i += 1
     }
-    out.push("rt::native_program_entry!(blood_test_report);\nfn blood_test_report(blood_argc: u64, blood_argv: u64) -> i32 {\n    let report = match rt::test_report::begin(blood_argc, blood_argv, c$shape) { Ok(r) => r, Err(status) => return status };\n    report.enable_skip(b$skip_magic, ${compiler.TEST_SKIP_MAX_REASON_BYTES}usize, ${compiler.TEST_SKIP_EXIT_CODE}u8);\n    $setup\n    let result = $dispatch(report.index);\n")
+    out.push("rt::native_program_entry!(blood_test_report);\nfn blood_test_report(blood_argc: u64, blood_argv: u64) -> i32 {\n    const CASE_IDS: &[(u64, u64)] = &[\n$case_ids    ];\n    let report = match rt::test_report::begin_selected(blood_argc, blood_argv, c$shape, CASE_IDS) { Ok(r) => r, Err(status) => return status };\n    report.enable_skip(b$skip_magic, ${compiler.TEST_SKIP_MAX_REASON_BYTES}usize, ${compiler.TEST_SKIP_EXIT_CODE}u8);\n    $setup\n    let result = $dispatch(report.index);\n")
     if on_failure.len() != 0 {
         out.push("    if result != 0 { match report.index {\n$on_failure        _ => blood_trap(\"invalid test result tag\"),\n    } }\n")
     }

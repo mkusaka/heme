@@ -65,9 +65,32 @@ fn argument_error(reason: &'static CStr) -> ! {
     }
 }
 
-/// Read the ordinary report invocation before any generated test body runs.
-/// BIR admits only single-dispatch plans at this entry for now.
+fn dispatch_index(bytes: &[u8], cases: &[(u64, u64)]) -> Option<u64> {
+    let Some(separator) = bytes.iter().position(|&byte| byte == b':') else {
+        return scalar(bytes);
+    };
+    let id = (
+        scalar(&bytes[..separator])?,
+        scalar(&bytes[separator + 1..])?,
+    );
+    cases
+        .iter()
+        .position(|&candidate| candidate == id)
+        .map(|index| index as u64)
+}
+
+/// Read a single-dispatch invocation from the native runner's numeric slot ABI.
 pub fn begin(argc: u64, argv: u64, done_env: &'static CStr) -> Result<ReportEntry<'static>, c_int> {
+    begin_selected(argc, argv, done_env, &[])
+}
+
+/// Read a numeric slot or an authenticated test ID in checked dispatch order.
+pub fn begin_selected(
+    argc: u64,
+    argv: u64,
+    done_env: &'static CStr,
+    cases: &[(u64, u64)],
+) -> Result<ReportEntry<'static>, c_int> {
     if argc != 2 {
         argument_error(c"wrong CLI argument count");
     }
@@ -76,7 +99,7 @@ pub fn begin(argc: u64, argv: u64, done_env: &'static CStr) -> Result<ReportEntr
     // SAFETY: The C test entry supplies argc argument pointers, each pointing
     // to a live NUL-terminated string for the duration of startup.
     let param = unsafe { CStr::from_ptr(arg) };
-    let Some(index) = scalar(param.to_bytes()) else {
+    let Some(index) = dispatch_index(param.to_bytes(), cases) else {
         argument_error(c"invalid CLI scalar literal");
     };
     let env_key = OsStr::from_bytes(done_env.to_bytes());
@@ -451,6 +474,24 @@ mod tests {
         expected.extend_from_slice(b"a\0\xff");
         assert_eq!(std::fs::read(&path).unwrap(), expected);
         std::fs::remove_dir_all(&dir).unwrap();
+    }
+
+    #[test]
+    fn resolve_only_ids_in_the_checked_dispatch_table() {
+        let cases = [(7, 341), (7, 410), (14, 341)];
+        assert_eq!(dispatch_index(b"7:410", &cases), Some(1));
+        assert_eq!(dispatch_index(b"14:341", &cases), Some(2));
+        assert_eq!(dispatch_index(b"2", &cases), Some(2));
+        for bad in [
+            b"7:411".as_slice(),
+            b"7:410:0",
+            b"0:341",
+            b":341",
+            b"7:",
+            b"+7:410",
+        ] {
+            assert_eq!(dispatch_index(bad, &cases), None);
+        }
     }
 
     #[test]
