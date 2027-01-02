@@ -9,7 +9,7 @@ std=$(realpath "$3")
 here=$(cd "$(dirname "$0")" && pwd)
 mkdir "$4"
 work=$(realpath "$4")
-export BLOOD_CACHE_DIR="$work/cache" TMPDIR="$work/tmp" BLOOD_BACKTRACE=0
+export BLOOD_CACHE_DIR="$work/cache" BLOOD_PKG_CACHE="$work/pkgs" TMPDIR="$work/tmp" BLOOD_BACKTRACE=0
 mkdir -p "$TMPDIR" "$work/case/src"
 cd "$work/case"
 git init -q
