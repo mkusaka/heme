@@ -43,7 +43,11 @@ run_case() {
     cd "$case_dir"
     git init -q
     printf 'Workspace { toolchain: "0.0.28", members: ["std", "."] }\n' > workspace.blood
-    printf 'Package { name: "probe", entry: "probe.main", caps: [.Fs, .Stdio, .Process, .Scheduler] }\n' > package.blood
+    if [[ -f $fixture.package ]]; then
+        cp "$fixture.package" package.blood
+    else
+        printf 'Package { name: "probe", entry: "probe.main", caps: [.Fs, .Stdio, .Process, .Scheduler] }\n' > package.blood
+    fi
     cp -Rc "$std" ./std 2>/dev/null || cp -R "$std" ./std
     cp "$fixture.blood" src/probe.blood
     if ! bir_step "$blood" build --offline --dev --db ref-db probe.main -o reference > native.log 2>&1; then
