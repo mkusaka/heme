@@ -1,0 +1,7 @@
+namespace probe;
+
+struct ReportRejected {}
+
+test "report returns a typed failure" {
+    fail ReportRejected {}
+}
