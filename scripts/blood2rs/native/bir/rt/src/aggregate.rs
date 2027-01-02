@@ -11,16 +11,18 @@ fn check_range<B, F>(at: usize) {
     );
 }
 
-/// Backend-internal: `at` and `F` name a checked field of `B`, or `B` and `F`
-/// are checked physical and C ABI representations of one record at offset zero.
+/// Backend-internal: `at` and `F` name a checked field of `B`, checked physical
+/// and C ABI representations of one record at offset zero, or the checked byte
+/// storage of a contiguous, fully initialized boolean lane mask at offset zero.
 #[inline]
 pub fn read_field<B: Copy, F: Copy>(blob: &B, at: usize) -> F {
     check_range::<B, F>(at);
     // SAFETY: layout validation provides the identical field offset and type; BIR definite
     // initialization and variant refinement guarantee that the field contains an initialized F.
     // A C ABI mirror instead has verified offsets and size, no padding, and initialized scalar
-    // fields with identical valid bit patterns. `read_unaligned` admits packed layouts without
-    // making a Rust reference to their fields.
+    // fields with identical valid bit patterns. For a mask, the checked layout is exactly
+    // one initialized bool byte per lane; all of those bits are valid as a byte array.
+    // `read_unaligned` admits packed layouts without making a Rust reference to their fields.
     unsafe {
         core::ptr::from_ref(blob)
             .cast::<u8>()
