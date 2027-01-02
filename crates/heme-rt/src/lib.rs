@@ -104,6 +104,8 @@ mod flags;
 mod held;
 pub mod host;
 pub mod mmap;
+mod order;
+pub use order::BloodOrd;
 pub(crate) mod raw;
 pub mod service;
 mod shared_rw;

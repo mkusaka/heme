@@ -3323,7 +3323,7 @@ priv fn derive_attr(mut s: State, d: heme_b2r_wire.Decl) -> Option<str> {
         if a=="Copy" || a=="std.Copy" { ds.push("Clone"); ds.push("Copy") }
         // Blood float Eq is IEEE == (non-reflexive for NaN), unlike Rust's Eq law.
         else if a=="Eq" || a=="std.Eq" { ds.push("PartialEq") }
-        else if a=="Show" || a=="std.Show" || a=="Hash" || a=="std.Hash" {
+        else if a=="Show" || a=="std.Show" || a=="Hash" || a=="std.Hash" || a=="Ord" || a=="std.Ord" {
             if d.kind!="struct" && d.kind!="enum" {return bad(mut s,d.start,d.end,"unsupported derive target $a")}
             // The explicit implementation is emitted with the nominal below.
         }
@@ -3380,8 +3380,12 @@ priv fn show_fields(mut s:State,display:str,fs:Vec<heme_b2r_wire.Field>,places:V
 priv fn derived_impls(mut s:State,d:heme_b2r_wire.Decl,n:str,g:GenericNominal) -> Option<str> {
     let hash=has_derive(d,"Hash")
     let show=has_derive(d,"Show")
-    if !hash && !show {return .Some("")}
-    if d.kind=="enum" {return lowered_enum_derives(mut s,d,n,g,hash,show)}
+    let order=derived_order_impl(mut s,d,n,g) ?? return .None
+    if !hash && !show {return .Some(order)}
+    if d.kind=="enum" {
+        let folds=lowered_enum_derives(mut s,d,n,g,hash,show) ?? return .None
+        return .Some("$folds$order")
+    }
     if d.kind!="struct" {
         return bad(mut s,d.start,d.end,"derived Show/Hash requires a supported source display name")
     }
@@ -3400,7 +3404,7 @@ priv fn derived_impls(mut s:State,d:heme_b2r_wire.Decl,n:str,g:GenericNominal) -
         out.push(derived_display_impl(d,n,g,body))
     }
     s.uses_rt=true
-    .Some(out)
+    .Some("$out$order")
 }
 priv fn fields(mut s: State, owner:heme_b2r_wire.Decl, fs: Vec<heme_b2r_wire.Field>, public_fields: bool, variant:str="") -> Option<str> {
     let parts:Vec<str>=[]

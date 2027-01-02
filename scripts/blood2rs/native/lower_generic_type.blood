@@ -56,6 +56,7 @@ priv fn standard_generic_bound(raw:str) -> Option<str> {
         "std.Default" => .Some("::core::default::Default")
         "std.Show" => .Some("::heme_rt::Piece")
         "std.Hash" => .Some("::heme_rt::Hash")
+        "std.Ord" => .Some("::heme_rt::BloodOrd")
         // Full-path checked source traits that do not yet have equivalent
         // Rust interfaces are not approximated with similarly named bounds.
         _ => .None
