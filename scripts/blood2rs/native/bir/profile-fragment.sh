@@ -13,13 +13,13 @@ if [[ ! -s $fragment/fragment.rs || ! -s $fragment/librt.rlib ]]; then
     echo 'expected fragment.rs and librt.rlib from inventory.sh fragment' >&2
     exit 2
 fi
-seen=:
+seen=$'\n'
 for setting in "$@"; do
-    if [[ ! $setting =~ ^[0123sz]:[1-9][0-9]{0,4}$ || $seen == *":$setting:"* ]]; then
+    if [[ ! $setting =~ ^[0123sz]:[1-9][0-9]{0,4}$ || $seen == *$'\n'"$setting"$'\n'* ]]; then
         printf 'invalid or duplicate rustc profile: %s\n' "$setting" >&2
         exit 2
     fi
-    seen+="$setting:"
+    seen+="$setting"$'\n'
 done
 case $(uname -s) in
     Darwin) timer=(/usr/bin/time -lp); units=1;;
