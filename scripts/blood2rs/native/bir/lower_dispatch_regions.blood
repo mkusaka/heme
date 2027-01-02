@@ -10,7 +10,10 @@ priv const RUST_BIR_REGION_NONE: u64 = 18446744073709551615u64
 
 @derive(Copy)
 priv struct RustBirRegionVisit { block: u64, next: u64 }
-priv struct RustBirLoopRegion { order: Vec<u64>, labels: Vec<bool> }
+priv struct RustBirLoopRegion {
+    order: Vec<u64>, labels: Vec<bool>, depth: u64,
+    opens: Vec<Vec<u64>> = [],
+}
 priv struct RustBirRegions {
     groups: Vec<RustBirLoopRegion> = [],
     owner: Vec<u64> = [],
@@ -110,8 +113,14 @@ priv fn rust_bir_region_loop(edges: Vec<Vec<u32>>, pred: Vec<Vec<u64>>, head: u6
         if label { count += 1u64 }
         labels.push(label)
     }
-    if count > RUST_BIR_REGION_LABEL_LIMIT { return .None }
-    .Some(RustBirLoopRegion { order: move order, labels: move labels })
+    if count <= RUST_BIR_REGION_LABEL_LIMIT {
+        return .Some(RustBirLoopRegion { order: move order, labels: move labels, depth: count })
+    }
+    // Keep the existing output for cheap regions. In wide ones, total labels
+    // can exceed the budget without exceeding the actual lexical depth.
+    let scopes = rust_bir_schedule_labels(order, pred) ?? return .None
+    if scopes.peak > RUST_BIR_REGION_LABEL_LIMIT { return .None }
+    .Some(RustBirLoopRegion { order: move order, labels: move scopes.closes, opens: move scopes.opens, depth: scopes.peak })
 }
 
 priv fn rust_bir_dispatch_regions(f: compiler.BirFunction) -> RustBirRegions {
@@ -171,14 +180,18 @@ priv fn rust_bir_region_link(mut out: str, span: RustBirLoopRegion, bodies: Vec<
     let head = span.order[0]
     if as_arm { out.push("        $head => {\n") }
     out.push("            'blood_loop: loop {\n")
-    let next = span.order.len()
-    while next > 1u64 {
-        next -= 1u64
-        if span.labels[next] { out.push("    'bb${span.order[next]}: {\n") }
-    }
-    for i in 0..span.order.len() {
-        out.push(bodies[span.order[i]])
-        if i + 1u64 < span.order.len() && span.labels[i + 1u64] { out.push("    }\n") }
+    if span.opens.len() != 0u64 {
+        rust_bir_scoped_link(mut out, span.order, span.opens, span.labels, bodies)
+    } else {
+        let next = span.order.len()
+        while next > 1u64 {
+            next -= 1u64
+            if span.labels[next] { out.push("    'bb${span.order[next]}: {\n") }
+        }
+        for i in 0..span.order.len() {
+            out.push(bodies[span.order[i]])
+            if i + 1u64 < span.order.len() && span.labels[i + 1u64] { out.push("    }\n") }
+        }
     }
     out.push("            }\n")
     if as_arm { out.push("        }\n") }

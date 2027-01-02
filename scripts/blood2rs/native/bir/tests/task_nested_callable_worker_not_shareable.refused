@@ -1,0 +1,3 @@
+rejected worker_violation
+must be `Shareable`
+src/probe.blood:24:19

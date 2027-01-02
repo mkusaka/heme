@@ -1,0 +1,45 @@
+namespace probe;
+
+struct Inner { small: fn(u8) -> u8, input: u64 }
+struct Packet { tag: u64, inner: Inner, wide: fn(u64) -> u64 }
+
+@inline(never)
+fn double(value: u8) -> u8 { value * 2u8 }
+
+@inline(never)
+fn plus_eleven(value: u64) -> u64 { value + 11u64 }
+
+@inline(never)
+fn evaluate(packet: Packet) -> u8 {
+    let small = packet.inner.small
+    let wide = packet.wide
+    small(packet.inner.input.to_u8()) + wide(packet.tag).to_u8()
+}
+
+@inline(never)
+fn run_on_worker(packet: Packet) -> u8 needs { std.tasks.Tasks } {
+    let caller = std.perf.thread_id()
+    let ready = std.sync.WaitFlag.new()
+    let answer = scope {
+        let job = fork {
+            let other_thread = std.perf.thread_id() != caller
+            let result = evaluate(packet)
+            ready.notify_all()
+            if other_thread { result } else { 1u8 }
+        }
+        let signaled = ready.wait_timeout(3_000_000_000u64)
+        let result = job.join_ok()
+        if signaled { result } else { 2u8 }
+    }
+    std.sync.WaitFlag.close(move ready)
+    answer
+}
+
+pub fn main() -> u8 {
+    let packet = Packet {
+        tag: 40u64.black_box(),
+        inner: Inner { small: double, input: 19u64.black_box() },
+        wide: plus_eleven,
+    }
+    provide { std.tasks.PoolTasks } { run_on_worker(packet) }
+}
