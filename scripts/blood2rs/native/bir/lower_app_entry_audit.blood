@@ -1,0 +1,23 @@
+/// Check the executable wrapper separately from library-fragment admission.
+namespace blood.drive;
+
+priv fn rust_bir_app_entry_probe(mut work: RustBirWork, prog: blood.query.ClosedBundle,
+    sources: Map<blood.link.UnitId, compiler.UnitSource>, name: str, row: u64, linked: Vec<bool>,
+) fails { HostRefusal } {
+    let lu = prog.units[row]
+    let u = rust_bir_context(lu, row, sources)
+    let site = rust_bir_site(u, .None)
+    let f = rust_bir_read_target_fn(lu.unit, prog.target, site)?
+    let types = lu.unit.unit.types
+    rust_bir_entry_check(prog, f, types, site)?
+    let ret = rust_bir_frame_type(work, u, types, f.return_type, site)?
+    let call = "${rust_bir_name(row, u.label)}(${rust_bir_host_caller(work, row)})"
+    let _ = rust_bir_entry_plan(mut work, prog, call, ret, name)?
+    for root in work.pending {
+        if root >= linked.len() { fail HostRefusal { text: "$site: BIR program wrapper dependency $root is outside the closed program" } }
+        if !linked[root] {
+            let dep = rust_bir_context(prog.units[root], root, sources)
+            fail HostRefusal { text: "$site: BIR program wrapper dependency is unsupported: ${rust_bir_site(dep, .None)}" }
+        }
+    }
+}
