@@ -1,0 +1,12 @@
+/// AES-CTR writes into an existing byte slice and returns the hardware result.
+/// Round-key lengths are guarded even when the BIR proves the slice bounds.
+namespace blood.drive;
+
+priv fn rust_bir_crypto_aes_ctr_inst(mut out: str, mut work: RustBirWork, prog: blood.query.ClosedBundle, c: RustBirPlaceCtx, op: compiler.BirOp) -> bool fails { HostRefusal } {
+    let .CryptoAesCtrXor { dst_ok, dst, rk, iv_ctr, src, bounds } = op else { return false }
+    let (ptr, _) = rust_bir_mut_place(mut work, prog, c, dst)?
+    let extent = if bounds is .Proved { "" } else { " || iv.len < 16 || dst.len < src.len" }
+    let trap = rust_bir_trap(c.u, c.origin, .BoundsCheck)
+    out.push("            { let dst = $ptr.read(); let keys = ${rust_bir_reg(rk)}; let iv = ${rust_bir_reg(iv_ctr)}; let src = ${rust_bir_reg(src)}; if !matches!(keys.len, 176 | 208 | 240)$extent { $trap; } r$dst_ok.ptr().write(rt::crypto_aes_ctr::try_aes_ctr_xor(dst, keys, iv, src)); }\n")
+    true
+}

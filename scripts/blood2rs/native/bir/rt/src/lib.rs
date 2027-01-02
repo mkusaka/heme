@@ -14,6 +14,7 @@ mod static_data;
 pub mod atomic;
 pub mod budget;
 pub mod calls;
+pub mod crypto_aes_ctr;
 pub mod crypto_sha256;
 pub mod crypto_sha512;
 pub mod ffi;
