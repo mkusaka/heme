@@ -1,0 +1,32 @@
+/// Order a wide acyclic frame by following newly ready successors first.
+namespace blood.drive;
+
+priv const RUST_BIR_WIDE_DAG_LIMIT: u64 = 384u64
+priv const RUST_BIR_WIDE_DAG_DEPTH: u64 = 48u64
+
+priv fn rust_bir_acyclic_ready_order(succ: Vec<Vec<u64>>, mut indegree: Vec<u32>) -> Vec<u64> {
+    let ready: Vec<u64> = [0u64]
+    let order: Vec<u64> = []
+    while ready.len() != 0u64 {
+        let last = ready.len() - 1u64
+        let from = ready[last]
+        ready.truncate(last)
+        order.push(from)
+        // A stack keeps nearby branches together instead of opening labels for
+        // every ready sibling before finishing any one branch. Kahn's counts
+        // still forbid emitting a join before all of its predecessors.
+        for to in succ[from] {
+            if indegree[to] == 0u32 { return [] }
+            indegree[to] -= 1u32
+            if indegree[to] == 0u32 { ready.push(to) }
+        }
+    }
+    order
+}
+
+priv fn rust_bir_acyclic_scopes(order: Vec<u64>, pred: Vec<Vec<u64>>, vertices: u64) -> RustBirFramePlan {
+    if order.len() != vertices { return RustBirFramePlan {} }
+    let scopes = rust_bir_schedule_labels(order, pred) ?? return RustBirFramePlan {}
+    if scopes.peak > RUST_BIR_WIDE_DAG_DEPTH { return RustBirFramePlan {} }
+    RustBirFramePlan { order: order.clone(), opens: move scopes.opens, closes: move scopes.closes }
+}

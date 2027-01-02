@@ -25,21 +25,23 @@ State on 2027-01-02, Blood 0.0.28, Rust 1.100.1, macOS on ARM64:
 
 - The unmodified [Switchblade v0.1.25](https://github.com/anomalyco/switchblade/tree/2398cb866bc79787ecbebb255540b96c3591e1c4) converts with
   this command, builds, links with its unmodified Objective-C, C and Metal sources, and runs: 17,369 functions.
-- It behaves like the original binary in the [10 oracle cases](native/compare/README.md), in 123 commands to its daemon, and in 84 of 86 further
-  headless cases, 76 of them compared as images. The other two show a running clock and a moving animation; they also differ between two runs of the
-  original, and the animation is equal with `--reduced-motion`. Its window was compared in demo mode only.
-- 2,119 of its own 3,410 tests have run as Rust so far, all with the same results as in Blood. The others have not been tried yet.
+- It behaves like the original binary in the [10 oracle cases](native/compare/README.md), in 123 commands to its daemon, and in 84 or 85 of 86
+  further headless cases, 76 of them compared as images. The other two show a running clock and a moving animation; they also differ between two runs of
+  the original, and the animation is equal with `--reduced-motion`. Its window was compared in demo mode only.
+- 2,167 of its own 3,410 tests have run as Rust so far: 2,166 with the same results as in Blood, one passed in Blood but exceeded its 30 s limit in
+  an unoptimized Rust build.
+  The others have not been run yet; some of them need a real window, the network or hardware.
 - The [12 programs of the corpus](native/corpus/README.md) and the fixtures in `native/bir/tests` give the same output and exit status as in Blood. The corpus also
   passes on Linux x86-64.
 
 Limits:
 
 - The output is not idiomatic Rust. It follows the compiler's checked program: about 270 MB of Rust for Switchblade, 31 MB as an optimized binary
-  (Blood: 14 MB). The build takes about 10 to 15 minutes and up to 30 GB of memory.
+  (Blood: 14 MB). Converting and building takes about 25 minutes on a busy Mac and up to 30 GB of memory.
 - The generated files contain no `unsafe`, but they are as safe as Blood's own machine code, not more: the `rt` crate reads and writes memory on the
   word of Blood's checks.
-- Not as fast as the original yet. Medians of 5 alternating runs of `--bench-json`, `opt-level=3`, on a busy Mac: file search 1.2 times the original's
-  time, emoji search 1.4, encoding a frame 2.4 to 3.2, showing the window 2.9, unit conversion 3.1, the calculator 4.2.
+- Not as fast as the original yet. Medians of 5 alternating runs of `--bench-json`, `opt-level=3`, on a busy Mac: file search 1.2 to 1.3 times the
+  original's time, encoding a frame 1.4 to 1.6, emoji search 1.6, showing the window 1.9, unit conversion 2.2, the calculator 3.6.
 - Not verified: Windows, Switchblade on Linux, its normal mode with real user data, and keyboard and mouse input.
 
 ## Earlier route: four pinned scopes from sources and facts
