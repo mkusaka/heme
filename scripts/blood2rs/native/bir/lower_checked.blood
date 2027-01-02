@@ -6,6 +6,7 @@ priv struct RustBirUnit { row: u64, label: str, blame: str, source: Option<compi
 priv struct RustBirWork {
     index: RustBirIndex
     startup: Option<blood.emit.RustBirNativeStartup> = .None
+    crc_mode: Option<compiler.RustBirIeeeMode> = .None
     physical: Option<RustBirLayouts> = .None
     pending: Vec<u64> = []
     seen: Set<u64> = Set.new()
@@ -243,11 +244,12 @@ priv fn rust_bir_preamble(mut out: str, mut work: RustBirWork) fails { HostRefus
     }
 }
 
-fn rust_bir_program(prog: blood.query.ClosedBundle, sources: Map<blood.link.UnitId, compiler.UnitSource>, strict_entry: bool) -> RustBirResult fails { HostRefusal } {
+fn rust_bir_program(prog: blood.query.ClosedBundle, sources: Map<blood.link.UnitId, compiler.UnitSource>, strict_entry: bool, crc_mode: Option<compiler.RustBirIeeeMode>) -> RustBirResult fails { HostRefusal } {
     let .Main { name, entry_unit, .. } = prog.entry else { fail HostRefusal { text: "Rust BIR lowering requires a program entry" } }
     if entry_unit >= prog.units.len() { fail HostRefusal { text: "$name: BIR entry index $entry_unit is out of range" } }
     let out = ""
     let work = rust_bir_begin(prog, sources)?
+    work.crc_mode = crc_mode
     let u = rust_bir_context(prog.units[entry_unit], entry_unit, sources)
     let site = rust_bir_site(u, .None)
     if strict_entry { rust_bir_enable_native_entry(mut work, prog, site)? }
