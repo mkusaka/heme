@@ -1,0 +1,2 @@
+`std.dbg_site` may only supply the immediate site of a diagnostic call
+src/probe.blood:4:16

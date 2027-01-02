@@ -1,0 +1,148 @@
+/// Checked whole-frame replacement for native tagged-pointer Box primitives.
+namespace blood.drive;
+
+/// Use the canonical native nominal marker, not a source or function name.
+priv fn rust_bir_box_elements(data: RustBirLayouts, unit: u64, types: Vec<compiler.BirTypeNode>) -> Option<Map<u32, u32>> {
+    let m = data.tables.module
+    let ids = data.units[unit].types
+    if ids.len() != types.len() { return .None }
+    let elems = Map.new<u32, u32>()
+    for i in 0..types.len() {
+        let .Struct { def } = types[i] else { continue }
+        let id = ids[i]
+        if id.to_u64() >= m.types.len() { continue }
+        let .Struct { def: physical_def } = m.types[id.to_u64()] else { return .None }
+        let row = compiler.struct_at(m, physical_def) ?? return .None
+        let record = m.structs[row.to_u64()]
+        let .Some(global_elem) = compiler.std_box_fields_elem(record.fields, record.field_ranges, m.types) else { continue }
+        let local: Option<u32> = .None
+        for j in 0..ids.len() {
+            if ids[j] != global_elem { continue }
+            if local is .Some { return .None }
+            local = .Some(j.to_u32())
+        }
+        // An opaque handle transfer need not have T in its local type table.
+        // A checked instruction touching its virtual field does: the field's
+        // local Buf<T> type names T. Leave opaque handles to normal frame lowering.
+        let .Some(elem) = local else { continue }
+        if elems.get_cloned(def) is .Some(old) && old != elem { return .None }
+        elems.insert(def, elem)
+    }
+    .Some(move elems)
+}
+
+/// Both emission and inventory use this whole-body plan. The primitive has no
+/// charges for virtual Buf instructions: only its native allocator, if any,
+/// charges the inherited heap deadline.
+priv fn rust_bir_box_primitive(mut work: RustBirWork, prog: blood.query.ClosedBundle,
+    u: RustBirUnit, f: compiler.BirFunction, types: Vec<compiler.BirTypeNode>, site: str,
+) -> Option<str> fails { HostRefusal } {
+    if f.params.len() == 0 || f.params.len() > 2 || f.fails is .Some || f.export_name is .Some { return .None }
+    let first = f.params[0].ty.to_u64()
+    let ret = f.return_type.to_u64()
+    if first >= types.len() || ret >= types.len() { return .None }
+    if !(types[first] is .Struct) && !(types[ret] is .Struct) { return .None }
+    let data = std.mem.take(mut work.physical) ?? fail HostRefusal { text: "$site: missing tagged Box physical layout" }
+    let result: Result<Option<str>, HostRefusal> = try {
+        rust_bir_box_primitive_plan(mut work, prog, mut data, u, f, types, site, first, ret)?
+    }
+    work.physical = .Some(move data)
+    match move result {
+        .Ok(body) => move body
+        .Err(why) => fail why
+    }
+}
+
+priv fn rust_bir_box_primitive_plan(mut work: RustBirWork, prog: blood.query.ClosedBundle,
+    mut data: RustBirLayouts, u: RustBirUnit, f: compiler.BirFunction, types: Vec<compiler.BirTypeNode>,
+    site: str, first: u64, ret: u64,
+) -> Option<str> fails { HostRefusal } {
+    let m = data.tables.module
+    let ids = data.units[u.row].types
+    if ids.len() != types.len() { fail HostRefusal { text: "$site: contradictory checked Box type table length" } }
+    let candidate = for i in [first, ret] {
+        let id = ids[i].to_u64()
+        if id >= m.types.len() { continue }
+        let .Struct { def } = m.types[id] else { continue }
+        let .Some(row) = compiler.struct_at(m, def) else { continue }
+        let s = m.structs[row.to_u64()]
+        if compiler.is_std_box_struct(s.fields, s.field_ranges, m.types) { break true }
+    } else { false }
+    if !candidate { return .None }
+    let .Some(elems) = rust_bir_box_elements(data, u.row, types) else {
+        fail HostRefusal { text: "$site: contradictory tagged Box nominal mapping" }
+    }
+    let .Some(prim) = compiler.classify_std_box_primitive_with(f, types,
+        |def: u32| -> Option<u32> { elems.get_cloned(def) }) else { return .None }
+    if f.budget is .Some || f.signal_safe {
+        fail HostRefusal { text: "$site: native Box primitive needs a checked own-budget or signal-safe frame" }
+    }
+    .Some(rust_bir_box_primitive_body(mut work, prog, mut data, u, prim, site)?)
+}
+
+priv fn rust_bir_box_primitive_body(mut work: RustBirWork, prog: blood.query.ClosedBundle,
+    mut data: RustBirLayouts, u: RustBirUnit, prim: compiler.StdBoxPrimitive, site: str,
+) -> str fails { HostRefusal } {
+    let (box_ty, elem_ty) = match prim {
+        .New { box_ty, elem_ty } | .Set { box_ty, elem_ty } | .Get { box_ty, elem_ty }
+        | .Take { box_ty, elem_ty } | .IntoInner { box_ty, elem_ty } | .IsEmpty { box_ty, elem_ty }
+        | .View { box_ty, elem_ty } | .ViewOf { box_ty, elem_ty } | .ViewOfMut { box_ty, elem_ty } => (box_ty, elem_ty)
+    }
+    let m = data.tables.module
+    let box_id = rust_bir_global_type(data, u.row, box_ty)
+    let elem = rust_bir_global_type(data, u.row, elem_ty)
+    let tagged = compiler.type_layout(m, mut data.memo, box_id) ?? fail HostRefusal { text: "$site: missing tagged Box layout" }
+    let payload = compiler.type_layout(m, mut data.memo, elem) ?? fail HostRefusal { text: "$site: missing native Box payload layout" }
+    if tagged.size != 8 || tagged.align != 8 { fail HostRefusal { text: "$site: unsupported tagged Box pointer layout" } }
+    let size = payload.size
+    let align = std.num.max<u64>(1u64, payload.align)
+    let read = if prim is .IntoInner { "rt::read_field::<_, u64>(&a0, 0)" } else { "a0.project::<u64>(0).read()" }
+    let check = "if raw & 1 != 0 { ${rust_bir_trap(u, .None, .BoundsCheck)}; }"
+    let cell = "rt::P::<B2T$elem>::from_address(raw)"
+    let load = rust_bir_read_address(cell, m.types[elem.to_u64()])
+    match prim {
+        .New => {
+            let (alloc, row, ret) = rust_bir_sequence_helper(prog, mut work, "std.rt.box_alloc_cell", 4u64, .None, site)?
+            if !(prog.units[row].unit.unit.types[ret.to_u64()] is .Scalar { scalar: .U64 }) {
+                fail HostRefusal { text: "$site: contradictory native Box allocator result" }
+            }
+            let at = rust_bir_site_word(mut work.sites, prog, u, .None)?
+            let blank = rust_bir_blank_aggregate(mut data, box_id, true, site)?
+            let write = if size == 0 { "" } else { "$cell.write(a0); " }
+            "    let raw = $alloc(0u64, ${size}u64, ${align}u64, $at); $write $blank rt::write_field(&mut result, 0, raw); result }\n"
+        }
+        .IsEmpty => "    ($read & 1) != 0\n"
+        .ViewOf | .ViewOfMut => "    let raw = $read; rt::Slice { data: rt::P::<B2T$elem>::from_address(raw & !1), len: 1 ^ (raw & 1) }\n"
+        .View => {
+            let result = match m.types[elem.to_u64()] {
+                .Slice => "$cell.read()"
+                .Str => "$cell.text_parts(${std.rt.SSO_CEIL}u64, ${compiler.SSO_TAG_SHIFT}u32, ${compiler.SSO_LEN_MASK}u64)"
+                _ => cell.clone()
+            }
+            "    let raw = $read; $check $result\n"
+        }
+        .Get => {
+            let retain = rust_bir_glue_at(prog, mut work, mut data, elem, "value.ptr()", site, .Retain)?
+            if retain == "" { "    let raw = $read; $check $load\n" }
+            else { "    let raw = $read; $check let value = rt::Slot::with($load); $retain value.ptr().read()\n" }
+        }
+        .Take => "    let raw = $read; $check let value = $load; a0.project::<u64>(0).write(raw | 1); value\n"
+        .IntoInner => {
+            let (free, row, ret) = rust_bir_sequence_helper(prog, mut work, "std.rt.buf_free_sized", 3u64, .None, site)?
+            if !(prog.units[row].unit.unit.types[ret.to_u64()] is .Unit) {
+                fail HostRefusal { text: "$site: contradictory native Box release result" }
+            }
+            let cap = if size <= 16 && align <= 16 { std.rt.BOX_FREE_16_CAP } else { std.rt.BOX_FREE_CAP }
+            "    let raw = $read; $check let value = $load; let _ = $free(raw, ${cap}u64, ${size}u64); value\n"
+        }
+        .Set => {
+            let drop = rust_bir_glue_at(prog, mut work, mut data, elem, "old.ptr()", site, .Drop)?
+            let replace = if size == 0 { "a0.project::<u64>(0).write(addr);" }
+                else { "cell.write(a1); a0.project::<u64>(0).write(addr);" }
+            let old = rust_bir_read_address("cell", m.types[elem.to_u64()])
+            let set = if drop == "" { replace.clone() }
+                else { "if raw & 1 == 0 { let old = rt::Slot::with($old); $replace $drop } else { $replace }" }
+            "    let raw = $read; let addr = raw & !1; let cell = rt::P::<B2T$elem>::from_address(addr); $set\n"
+        }
+    }
+}

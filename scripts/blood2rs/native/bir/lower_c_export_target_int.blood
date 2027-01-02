@@ -1,0 +1,20 @@
+/// C entry target integers use C-width arguments and Blood's widened word layout.
+namespace blood.drive;
+
+priv fn rust_bir_c_export_integer_param(mut data: RustBirLayouts, ty: u32, target: compiler.LlvmTarget, kind: compiler.CTargetIntKind, signed: bool, by_ref: bool, i: u64, site: str) -> (str, str) fails { HostRefusal } {
+    let _ = rust_bir_c_target_global_layout(mut data, ty, kind, signed, site)?
+    let raw = rust_bir_c_scalar(compiler.c_target_int_scalar(target, kind, signed), site)?
+    let word = if signed { "i64" } else { "u64" }
+    let value = "{ let mut value = B2T$ty { bytes: [core::mem::MaybeUninit::uninit(); 8] }; rt::write_field(&mut value, 0, a$i as $word); value }"
+    (raw, if by_ref { "rt::Slot::with($value).ptr()" } else { value })
+}
+
+priv fn rust_bir_c_export_integer_ret(mut data: RustBirLayouts, ty: u32, target: compiler.LlvmTarget, kind: compiler.CTargetIntKind, signed: bool, value: str, u: RustBirUnit, site: str) -> (str, str) fails { HostRefusal } {
+    let _ = rust_bir_c_target_global_layout(mut data, ty, kind, signed, site)?
+    let scalar = compiler.c_target_int_scalar(target, kind, signed)
+    let raw = rust_bir_c_scalar(scalar, site)?
+    let word = if signed { "i64" } else { "u64" }
+    let bits = "rt::read_field::<_, $word>(&($value), 0)"
+    if compiler.bit_width(scalar) == 64 { return (raw, bits) }
+    (raw, "<$raw>::try_from($bits).unwrap_or_else(|_| ${rust_bir_c_export_trap(u)})")
+}

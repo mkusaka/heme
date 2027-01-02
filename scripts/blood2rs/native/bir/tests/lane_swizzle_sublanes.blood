@@ -1,0 +1,34 @@
+namespace probe;
+
+fn matches_model(got: [u8], table: [u8], selectors: [u8]) -> bool {
+    for i in 0u64..got.len() {
+        let j = selectors[i].to_u64()
+        let expected = if j < 16u64 { table[(i & ~15u64) + j] } else { 0u8 }
+        if got[i] != expected { return false }
+    }
+    true
+}
+
+pub fn main() -> u8 {
+    let table: [u8; 64] = [0u8; 64]
+    let selectors: [u8; 64] = [0u8; 64]
+    let delta = (1u8).black_box()
+    for i in 0u64..64u64 {
+        table[i] = i.to_u8() + delta
+        selectors[i] = match i & 3u64 {
+            0u64 => 0u8,
+            1u64 => 15u8,
+            2u64 => 16u8,
+            _ => 255u8,
+        }
+    }
+    let v16 = std.simd.u8x16.load(table, 0u64).swizzle(std.simd.u8x16.load(selectors, 0u64)).to_array()
+    let v32 = std.simd.u8x32.load(table, 0u64).swizzle(std.simd.u8x32.load(selectors, 0u64)).to_array()
+    let v64 = std.simd.u8x64.load(table, 0u64).swizzle(std.simd.u8x64.load(selectors, 0u64)).to_array()
+    let status = 0u8
+    if !matches_model(v16, table, selectors) { status += 1u8 }
+    if !matches_model(v32, table, selectors) { status += 2u8 }
+    if !matches_model(v64, table, selectors) { status += 4u8 }
+    if status != 0u8 { return status }
+    42u8
+}

@@ -1,0 +1,7 @@
+namespace probe;
+
+pub fn main() -> u8 {
+    let a = std.dbg(20u8, std.dbg_site())
+    let b = std.dbg(34u8, std.dbg_site())
+    a + b
+}

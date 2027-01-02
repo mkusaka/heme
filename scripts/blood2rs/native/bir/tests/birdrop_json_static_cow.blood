@@ -1,0 +1,24 @@
+namespace probe;
+
+priv fn seed() -> buf<std.json.Value> {
+    let inner = std.buf.new<std.json.Value>()
+    let label: std.json.Value = .Str { value: "a static string longer than a header" }
+    inner.push(move label)
+    let outer = std.buf.new<std.json.Value>()
+    let list: std.json.Value = .List { items: move inner }
+    let empty: std.json.Value = .Null
+    outer.push(move list)
+    outer.push(move empty)
+    outer
+}
+
+priv const DATA: buf<std.json.Value> = seed()
+
+pub fn main() -> u8 {
+    let values = DATA
+    let updated: std.json.Value = .Bool { value: true }
+    values.set(1u64, move updated)
+    if !values.get(1u64).is_bool() || !DATA.get(1u64).is_null() { return 1u8 }
+    if !values.get(0u64).is_array() { return 2u8 }
+    89u8
+}

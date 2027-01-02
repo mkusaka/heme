@@ -3,6 +3,14 @@
 namespace compiler;
 
 pub fn rust_bir_field_offset(m: BirModule, mut memo: AbiMemo, ty: u32, field: u64) -> Option<u64> {
+    if ty.to_u64() >= m.types.len() { return .None }
+    if m.types[ty.to_u64()] is .Struct { def } {
+        let .Some(row) = memo_struct_row(memo, def) else { return .None }
+        let record = m.structs[row.to_u64()]
+        // The native Box layout stores a tagged pointer, not the BIR's logical
+        // buffer field. Only checked Box primitives may access that storage.
+        if is_std_box_struct(record.fields, record.field_ranges, m.types) { return .None }
+    }
     field_offset(m, mut memo, ty, field)
 }
 

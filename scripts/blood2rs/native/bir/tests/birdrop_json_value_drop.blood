@@ -1,0 +1,27 @@
+namespace probe;
+
+@inline(never)
+fn leaf() -> std.json.Value {
+    let items = std.buf.new<std.json.Value>()
+    let text = std.text.concat("0123456789abcdef", "fedcba9876543210")
+    let item: std.json.Value = .Str { value: move text }
+    items.push(move item)
+    .List { items: move items }
+}
+
+@inline(never)
+fn branch(depth: u32) -> std.json.Value {
+    if depth == 0 { return .Null }
+    let items = std.buf.new<std.json.Value>()
+    let left = leaf()
+    let right = branch(depth - 1)
+    items.push(move left)
+    items.push(move right)
+    .List { items: move items }
+}
+
+pub fn main() -> u8 {
+    let value = branch(132)
+    let _ = move value
+    86u8
+}

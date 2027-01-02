@@ -1,0 +1,23 @@
+namespace probe;
+
+@inline(never)
+fn message(first: u32) -> str {
+    let prefix = std.text.from_scalar(first)
+    "${prefix}bcdefghijklmnopqrstuvwxyz0123456789"
+}
+
+pub fn main() -> u8 {
+    let text = message((65u32).black_box())
+    let cell = std.Box.new(move text)
+    if cell.is_empty() || cell.view_of().len() != 1u64 { return 1u8 }
+    if cell.view().byte(0u64) != 65u8 || cell.view().len() <= 23u64 { return 2u8 }
+    let first = std.Box.take(mut cell)
+    if !cell.is_empty() || cell.view_of().len() != 0u64 { return 3u8 }
+    if first.byte(0u64) != 65u8 { return 4u8 }
+    let second = message((90u32).black_box())
+    std.Box.set(mut cell, move second)
+    if cell.is_empty() || cell.view_of().len() != 1u64 { return 5u8 }
+    let last = std.Box.into_inner(move cell)
+    if last.byte(0u64) != 90u8 || first.byte(0u64) != 65u8 { return 6u8 }
+    42u8
+}

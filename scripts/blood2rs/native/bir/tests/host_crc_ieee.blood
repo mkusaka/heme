@@ -1,0 +1,13 @@
+namespace probe;
+
+pub fn main() -> u8 {
+    let bytes = [0u8; 517]
+    for i in 0u64..517u64 {
+        bytes[i] = ((37u64 * i + i / 7u64) & 255u64).to_u8()
+    }
+    let seed = 0xDF205678u32
+    let all = std.hash.crc32_from(seed, bytes[..])
+    let first = std.hash.crc32_from(seed, bytes[..113])
+    let joined = std.hash.crc32_from(first, bytes[113..])
+    if all == 0x63FDA733u32 && joined == all { 52u8 } else { 1u8 }
+}

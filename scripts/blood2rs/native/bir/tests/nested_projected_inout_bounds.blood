@@ -1,0 +1,19 @@
+namespace probe;
+
+const ROW: buf<u16> = std.buf.filled<u16>(3u64, 10u16)
+
+@inline(never)
+fn replace(mut value: u16) { value = 42u16 }
+
+@budget(max_heap_allocs: 0)
+@inline(never)
+fn edit(mut rows: buf<buf<u16>>, row: u64, col: u64) {
+    replace(mut rows[row][col])
+}
+
+pub fn main() -> u8 {
+    let seed = ROW
+    let rows = std.buf.filled<buf<u16>>((2u64).black_box(), move seed)
+    edit(mut rows, (1u64).black_box(), (3u64).black_box())
+    0u8
+}
