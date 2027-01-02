@@ -45,6 +45,16 @@ priv fn rust_bir_c_export_thunk(mut out: str, mut data: RustBirLayouts, name: st
         let ty = match plan.params[i] {
             .Scalar { scalar } => rust_bir_c_scalar(scalar, site)?
             .Bool => "bool"
+            .Handle { nullable } => {
+                let gid = signature.params[i].ty
+                if f.params[i].convention is .Inout { fail HostRefusal { text: "$site: contradictory C export handle convention for parameter $i" } }
+                marshal = true
+                let by_ref = rust_bir_indirect(m.types[gid.to_u64()], f.params[i].convention)
+                let (check, staged) = rust_bir_c_export_handle_param(mut data, gid, nullable, by_ref, i, u, site)?
+                checks.push(check)
+                value = staged
+                "*mut core::ffi::c_void"
+            }
             .EnumTag { tag } => {
                 marshal = true
                 let gid = signature.params[i].ty
@@ -90,6 +100,11 @@ priv fn rust_bir_c_export_thunk(mut out: str, mut data: RustBirLayouts, name: st
         .Scalar { scalar } => rust_bir_c_scalar(scalar, site)?
         .Bool => "bool"
         .Void => "()"
+        .Handle { nullable } => {
+            marshal = true
+            result = rust_bir_c_export_handle_result(mut data, ret_ty, nullable, result, u, site)?
+            "*mut core::ffi::c_void"
+        }
         .EnumTag { scalar } => {
             marshal = true
             let _ = rust_bir_c_enum_word(mut data, ret_ty, scalar, site)?
