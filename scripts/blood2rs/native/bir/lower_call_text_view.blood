@@ -1,0 +1,51 @@
+/// Native ViewStrAsStr prepares a borrowed string header before ordinary call
+/// operands evaluate. A named home keeps its raw address live through the call.
+namespace blood.drive;
+
+priv fn rust_bir_call_text_cell(f: compiler.BirFunction, types: Vec<compiler.BirTypeNode>, place: compiler.BirPlace) -> u32 {
+    let ty = compiler.place_type(f, place)
+    let n = place.projections.len()
+    if n > 0 && types[ty.to_u64()] is .Str && place.projections[n - 1] is .Deref {
+        return if n == 1 { f.slots[place.root.to_u64()].ty } else { compiler.proj_ty(place.projections[n - 2]) }
+    }
+    ty
+}
+
+priv fn rust_bir_call_text_depth(c: RustBirPlaceCtx, ty: u32) -> Option<u64> fails { HostRefusal } {
+    let id = ty
+    let depth = 0u64
+    while c.types[id.to_u64()] is .View { elem } {
+        if c.types[elem.to_u64()] is .Str { return .Some(depth) }
+        if rust_bir_wide_view(c.types, elem) { break }
+        if depth == compiler.MAX_THIN_VIEW_DEPTH { fail HostRefusal { text: "${c.site}: invalid linked thin-view type" } }
+        id = elem
+        depth += 1
+    }
+    .None
+}
+
+/// Return the typed pointer to the staged argument, or leave an ordinary
+/// argument to the linked place ABI. Thin views are followed to the wide pair.
+priv fn rust_bir_stage_call_text(mut setup: str, c: RustBirPlaceCtx, arg: compiler.BirCallArg, param: compiler.BirParam, formal: compiler.BirTypeNode, index: u64) -> Option<str> fails { HostRefusal } {
+    if !(param.convention is .Read) || !(formal is .Str) { return .None }
+    let (ptr, depth) = match arg {
+        .ByValue { reg, convention: .Read } => {
+            let .Some(n) = rust_bir_call_text_depth(c, c.f.reg_types[reg.to_u64()])? else { return .None }
+            ("r$reg.ptr()", n)
+        }
+        .ByPlace { place, convention: .Read } => {
+            let ty = rust_bir_call_text_cell(c.f, c.types, place)
+            let .Some(n) = rust_bir_call_text_depth(c, ty)? else { return .None }
+            let p = if rust_bir_text_pair(c, place)? is .Some(pair) { pair } else {
+                let (plain, _) = rust_bir_read_place(c, place)?
+                plain
+            }
+            (p, n)
+        }
+        _ => return .None
+    }
+    for _ in 0..depth { ptr.push(".read()") }
+    let cap = std.rt.STR_CAP_BORROWED
+    setup.push("let arg_text_$index = rt::Slot::with(rt::Str::from_view($ptr.read(), ${cap}u64)); ")
+    .Some("arg_text_$index.ptr()")
+}

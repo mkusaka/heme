@@ -1,0 +1,17 @@
+namespace probe;
+
+const LONG: buf<u8> = std.buf.filled<u8>(3u64, 10u8)
+const SHORT: buf<u8> = std.buf.filled<u8>(2u64, 42u8)
+
+@budget(max_heap_allocs: 0, runtime: true)
+@inline(never)
+fn exchange(mut left: buf<u8>, mut right: buf<u8>, at: u64) {
+    std.mem.swap(mut left[at], mut right[at])
+}
+
+pub fn main() -> u8 {
+    let left = LONG
+    let right = SHORT
+    exchange(mut left, mut right, (2u64).black_box())
+    0u8
+}

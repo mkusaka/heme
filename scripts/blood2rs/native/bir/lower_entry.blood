@@ -16,9 +16,10 @@ priv fn rust_bir_entry_flush_row(prog: blood.query.ClosedBundle, site: str) -> O
     .Some(prog.unit_by_id.get_cloned(id) ?? fail HostRefusal { text: "$site: linked program flush has no closed function" })
 }
 
-/// The native entry flushes libc streams before it calls the linked Blood buffer owner.
-priv fn rust_bir_entry_flush(mut work: RustBirWork, prog: blood.query.ClosedBundle, site: str) -> str fails { HostRefusal } {
-    let text = "rt::process::flush_c_streams(); "
+/// Native success flushes libc, disposes of any program arena, then calls the
+/// linked Blood buffer owner. Uncaught failure takes its separate exit path.
+priv fn rust_bir_entry_flush(mut work: RustBirWork, prog: blood.query.ClosedBundle, site: str, arena_tail: str = "") -> str fails { HostRefusal } {
+    let text = "rt::process::flush_c_streams(); $arena_tail"
     if rust_bir_entry_flush_row(prog, site)? is .Some(row) {
         let unit = prog.units[row].unit
         let header = rust_bir_callee_header(mut work, unit, row, site)?

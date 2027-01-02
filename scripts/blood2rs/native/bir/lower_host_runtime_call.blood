@@ -1,0 +1,23 @@
+/// Host-owned runtime adapters that invoke converted Rust thunks, not external C code.
+namespace blood.drive;
+
+priv fn rust_bir_host_runtime_call(mut out: str, prog: blood.query.ClosedBundle, c: RustBirPlaceCtx, op: compiler.BirOp) -> bool fails { HostRefusal } {
+    let .CCall { dst, errno, sig, args } = op else { return false }
+    if !(sig.kind is .Plain) || sig.symbol != "blood_rt_run_job" { return false }
+    let site = c.site
+    let target = compiler.target_from_triple(prog.target) ?? fail HostRefusal { text: "$site: unrecognized closed target ${prog.target}" }
+    if !(prog.rt_mode is .Program) || (!compiler.target_is_darwin(target) && compiler.target_os_tag(target) != 0u8) {
+        fail HostRefusal { text: "$site: CCall 'blood_rt_run_job' needs the native program task-callback ABI" }
+    }
+    if args.len() != 2 || sig.params.len() != 2 || !(sig.ret is .Void) || errno is .Some || sig.variadic_from is .Some || sig.callbacks.len() != 0 || sig.ctx_params.len() != 0 {
+        fail HostRefusal { text: "$site: CCall 'blood_rt_run_job' does not have the checked native runtime signature" }
+    }
+    if !(sig.params[0] is .Int { scalar: .U64 }) || !(sig.params[1] is .Int { scalar: .U64 }) {
+        fail HostRefusal { text: "$site: CCall 'blood_rt_run_job' requires two checked task address words" }
+    }
+    let (code, _) = rust_bir_c_value(args[0], c)?
+    let (env, _) = rust_bir_c_value(args[1], c)?
+    out.push("            rt::thread::run_task_words($code, $env);\n")
+    rust_bir_host_set(mut out, dst, "()")
+    true
+}

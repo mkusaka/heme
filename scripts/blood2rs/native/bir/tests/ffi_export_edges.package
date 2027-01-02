@@ -1,0 +1,5 @@
+Package {
+    name: "probe"
+    entry: "probe.main"
+    ffi: Ffi { symbols: ["native_closed_inc", "native_closed_add_seven", "@indirect"] }
+}

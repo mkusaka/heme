@@ -1,8 +1,6 @@
 /// Typed addresses for checked BIR frame slots and their projections.
 namespace blood.drive;
 
-priv fn rust_bir_reg(id: u32) -> str { "r$id.ptr().read()" }
-
 priv fn rust_bir_indirect(node: compiler.BirTypeNode, convention: compiler.ParamConvention) -> bool {
     match convention {
         .Inout => true
@@ -113,18 +111,18 @@ priv fn rust_bir_place_address(ctx: RustBirPlaceCtx, place: compiler.BirPlace, a
                 ty = elem_ty
             }
             .Field { field_idx, field_ty } | .UnionField { field_idx, field_ty } => {
-                let l = ctx.layout ?? fail HostRefusal { text: "${ctx.site}: missing physical field layout" }
-                let fields = l.shapes[ty.to_u64()].fields
-                if field_idx >= fields.len() { fail HostRefusal { text: "${ctx.site}: missing physical field $field_idx" } }
-                let offset = fields[field_idx] ?? fail HostRefusal { text: "${ctx.site}: missing physical field offset $field_idx" }
-                ptr.push(".project::<${rust_bir_place_type(ctx, field_ty)?}>($offset)")
+                let .Some(l) = ctx.layout else { fail HostRefusal { text: "${ctx.site}: missing physical field layout" } }
+                let shape: view RustBirPlaceShape = l.shapes[ty.to_u64()]
+                if field_idx >= shape.fields.len() { fail HostRefusal { text: "${ctx.site}: missing physical field $field_idx" } }
+                let offset = shape.fields[field_idx] ?? fail HostRefusal { text: "${ctx.site}: missing physical field offset $field_idx" }
+                ptr.push(".project::<${rust_bir_relocated_place_type(l, field_ty, ctx.site)?}>($offset)")
                 ty = field_ty
             }
             .Variant { variant_idx, field_idx, field_ty } => {
-                let l = ctx.layout ?? fail HostRefusal { text: "${ctx.site}: missing physical variant layout" }
-                let shape = l.shapes[ty.to_u64()]
+                let .Some(l) = ctx.layout else { fail HostRefusal { text: "${ctx.site}: missing physical variant layout" } }
+                let result = rust_bir_relocated_place_type(l, field_ty, ctx.site)?
                 let vi = variant_idx.to_u64()
-                let result = rust_bir_place_type(ctx, field_ty)?
+                let shape = l.shapes[ty.to_u64()]
                 if vi < shape.cells.len() && shape.cells[vi] is .Some(cell) {
                     ptr = rust_bir_cell_address(cell, field_idx, ptr, result, ctx.site)?
                 } else {
@@ -205,12 +203,14 @@ priv fn rust_bir_arg_sig(ctx: RustBirPlaceCtx, a: compiler.BirCallArg, formal_ty
     ptr
 }
 
+priv fn rust_bir_relocated_place_type(layout: RustBirPlaceLayout, ty: u32, site: str) -> str fails { HostRefusal } {
+    let id = layout.ids[ty.to_u64()]
+    if id == std.u32.MAX { fail HostRefusal { text: "$site: missing linked place type $ty" } }
+    "B2T$id"
+}
+
 priv fn rust_bir_place_type(ctx: RustBirPlaceCtx, ty: u32) -> str fails { HostRefusal } {
-    if ctx.layout is .Some(l) {
-        let id = l.ids[ty.to_u64()]
-        if id == std.u32.MAX { fail HostRefusal { text: "${ctx.site}: missing linked place type $ty" } }
-        return "B2T$id"
-    }
+    if ctx.layout is .Some(l) { return rust_bir_relocated_place_type(l, ty, ctx.site)? }
     rust_bir_type(ctx.types, ty, ctx.site)?
 }
 
@@ -308,7 +308,7 @@ priv fn rust_bir_may_hold_inline_text(types: Vec<compiler.BirTypeNode>, ty: u32)
 /// A solved ownership row is the instruction, not an annotation to ignore. The native
 /// emitter selects the same row in preference to its legacy op. Loans and ends have no
 /// machine work; plain values do not need retain, clear or conditional destruction.
-priv fn rust_bir_emit_ownership(mut out: str, ctx: RustBirPlaceCtx, op: compiler.OwnershipOp) fails { HostRefusal } {
+priv fn rust_bir_emit_ownership(mut out: str, ctx: RustBirPlaceCtx, op: compiler.OwnershipOp, plans: Vec<RustBirPlaceCow>) fails { HostRefusal } {
     let types = ctx.types
     let f = ctx.f
     let site = ctx.site
@@ -343,14 +343,14 @@ priv fn rust_bir_emit_ownership(mut out: str, ctx: RustBirPlaceCtx, op: compiler
         }
         .Fill { access, src } | .Replace { access, src } => {
             let place = compiler.access_place(access)
-            let (ptr, ty) = rust_bir_place(ctx, place)?
+            let (ptr, ty) = rust_bir_place_with_cow(ctx, place, plans)?
             if src is .Acquire || op is .Replace { rust_bir_plain_place(ctx, place, ty, "fill or replace")? }
             out.push("            $ptr.write(${rust_bir_reg(compiler.operand_reg(src))});\n")
         }
         .Drop { access, .. } => {
-            // Check the projected address even for a plain value: its bounds can trap.
+            // Native walks the mutable address even for a plain projected drop.
             let place = compiler.access_place(access)
-            let (ptr, ty) = rust_bir_place(ctx, place)?
+            let (ptr, ty) = rust_bir_place_with_cow(ctx, place, plans)?
             rust_bir_plain_place(ctx, place, ty, "drop")?
             out.push("            let _ = $ptr;\n")
         }

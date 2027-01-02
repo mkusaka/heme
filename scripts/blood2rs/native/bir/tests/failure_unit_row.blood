@@ -1,0 +1,18 @@
+namespace probe;
+
+@derive(Copy)
+struct Rejected {}
+
+@inline(never)
+fn check(allowed: bool) fails { Rejected } {
+    if !allowed { fail Rejected {} }
+}
+
+@inline(never)
+fn read(allowed: bool) -> u8 {
+    try { check(allowed)?; 17u8 } catch { Rejected {} => 21u8 }
+}
+
+pub fn main() -> u8 {
+    read(std.bool.black_box(true)) + read(std.bool.black_box(false))
+}

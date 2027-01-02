@@ -65,16 +65,23 @@ priv fn verify_convert_tool(tool:ConvertTool,moment:str) needs {std.sys.Fs} fail
     }
 }
 
-priv fn convert_child(tool:ConvertTool,cwd:str,args:Vec<str>,env:Option<Vec<str>>=.None,show_stdout:bool=false) -> str needs {std.sys.Fs,std.sys.Process,std.sys.Stdio} fails {ConvertFault} {
+priv fn convert_child(tool:ConvertTool,cwd:str,args:Vec<str>,env:Option<Vec<str>>=.None,show_stdout:bool=false,refusal:Option<ConvertProcessRefusal>=.None,delegated:Option<ConvertTool>=.None) -> str needs {std.sys.Fs,std.sys.Process,std.sys.Stdio} fails {ConvertFault} {
     verify_convert_tool(tool,"before invocation")?
+    if delegated is .Some(child) {verify_convert_tool(child,"before invocation")?}
     let cmd=std.sys.command(tool.path)
     cmd.cwd=cwd.clone()
     cmd.args=args.clone()
     cmd.env=env.clone()
     let result=std.sys.run_bytes(cmd,536870912u64) ?? fail convert_fault("cannot run ${tool.path}")
     verify_convert_tool(tool,"during invocation")?
+    if delegated is .Some(child) {verify_convert_tool(child,"during invocation")?}
     if result.truncated || result.timed_out || result.spawn is .Some(_) || !(result.status is .Code{code:0u8}) {
-        if show_stdout && result.stdout.len()!=0 && (try std.bytes.to_str(result.stdout.view_of())).ok() is .Some(output) {std.sys.Stdio.eprintln(output)}
+        if show_stdout && result.stdout.len()!=0 && (try std.bytes.to_str(result.stdout.view_of())).ok() is .Some(output) {
+            if !result.truncated && !result.timed_out && result.spawn is .None && result.status is .Code{code} && code!=0u8 && refusal is .Some(record) {
+                convert_save_process_refusal(record,output)
+            }
+            std.sys.Stdio.eprintln(output)
+        }
         if result.stderr.len()!=0 && (try std.bytes.to_str(result.stderr.view_of())).ok() is .Some(message) {std.sys.Stdio.eprintln(message)}
         if result.truncated {fail convert_fault("process output exceeded the capture limit: ${tool.path}")}
         fail convert_fault("process refused: ${tool.path}")

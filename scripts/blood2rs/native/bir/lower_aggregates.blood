@@ -66,30 +66,6 @@ priv fn rust_bir_make_variant(mut data: RustBirLayouts, ty: u32, variant: u32, f
     out
 }
 
-priv fn rust_bir_read_tag(mut data: RustBirLayouts, ty: u32, dst_ty: u32, src: str, site: str) -> str fails { HostRefusal } {
-    let m = data.tables.module
-    let (def, layout) = rust_bir_enum_layout(mut data, ty, site)?
-    match layout.encoding {
-        .Tagged | .Fieldless => "rt::read_field::<_, ${compiler.scalar_spelling(layout.tag)}>(&($src), 0) as B2T$dst_ty"
-        .Niche { niche } => {
-            let row = compiler.enum_at(m, def) ?? fail HostRefusal { text: "$site: missing closed enum record" }
-            let e = m.enums[row.to_u64()]
-            let raw = if compiler.is_ptr_niche(layout) {
-                "if rt::read_field::<_, *const u8>(&($src), ${niche.offset}).is_null() { 0u64 } else { 1u64 }"
-            } else {
-                "rt::read_field::<_, u${compiler.bit_width(niche.scalar)}>(&($src), ${niche.offset}) as u64"
-            }
-            let out = "(match $raw { "
-            for i in 0..e.variants.len() {
-                if compiler.encoded_unit(layout, i.to_u32()) is .Some(bits) { out.push("${bits}u64 => $i, ") }
-            }
-            out.push("_ => ${niche.dataful_variant}, }) as B2T$dst_ty")
-            out
-        }
-        .Uninhabited => fail HostRefusal { text: "$site: cannot extract a tag from an uninhabited enum" }
-    }
-}
-
 priv fn rust_bir_aggregate_inst(mut out: str, mut work: RustBirWork, u: RustBirUnit, f: compiler.BirFunction, op: compiler.BirOp, site: str) -> bool fails { HostRefusal } {
     let data = std.mem.take(mut work.physical) ?? return false
     let result: Result<Option<(u32, str)>, HostRefusal> = try {
@@ -121,6 +97,9 @@ priv fn rust_bir_inline_aggregate(mut data: RustBirLayouts, u: RustBirUnit, f: c
         }
         .MakeStruct { dst, fields } => {
             let ty = rust_bir_global_type(data, u.row, f.reg_types[dst.to_u64()])
+            if m.types[ty.to_u64()] is .Struct { def } && compiler.struct_at(m, def) is .Some(row) && m.structs[row.to_u64()].repr is .Union {
+                return .Some((dst, rust_bir_make_union(mut data, u, f, ty, fields, site)?))
+            }
             .Some((dst, rust_bir_make_record(mut data, ty, fields, site)?))
         }
         .CarryArith { dst, scalar, op, lhs, rhs, carry } =>
@@ -142,11 +121,6 @@ priv fn rust_bir_inline_aggregate(mut data: RustBirLayouts, u: RustBirUnit, f: c
         .MakeEnum { dst, variant_idx, fields } => {
             let ty = rust_bir_global_type(data, u.row, f.reg_types[dst.to_u64()])
             .Some((dst, rust_bir_make_variant(mut data, ty, variant_idx, fields, site)?))
-        }
-        .ExtractEnumTag { dst, src } => {
-            let ty = rust_bir_global_type(data, u.row, f.reg_types[src.to_u64()])
-            let dst_ty = rust_bir_global_type(data, u.row, f.reg_types[dst.to_u64()])
-            .Some((dst, rust_bir_read_tag(mut data, ty, dst_ty, rust_bir_reg(src), site)?))
         }
         .ExtractEnumField { dst, src, variant_idx, field_idx } => {
             let ty = rust_bir_global_type(data, u.row, f.reg_types[src.to_u64()])
