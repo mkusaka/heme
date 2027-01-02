@@ -122,6 +122,7 @@ run_case() {
         sequence_array_slice_oob) paired "$name" 101;;
         failure_rows) paired "$name" 41;;
         failure_large_row) paired "$name" 27;;
+        failure_defer) paired "$name" 16;;
         function_value) paired "$name" 31;;
         indirect_conventions) paired "$name" 27;;
         unwind_defer) paired "$name" 9;;
@@ -144,7 +145,7 @@ case ${5:-all} in
     shape) cases=(unit arithmetic);;
     refusals) cases=(entry_param sequence_growth stack_closure failure_owned);;
     all) cases=(unit arithmetic generic constants places wide_view call_inout linked_service aggregate
-        physical_values baked_record sequence_headers mixed_headers sequence_array_slice sequence_array_slice_oob failure_rows failure_large_row function_value indirect_conventions unwind_defer "${checked[@]}" "${traps[@]}"
+        physical_values baked_record sequence_headers mixed_headers sequence_array_slice sequence_array_slice_oob failure_rows failure_large_row failure_defer function_value indirect_conventions unwind_defer "${checked[@]}" "${traps[@]}"
         entry_param sequence_growth stack_closure failure_owned);;
 esac
 
