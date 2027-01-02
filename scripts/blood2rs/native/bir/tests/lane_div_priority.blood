@@ -1,0 +1,7 @@
+namespace probe;
+
+pub fn main() -> u8 {
+    let n = std.simd.i8x16.splat(std.i8.black_box(-128i8))
+    let d = std.simd.i8x16.from_array([std.i8.black_box(-1i8), std.i8.black_box(0i8), 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1])
+    (n / d).lane(2u64).to_u8()
+}

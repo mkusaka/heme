@@ -11,7 +11,16 @@ priv fn rust_bir_host_set(mut out: str, reg: u32, value: str) {
 
 /// Single checked host dispatch; the facts were prepared once from the body's
 /// relocated layouts. Both the program emitter and inventory pass this same plan.
-priv fn rust_bir_checked_host_inst(mut out: str, mut work: RustBirWork, prog: blood.query.ClosedBundle, c: RustBirPlaceCtx, inst: compiler.BirInst, mut orders: compiler.RustBirAtomOrders, at: compiler.InstPosition, const_u8: [(u32, u8)], cells: RustBirHostCells, args_ready: bool = false) -> bool fails { HostRefusal } {
+priv fn rust_bir_checked_host_inst(mut out: str, mut work: RustBirWork, prog: blood.query.ClosedBundle, c: RustBirPlaceCtx, inst: compiler.BirInst, mut orders: compiler.RustBirAtomOrders, at: compiler.InstPosition, const_u8: [(u32, u8)], cells: RustBirHostCells, args_ready: bool = false, start: Option<blood.emit.RustBirNativeStartup> = .None) -> bool fails { HostRefusal } {
+    if rust_bir_host_runtime_call(mut out, prog, c, inst.op)? { return true }
+    if rust_bir_cell_io_inst(mut out, mut work, prog, c, inst.op, at)? { return true }
+    if rust_bir_fork_inst(mut out, mut work, prog, c, inst.op, at)? { return true }
+    if rust_bir_host_clock_inst(mut out, mut work, prog, c, inst.op)? { return true }
+    if inst.op is .RtFreeGuarded { addr } {
+        let drop = rust_bir_runtime_name(prog, mut work, "std.rt.rt_free", c.site)?
+        out.push("            let _ = $drop(${rust_bir_reg(addr)});\n")
+        return true
+    }
     if inst.op is .SiteHere { dst } {
         let word = rust_bir_site_word(mut work.sites, prog, c.u, c.origin)?
         rust_bir_host_set(mut out, dst, word)
@@ -22,7 +31,12 @@ priv fn rust_bir_checked_host_inst(mut out: str, mut work: RustBirWork, prog: bl
         let empty = rust_bir_empty_data(mut work, c, elem_ty)?
         return rust_bir_raw_slice_inst(mut out, inst.op, empty)
     }
-    if rust_bir_host_cell_inst(mut out, mut work, prog, cells, inst.op, c.site)? { return true }
+    if start is .Some(plan) {
+        if rust_bir_dynamic_state_inst(mut out, mut work, prog, c, inst.op, const_u8, plan)? { return true }
+        if rust_bir_arena_state_inst(mut out, mut work, prog, c, inst.op, const_u8, plan)? { return true }
+        if rust_bir_checked_arena_inst(mut out, mut work, prog, c, inst.op, plan.arena_capacity != 0)? { return true }
+    }
+    if rust_bir_host_cell_inst(mut out, mut work, prog, cells, inst.op, c.site, start)? { return true }
     if rust_bir_host_atomic_record(c.f, c.types, inst.op) is .Some(ty) {
         let sentinel = cells.record_loads.get_cloned(ty) ?? fail HostRefusal { text: "${c.site}: AtomicLoad of a whole record needs its checked TLS sentinel layout" }
         if sentinel {
@@ -33,7 +47,8 @@ priv fn rust_bir_checked_host_inst(mut out: str, mut work: RustBirWork, prog: bl
         }
         return true
     }
-    rust_bir_host_inst(mut out, prog.target, c.types, c.f, c.u, inst, mut orders, at, c, const_u8, args_ready)?
+    let use_args = args_ready || (start is .Some(plan) && plan.process_args)
+    rust_bir_host_inst(mut out, prog.target, c.types, c.f, c.u, inst, mut orders, at, c, const_u8, use_args)?
 }
 
 priv fn rust_bir_host_inst(mut out: str, target: str, types: Vec<compiler.BirTypeNode>, f: compiler.BirFunction, u: RustBirUnit, inst: compiler.BirInst, mut orders: compiler.RustBirAtomOrders, at: compiler.InstPosition, places: RustBirPlaceCtx, const_u8: [(u32, u8)] = [], args_ready: bool = false) -> bool fails { HostRefusal } {

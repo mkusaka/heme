@@ -19,11 +19,15 @@ priv fn rust_bir_buf_filled(mut work: RustBirWork, prog: blood.query.ClosedBundl
         .Unit => ""
         .Bool => "!value"
         .Scalar { scalar: .F32 | .F64 } => "value.to_bits() == 0"
-        .Scalar { scalar } if !(scalar is .F16) => "value == 0"
+        // F16 is already its u16 carrier, so this distinguishes +0 from -0.
+        .Scalar => "value == 0"
         _ => rust_bir_fill_zero_aggregate(mut work, c, elem_ty, elem, size)
     }
     let exact_alloc = rust_bir_fill_allocator(mut work, prog, c, "std.rt.buf_alloc_exact_buf", size, align)?
-    let init = if size == 0 { "" } else {
+    let byte = c.types[elem_ty.to_u64()] is .Bool | .Scalar { scalar: .U8 | .I8 }
+    let init = if size == 0 { "" } else if size == 1 && byte {
+        "ptr.project::<u8>(0).fill_bytes(value as u8, count as usize);"
+    } else {
         let retain = rust_bir_sequence_element_glue(mut work, prog, c, elem_ty, "item", .Retain)?
         "for i in 0..count { let item = ptr.element(i as usize); item.write(value); $retain }"
     }

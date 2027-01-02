@@ -1,0 +1,24 @@
+namespace probe;
+
+@inline(never)
+fn half_bits(count: u64, bits: u16) -> u16 {
+    let b = std.buf.filled<f16>(count, std.f16.from_bits(bits))
+    std.f16.to_bits(std.buf.get(b, count - 1))
+}
+
+@inline(never)
+fn bytes(count: u64, flag: bool, byte: i8) -> u8 {
+    let flags = std.buf.filled<bool>(count, flag)
+    let signed = std.buf.filled<i8>(count, byte)
+    if std.buf.get(flags, count - 1) != flag || std.buf.get(signed, count - 1) != byte {
+        return 1
+    }
+    0
+}
+
+pub fn main() -> u8 {
+    if half_bits(3, 0u16) != 0u16 { return 1 }
+    if half_bits(4, 0x8000u16) != 0x8000u16 { return 2 }
+    if half_bits(8, 0x7e11u16) != 0x7e11u16 { return 3 }
+    bytes(37, true, -36i8) + bytes(7, false, 0i8) + 19u8
+}

@@ -1,0 +1,111 @@
+/// Arena instructions consume closed layout, runtime callee, and ownership plans.
+namespace blood.drive;
+
+priv struct RustBirArenaSlicePlan {
+    elem_rust: str
+    size: u64
+    align: u64
+    owned: bool
+    allocate: str
+    site_word: str
+    /// Checked retain for `element`, after the physical copy.
+    retain: str
+    /// Checked drop for `element`, inside the native-order drop loop.
+    drop: str
+}
+
+priv fn rust_bir_arena_state_inst(mut out: str, mut work: RustBirWork, prog: blood.query.ClosedBundle, c: RustBirPlaceCtx, op: compiler.BirOp, const_u8: [(u32, u8)], start: blood.emit.RustBirNativeStartup) -> bool fails { HostRefusal } {
+    let reg = match op {
+        .RtStateGet { slot, .. } | .RtStateSet { slot, .. } => slot
+        _ => return false
+    }
+    let slot = blood.link.rust_bir_state_slot(c.f, reg, const_u8) ?? return false
+    rust_bir_arena_known_state(mut out, mut work, prog, c, op, slot, start)?
+}
+
+priv fn rust_bir_arena_known_state(mut out: str, mut work: RustBirWork, prog: blood.query.ClosedBundle, c: RustBirPlaceCtx, op: compiler.BirOp, slot: u8, start: blood.emit.RustBirNativeStartup) -> bool fails { HostRefusal } {
+    if slot == std.rt.STATE_ARENA_CAP {
+        if op is .RtStateGet { dst, .. } {
+            rust_bir_host_set(mut out, dst, "${start.arena_capacity}u64")
+            return true
+        }
+        fail HostRefusal { text: "${c.site}: RtStateSet cannot write the native arena capacity constant" }
+    }
+    let word = if slot == std.rt.STATE_ARENA_BASE { "ArenaBase" }
+        else if slot == std.rt.STATE_ARENA_WM { "ArenaWatermark" }
+        else if slot == std.rt.STATE_ARENA_DROPS { "ArenaDrops" }
+        else { return false }
+    match op {
+        .RtStateGet { dst, .. } => rust_bir_host_set(mut out, dst, "rt::memory::state::TlsWord::$word.get()")
+        .RtStateSet { val, .. } => {
+            let value = rust_bir_reg(val)
+            if slot == std.rt.STATE_ARENA_BASE {
+                let attach = rust_bir_host_thread_attach(mut work, prog, c.site, .Some(start))?
+                out.push("            { let value = $value; rt::memory::state::TlsWord::$word.set(value); if value != 0 { $attach } }\n")
+            } else { out.push("            rt::memory::state::TlsWord::$word.set($value);\n") }
+        }
+        _ => ()
+    }
+    true
+}
+
+priv fn rust_bir_checked_arena_inst(mut out: str, mut work: RustBirWork, prog: blood.query.ClosedBundle, c: RustBirPlaceCtx, op: compiler.BirOp, ready: bool) -> bool fails { HostRefusal } {
+    if !ready { return rust_bir_arena_inst(mut out, op, false, .None, c.site)? }
+    let .ArenaAllocSlice { elem_ty, .. } = op else {
+        return rust_bir_arena_inst(mut out, op, true, .None, c.site)?
+    }
+    let data = std.mem.take(mut work.physical) ?? fail HostRefusal { text: "${c.site}: ArenaAllocSlice needs the checked element layout" }
+    let result: Result<bool, HostRefusal> = try {
+        let ty = rust_bir_global_type(data, c.u.row, elem_ty)
+        let shape = compiler.type_layout(data.tables.module, mut data.memo, ty) ?? fail HostRefusal { text: "${c.site}: ArenaAllocSlice has no native element size and alignment" }
+        let owned = shape.size != 0 && data.own[ty.to_u64()]
+        let allocate = rust_bir_runtime_name(prog, mut work, "std.rt.arena_alloc", c.site)?
+        let site_word = rust_bir_site_word(mut work.sites, prog, c.u, c.origin)?
+        let retain = ""
+        let drop = ""
+        if owned {
+            let active = Set.new<u32>()
+            retain = rust_bir_drop_glue(prog, mut work, mut data, ty, "element", c.site, .Retain, mut active)?
+            drop = rust_bir_drop_glue(prog, mut work, mut data, ty, "element", c.site, .Drop, mut active)?
+        }
+        let p = RustBirArenaSlicePlan {
+            elem_rust: rust_bir_place_type(c, elem_ty)?, size: shape.size, align: shape.align,
+            owned, allocate: move allocate, site_word: move site_word, retain: move retain, drop: move drop,
+        }
+        rust_bir_arena_inst(mut out, op, true, .Some(move p), c.site)?
+    }
+    work.physical = .Some(move data)
+    result?
+}
+
+priv fn rust_bir_arena_inst(mut out: str, op: compiler.BirOp, native_startup: bool, plan: Option<RustBirArenaSlicePlan>, site: str) -> bool fails { HostRefusal } {
+    if !(op is .ArenaSave | .ArenaRestore | .ArenaAllocSlice) { return false }
+    if !native_startup {
+        fail HostRefusal { text: "$site: ${compiler.bir_op_name(op)} requires the selected native arena entry plan" }
+    }
+    match op {
+        .ArenaSave { dst } => rust_bir_host_set(mut out, dst, "rt::memory::state::TlsWord::ArenaWatermark.get()")
+        .ArenaRestore { watermark } => out.push("            rt::memory::arena::drops::restore(${rust_bir_reg(watermark)});\n")
+        .ArenaAllocSlice { dst, len, init, .. } => {
+            let p = plan ?? fail HostRefusal { text: "$site: ArenaAllocSlice requires the checked element layout and retain/drop plan" }
+            let align = if p.align < 8u64 { 8u64 } else { p.align }
+            let owned = p.owned && p.size != 0u64
+            out.push("            { let len = ${rust_bir_reg(len)}; let (bytes, overflow) = len.overflowing_mul(${p.size}u64); let oom = overflow || len >= ${compiler.CAP_LIMIT}u64;\n")
+            out.push("              let mark = rt::memory::state::TlsWord::ArenaWatermark.get(); let site_word = ${p.site_word};\n")
+            if owned {
+                out.push("              let node = ${p.allocate}(mark, rt::memory::arena::drops::NODE_BYTES, rt::memory::arena::drops::NODE_ALIGN, false, site_word);\n")
+                out.push("              let start = rt::memory::state::TlsWord::ArenaWatermark.get();\n")
+            } else { out.push("              let start = mark;\n") }
+            out.push("              let address = ${p.allocate}(start, bytes, ${align}u64, oom, site_word); let data = rt::P::<${p.elem_rust}>::from_address(address);\n")
+            if p.size != 0u64 {
+                out.push("              for i in 0..len { let element = data.element(i as usize); element.write(${rust_bir_reg(init)}); ${p.retain} }\n")
+            }
+            if owned {
+                out.push("              if len != 0 { rt::memory::arena::drops::link_drop(node, mark, rt::P::<u8>::from_address(address), len, |data, len| { let data = data.project::<${p.elem_rust}>(0); for i in 0..len { let element = data.element(i as usize); ${p.drop} } }); }\n")
+            }
+            out.push("              r$dst.ptr().write(rt::Slice { data, len }); }\n")
+        }
+        _ => ()
+    }
+    true
+}

@@ -1,0 +1,4 @@
+/// Registers are checked initialized at a read; the runtime getter does not change occupancy.
+namespace blood.drive;
+
+priv fn rust_bir_reg(id: u32) -> str { "r$id.read()" }

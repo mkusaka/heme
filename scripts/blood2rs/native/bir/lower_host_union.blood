@@ -1,0 +1,108 @@
+/// Native C-union construction with inactive bytes and member padding cleared.
+namespace compiler;
+
+pub fn rust_bir_union_padding_depth() -> u32 { UNION_PLAIN_MAX_DEPTH }
+pub fn rust_bir_union_word_bytes(memo: AbiMemo) -> u64 { ptr_bytes(memo.ptr) }
+
+namespace blood.drive;
+
+priv struct RustBirUnionPadding {
+    done: Set<u32> = Set.new<u32>()
+    defs: str = ""
+}
+
+priv fn rust_bir_union_zero(ptr: str, off: u64, end: u64) -> str {
+    if off < end { "$ptr.project::<[u8; ${end - off}]>($off).clear_bytes(); " } else { "" }
+}
+
+priv fn rust_bir_union_pad_fields(mut st: RustBirUnionPadding, mut data: RustBirLayouts, fields: Vec<compiler.BirField>, plan: compiler.LayoutPlan, tag_end: u64, base: u64, end: u64, site: str, depth: u32) -> str fails { HostRefusal } {
+    let m = data.tables.module
+    let code = ""
+    let cursor = tag_end
+    for i in 0..fields.len() {
+        let at = if plan.order.len() != 0 { plan.order[i] } else { i }
+        let ty = fields[at].ty
+        let off = base + plan.offsets[at]
+        let sz = compiler.type_layout(m, mut data.memo, ty) ?? fail HostRefusal { text: "$site: C union member lacks a checked field layout" }
+        code.push(rust_bir_union_zero("p", cursor, off))
+        if sz.size != 0 && rust_bir_union_pad_helper(mut st, mut data, ty, site, depth + 1u32)? {
+            code.push("pad_$ty(p.project::<B2T$ty>($off)); ")
+        }
+        if off + sz.size > cursor { cursor = off + sz.size }
+    }
+    code.push(rust_bir_union_zero("p", cursor, end))
+    code
+}
+
+priv fn rust_bir_union_pad_helper(mut st: RustBirUnionPadding, mut data: RustBirLayouts, ty: u32, site: str, depth: u32) -> bool fails { HostRefusal } {
+    let m = data.tables.module
+    if !compiler.ty_may_have_padding(m, mut data.memo, ty, 0u32) { return false }
+    if depth > compiler.rust_bir_union_padding_depth() { fail HostRefusal { text: "$site: C union member nesting exceeds native padding-walk limit" } }
+    if st.done.contains(ty) { return true }
+    let code = match m.types[ty.to_u64()] {
+        .Struct { def } => {
+            let row = compiler.struct_at(m, def) ?? fail HostRefusal { text: "$site: C union member has no checked struct record" }
+            let s = m.structs[row.to_u64()]
+            let plan = compiler.struct_plan(m, mut data.memo, def) ?? fail HostRefusal { text: "$site: C union member lacks a checked struct layout" }
+            if s.repr is .Union {
+                if plan.holes != 0 { rust_bir_union_zero("p", plan.first_hole, plan.total.size) } else { "" }
+            } else { rust_bir_union_pad_fields(mut st, mut data, s.fields, plan, 0, 0, plan.total.size, site, depth)? }
+        }
+        .Enum { def } => {
+            let row = compiler.enum_at(m, def) ?? fail HostRefusal { text: "$site: C union member has no checked enum record" }
+            let e = m.enums[row.to_u64()]
+            let el = compiler.enum_layout(m, mut data.memo, def) ?? fail HostRefusal { text: "$site: C union member lacks a checked enum layout" }
+            let zero = rust_bir_union_zero("p", el.tag_size, el.total.size)
+            match el.encoding {
+                .Uninhabited => ""
+                .Fieldless => zero
+                .Niche if el.total.size <= el.tag_size => ""
+                .Niche => fail HostRefusal { text: "$site: C union member has a multi-byte niche enum requiring native padding zeroing" }
+                .Tagged => {
+                    let arms = ""
+                    for i in 0..e.variants.len() {
+                        let v = i.to_u32()
+                        if compiler.is_cell(e, m, v) {
+                            let off = compiler.variant_payload_offset_in(el, 8u64) ?? fail HostRefusal { text: "$site: C union member lacks a checked recursive payload offset" }
+                            arms.push("$i => { ${rust_bir_union_zero("p", el.tag_size, off)}${rust_bir_union_zero("p", off + 8u64, el.total.size)} }, ")
+                            continue
+                        }
+                        if e.variants[i].fields.len() == 0 { continue }
+                        let plan = compiler.variant_plan(m, mut data.memo, def, v) ?? fail HostRefusal { text: "$site: C union member lacks a checked variant layout" }
+                        if plan.total.size == 0 { continue }
+                        let off = compiler.variant_payload_offset_in(el, plan.total.align) ?? fail HostRefusal { text: "$site: C union member lacks a checked variant payload offset" }
+                        let body = rust_bir_union_pad_fields(mut st, mut data, e.variants[i].fields, plan, el.tag_size, off, el.total.size, site, depth)?
+                        arms.push("$i => { $body }, ")
+                    }
+                    if arms == "" { zero } else {
+                        "match p.project::<u${compiler.bit_width(el.tag)}>(0).read() { $arms _ => { $zero }, } "
+                    }
+                }
+            }
+        }
+        .Array { elem, len } => if len == 0 || !rust_bir_union_pad_helper(mut st, mut data, elem, site, depth + 1u32)? { "" }
+            else { "let first = p.project::<B2T$elem>(0); for i in 0..${len}usize { pad_$elem(first.element(i)); } " }
+        _ => fail HostRefusal { text: "$site: non-flat C union member requires unsupported padding zeroing" }
+    }
+    if code == "" { return false }
+    st.done.insert(ty)
+    st.defs.push("fn pad_$ty(p: rt::P<B2T$ty>) { $code } ")
+    true
+}
+
+priv fn rust_bir_make_union(mut data: RustBirLayouts, u: RustBirUnit, f: compiler.BirFunction, ty: u32, fields: Vec<u32>, site: str) -> str fails { HostRefusal } {
+    if compiler.rust_bir_union_word_bytes(data.memo) != 8u64 { fail HostRefusal { text: "$site: C union construction requires the native 64-bit member ABI" } }
+    if fields.len() > 1 { fail HostRefusal { text: "$site: C union construction requires at most one checked member" } }
+    let out = rust_bir_blank_aggregate(mut data, ty, true, site)?
+    if fields.len() == 1 {
+        let r = fields[0]
+        let member = rust_bir_global_type(data, u.row, f.reg_types[r.to_u64()])
+        let st = RustBirUnionPadding {}
+        let pad = rust_bir_union_pad_helper(mut st, mut data, member, site, 0u32)?
+        out.push(st.defs)
+        out.push("rt::write_field(&mut result, 0, ${rust_bir_reg(r)}); ")
+        if pad { out.push("pad_$member(rt::P::from_raw(&raw mut result).project::<B2T$member>(0)); ") }
+    }
+    out.push("result }")
+    out
+}

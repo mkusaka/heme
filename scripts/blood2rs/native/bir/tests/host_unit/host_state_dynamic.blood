@@ -1,0 +1,19 @@
+namespace std.host_probe;
+
+priv fn state_get(slot: u8) -> u64 = @intrinsic("rt_state_get");
+priv fn state_set(slot: u8, value: u64) = @intrinsic("rt_state_set");
+
+@inline(never)
+priv fn swap_slot(slot: u8, value: u64) -> u64 {
+    let saved = state_get(slot)
+    state_set(slot, value)
+    let seen = state_get(slot)
+    state_set(slot, saved)
+    seen
+}
+
+pub fn probe() -> u8 {
+    let heap = swap_slot(std.rt.STATE_HEAP_BYTES, 29u64)
+    let copies = swap_slot(std.rt.STATE_BUFFER_COPIES, 13u64)
+    if heap + copies == 42u64 { 46u8 } else { 1u8 }
+}

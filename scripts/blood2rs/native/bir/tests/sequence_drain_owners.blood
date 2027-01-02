@@ -1,0 +1,25 @@
+namespace probe;
+
+priv const STATIC_WORDS: Vec<str> = ["first", "not taken"]
+
+@inline(never)
+fn heap_word(prefix: str) -> str {
+    std.text.concat(prefix, "0123456789012345678901234")
+}
+
+@inline(never)
+fn first_length(move words: Vec<str>) -> u8 {
+    let length = 0u8
+    for word in move words {
+        length = word.len().to_u8()
+        break
+    }
+    length
+}
+
+pub fn main() -> u8 {
+    let word = heap_word("ab")
+    let owned = std.Vec.filled<str>(3, move word)
+    let shared = STATIC_WORDS
+    first_length(move owned) + first_length(move shared)
+}

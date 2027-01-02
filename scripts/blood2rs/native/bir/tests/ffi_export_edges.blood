@@ -1,0 +1,20 @@
+namespace probe;
+
+@c_fn("native_closed_inc")
+priv fn inc(n: i32) -> i32 { n + 1i32 }
+
+@c_fn("native_closed_add_seven")
+priv fn add_seven(n: i32) -> i32 { n + 7i32 }
+
+shareable extern service Native {
+    @c_symbol("native_closed_inc") fn incrementer() -> std.ffi.CFn<fn(i32) -> i32>;
+    @c_symbol("native_closed_add_seven") fn adder() -> std.ffi.CFn<fn(i32) -> i32>;
+    @indirect fn indirect(p: u64, n: i32) -> i32;
+}
+
+pub fn main() -> u8 {
+    let (a, b) = provide { std.Unsafe, Native } {
+        (Native.indirect(Native.incrementer().raw(), 46i32), Native.indirect(Native.adder().raw(), 40i32))
+    }
+    if a == 47i32 && b == 47i32 { 47u8 } else { 1u8 }
+}

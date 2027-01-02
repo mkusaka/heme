@@ -1,0 +1,2 @@
+src/probe.blood:7:17
+@repr(C, union) literal writes exactly one member

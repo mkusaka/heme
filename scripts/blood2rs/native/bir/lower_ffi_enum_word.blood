@@ -1,0 +1,35 @@
+/// Fieldless C enum words use the compiler's checked tag ABI, not Rust enum syntax.
+namespace blood.drive;
+
+priv struct RustBirCEnumWord { ty: u32, bits: u64, variants: u64 }
+
+priv fn rust_bir_c_enum_word(mut data: RustBirLayouts, ty: u32, scalar: compiler.BirScalar, site: str) -> RustBirCEnumWord fails { HostRefusal } {
+    let m = data.tables.module
+    let row = compiler.c_fieldless_enum_row_in(m, data.memo, ty) ?? fail HostRefusal { text: "$site: C integer enum requires a fieldless tag layout" }
+    let e = m.enums[row]
+    let tag = compiler.enum_tag_scalar(e)
+    if compiler.scalar_tag(tag) != compiler.scalar_tag(scalar) { fail HostRefusal { text: "$site: C integer enum disagrees with its checked tag ABI" } }
+    let l = compiler.enum_layout(m, mut data.memo, e.def) ?? fail HostRefusal { text: "$site: C integer enum lacks its physical tag layout" }
+    let bits = compiler.bit_width(tag)
+    if !(l.encoding is .Fieldless) || l.total.size != bits / 8 {
+        fail HostRefusal { text: "$site: C integer enum requires a physical single-word tag" }
+    }
+    RustBirCEnumWord { ty, bits, variants: e.variants.len() }
+}
+
+priv fn rust_bir_c_local_enum_word(mut work: RustBirWork, ctx: RustBirPlaceCtx, ty: u32, scalar: compiler.BirScalar) -> RustBirCEnumWord fails { HostRefusal } {
+    let data = std.mem.take(mut work.physical) ?? fail HostRefusal { text: "${ctx.site}: C integer enum requires checked physical layouts" }
+    let gid = rust_bir_global_type(data, ctx.u.row, ty)
+    let result = try rust_bir_c_enum_word(mut data, gid, scalar, ctx.site)
+    work.physical = .Some(move data)
+    match move result { .Ok(word) => move word, .Err(why) => fail why }
+}
+
+priv fn rust_bir_c_enum_check(word: RustBirCEnumWord, value: str, trap: str) -> str {
+    if word.bits < 64 && word.variants >= (1u64 << word.bits) { return "" }
+    "if (($value as u${word.bits}) as u64) >= ${word.variants}u64 { $trap; }\n"
+}
+
+priv fn rust_bir_c_enum_from_word(word: RustBirCEnumWord, value: str) -> str {
+    "{ let mut tag_storage = B2T${word.ty} { bytes: [core::mem::MaybeUninit::uninit(); ${word.bits / 8}] }; rt::write_field(&mut tag_storage, 0, $value); tag_storage }"
+}
