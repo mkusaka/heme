@@ -1,0 +1,25 @@
+namespace probe;
+
+struct Payload { text: str }
+
+@inline(never)
+fn produce(value: u8, left: str, right: str) -> u8 fails { Payload } {
+    if value != 0u8 { fail Payload { text: std.text.concat(left, right) } }
+    3u8
+}
+
+@inline(never)
+fn forward(body: || -> u8 fails E) -> u8 fails E { body()? }
+
+@inline(never)
+fn handle(value: u8, left: str, right: str) -> u8 {
+    try { forward(|| produce(value, left, right)?)? } catch {
+        Payload { text } => text.byte(20u64) + text.len().to_u8()
+    }
+}
+
+pub fn main() -> u8 {
+    let left = "the first half ends;"
+    let right = "a longer second half follows"
+    handle(std.u8.black_box(1u8), left, right) + handle(std.u8.black_box(0u8), left, right)
+}

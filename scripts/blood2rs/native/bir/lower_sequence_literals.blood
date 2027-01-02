@@ -1,0 +1,30 @@
+/// Literal append uses the native disjoint copy and slow-place helper. A
+/// checked empty literal still evaluates the writable destination place.
+namespace blood.drive;
+
+priv fn rust_bir_sequence_literal_len(c: RustBirPlaceCtx, reg: u32) -> Option<u64> {
+    if !(c.types[c.f.reg_types[reg.to_u64()].to_u64()] is .Str) { return .None }
+    let len: Option<u64> = .None
+    for block in c.f.blocks {
+        for inst in block.insts {
+            let (a, b) = if inst.ownership is .Some {
+                (compiler.own_def_reg(inst.ownership), Option<u32>.None)
+            } else { compiler.op_defs(inst.op) }
+            if a != .Some(reg) && b != .Some(reg) { continue }
+            if len is .Some || inst.ownership is .Some { return .None }
+            let .StrConst { value, .. } = inst.op else { return .None }
+            len = .Some(value.len())
+        }
+    }
+    len
+}
+
+priv fn rust_bir_literal_append(mut work: RustBirWork, prog: blood.query.ClosedBundle, c: RustBirPlaceCtx, ptr: str, src: u32, len: u64) -> str fails { HostRefusal } {
+    if len == 0 { return "{ let _ = $ptr; }" }
+    let slow = rust_bir_text_product(mut work, prog, c, "std.rt.str_push_slow_place", [.Word, .Word, .Word, .Word])?
+    let site = rust_bir_sequence_runtime_site(mut work, prog, c)?
+    let init = "let home = $ptr; let dest = home.read(); let data = ${rust_bir_reg(src)}.data.expose_address();"
+    let grow = "let saved = rt::Slot::with(dest); home.write($slow(saved.ptr().expose_address(), data, ${len}u64, $site));"
+    if len > 9223372036854775807u64 { return "{ $init $grow }" }
+    "{ $init if (dest.cap as i64) > 0 && dest.len_word <= dest.cap && ${len}u64 <= dest.cap - dest.len_word { rt::memory::copy(dest.data.expose_address(), dest.len_word, data, 0, ${len}u64); home.set_len(dest.len_word + ${len}u64); } else { $grow } }"
+}

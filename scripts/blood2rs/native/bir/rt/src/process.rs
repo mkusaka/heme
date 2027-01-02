@@ -12,6 +12,18 @@ mod stdio;
 #[doc(hidden)]
 pub use stdio::reserve_startup_stdio;
 
+/// Run POSIX startup actions before any generated Blood body can execute.
+#[cfg(any(target_vendor = "apple", target_os = "linux", target_os = "android"))]
+#[doc(hidden)]
+pub extern "C" fn init_native_program() {
+    reserve_startup_stdio();
+    #[cfg(all(
+        target_pointer_width = "64",
+        any(target_os = "macos", target_os = "linux", target_os = "android")
+    ))]
+    crate::thread_altstack::init_program();
+}
+
 #[cfg(unix)]
 unsafe extern "C" {
     fn _exit(status: c_int) -> !;
@@ -44,7 +56,7 @@ macro_rules! native_program_entry {
         )]
         #[cfg_attr(not(target_vendor = "apple"), unsafe(link_section = ".init_array"))]
         #[used]
-        static __BLOOD_STARTUP_STDIO: extern "C" fn() = $crate::process::reserve_startup_stdio;
+        static __BLOOD_STARTUP_STDIO: extern "C" fn() = $crate::process::init_native_program;
 
         // SAFETY: The converter invokes this once at the binary root. The C
         // startup object expects its sole main symbol to use this POSIX ABI.

@@ -1,0 +1,10 @@
+namespace probe;
+
+pub fn main() -> u8 needs { std.sys.Stdio } {
+    let original = "  ÉCOLE Straße Σίσυφος İSTANBUL 🙂  "
+    let clean = std.text.trim(original)
+    let lower = std.text.lower(clean)
+    let upper = std.text.upper(clean)
+    std.sys.Stdio.write_out("lower=$lower\nupper=$upper\n") ?? return 1u8
+    41u8
+}

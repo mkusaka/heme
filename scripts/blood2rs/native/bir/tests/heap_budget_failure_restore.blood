@@ -1,0 +1,28 @@
+namespace probe;
+
+@derive(Copy)
+struct Retry { code: u8 }
+
+@inline(never)
+fn first(left: str, right: str) -> u8 {
+    let joined = std.text.concat(left, right)
+    joined.byte(0)
+}
+
+@inline(never)
+@budget(max_heap_allocs: 0, runtime: true)
+fn limited(grow: bool, left: str, right: str) -> u8 fails { Retry } {
+    if grow { return first(left, right) }
+    fail Retry { code: 17u8 }
+}
+
+pub fn main() -> u8 needs { std.sys.Env } {
+    let grow = std.sys.Env.arg(0u64) is .Some
+    let left = "left text that cannot fit in inline storage"
+    let right = "right text that cannot fit in inline storage"
+    let before = std.perf.heap_allocs()
+    let code = try { limited(grow, left, right)? } catch { Retry { code } => code }
+    let head = first(left, right)
+    let after = std.perf.heap_allocs()
+    if code == 17u8 && head == 108u8 && after - before == 1u64 { 61u8 } else { 9u8 }
+}

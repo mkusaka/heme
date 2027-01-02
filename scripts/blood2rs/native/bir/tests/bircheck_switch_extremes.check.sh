@@ -1,5 +1,8 @@
-# Require checked BIR switches to exercise real Rust literal patterns.
-grep -Eq -- '^[[:space:]]+-128i8 => [0-9]+,$' rust/*.rs
-grep -Eq -- '^[[:space:]]+-9223372036854775808i64 => [0-9]+,$' rust/*.rs
-grep -Eq -- '^[[:space:]]+18446744073709551615u64 => [0-9]+,$' rust/*.rs
+# The acyclic switches retain checked Rust literal patterns and exit directly to their targets.
+frame_shape narrow 0
+frame_shape signed 0
+frame_shape unsigned 0
+grep -Eq -- "^[[:space:]]+-128i8 => break 'bb[0-9]+,\$" rust/*.rs
+grep -Eq -- "^[[:space:]]+-9223372036854775808i64 => break 'bb[0-9]+,\$" rust/*.rs
+grep -Eq -- "^[[:space:]]+18446744073709551615u64 => break 'bb[0-9]+,\$" rust/*.rs
 [[ $rs_rc == 37 ]]

@@ -9,9 +9,28 @@ priv fn rust_bir_unwind_tls() -> str {
 }
 
 priv fn rust_bir_unwind_program_inst(mut out: str, mode: compiler.RtMode, c: RustBirPlaceCtx, op: compiler.BirOp) -> bool fails { HostRefusal } {
-    if !(op is .UnwindBegin | .UnwindEnd | .InterruptTake) { return false }
+    if !rust_bir_check_unwind_operand(c.types, c.f.reg_types, op, c.site)? { return false }
     if !(mode is .Program) { fail HostRefusal { text: "${c.site}: unwind operation requires the shared program TLS layout" } }
     rust_bir_unwind_inst(mut out, op, rust_bir_unwind_tls(), c.f.signal_safe)
+}
+
+priv fn rust_bir_check_unwind_operand(types: Vec<compiler.BirTypeNode>, regs: Vec<u32>, op: compiler.BirOp, site: str) -> bool fails { HostRefusal } {
+    let (reg, boolean) = match op {
+        .UnwindBegin { dst } => (dst, false)
+        .UnwindEnd { prev } => (prev, false)
+        .InterruptTake { dst } => (dst, true)
+        _ => return false
+    }
+    if reg.to_u64() >= regs.len() || regs[reg.to_u64()].to_u64() >= types.len() {
+        fail HostRefusal { text: "$site: ${compiler.bir_op_name(op)} has no checked register type for r$reg" }
+    }
+    let node = types[regs[reg.to_u64()].to_u64()]
+    if boolean {
+        if !(node is .Bool) { fail HostRefusal { text: "$site: InterruptTake requires a bool destination" } }
+    } else if !(node is .Scalar { scalar: .I32 }) {
+        fail HostRefusal { text: "$site: ${compiler.bir_op_name(op)} requires a signed i32 mask token" }
+    }
+    true
 }
 
 priv fn rust_bir_unwind_inst(mut out: str, op: compiler.BirOp, tls: str, signal_safe: bool) -> bool {

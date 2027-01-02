@@ -1,0 +1,18 @@
+namespace probe;
+
+@align(32)
+struct Aligned { first: u8, second: u8 }
+
+pub fn main() -> u8 {
+    let cell = std.Box.new(())
+    if cell.is_empty() || cell.view_of().len() != 1 { return 1 }
+    std.Box.take(mut cell)
+    if !cell.is_empty() { return 2 }
+    std.Box.set(mut cell, ())
+    std.Box.into_inner(move cell)
+
+    let wide = std.Box.new(Aligned { first: (41u8).black_box(), second: 59u8 })
+    if wide.view().first != 41u8 { return 3 }
+    let fields = std.Box.into_inner(move wide)
+    fields.first + fields.second
+}

@@ -1,0 +1,10 @@
+namespace probe;
+
+@inline(never)
+fn invoke(body: |u64| -> u8) -> u8 { body(std.u64.black_box(22u64)) }
+
+pub fn main() -> u8 {
+    let text = std.text.concat("the first half ends;", "a longer second half follows")
+    let result = invoke(|index: u64| -> u8 { text.byte(index) })
+    result + text.len().to_u8()
+}

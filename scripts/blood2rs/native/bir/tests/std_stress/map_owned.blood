@@ -1,0 +1,16 @@
+namespace probe;
+
+pub fn main() -> u8 {
+    let records: Map<str, Vec<u64>> = Map.with_capacity(1)
+    for i in 0..(512u64).black_box() {
+        let key = "record-$i-owns-a-long-key"
+        let data: Vec<u64> = [i, i + 1, i + 2]
+        let _ = records.insert(move key, move data)
+    }
+    for i in 0..512u64 {
+        let key = "record-$i-owns-a-long-key"
+        let data = records.get_cloned(key) ?? return 1u8
+        if data.len() != 3u64 || data[0] + data[2] != 2 * i + 2 { return 2u8 }
+    }
+    32u8
+}

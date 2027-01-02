@@ -1,0 +1,14 @@
+namespace probe;
+
+pub fn main() -> u8 needs { std.sys.Stdio } {
+    let a = (0.1f64).black_box()
+    let b = (0.1f32).black_box()
+    let s = 0.0f64
+    let t = 0.0f32
+    for i in 0..(4096u64).black_box() {
+        s = s + a
+        t = t + b
+    }
+    std.sys.Stdio.write_out("wide=$s narrow=$t\n") ?? return 1u8
+    if s > 409.59f64 && s < 409.61f64 && t > 409.5f32 && t < 409.7f32 { 44u8 } else { 2u8 }
+}

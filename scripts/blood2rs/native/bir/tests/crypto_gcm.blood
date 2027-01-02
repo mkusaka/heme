@@ -1,0 +1,22 @@
+namespace probe;
+
+pub fn main() -> u8 {
+    let key: [u8; 16] = [0u8; 16]
+    let nonce: [u8; 12] = [0u8; 12]
+    let plain: [u8; 16] = [0u8; 16]
+    let out: [u8; 32] = [0u8; 32]
+    let expected: [u8; 32] = [
+        0x03u8, 0x88u8, 0xdau8, 0xceu8, 0x60u8, 0xb6u8, 0xa3u8, 0x92u8,
+        0xf3u8, 0x28u8, 0xc2u8, 0xb9u8, 0x71u8, 0xb2u8, 0xfeu8, 0x78u8,
+        0xabu8, 0x6eu8, 0x47u8, 0xd4u8, 0x2cu8, 0xecu8, 0x13u8, 0xbdu8,
+        0xf5u8, 0x3au8, 0x67u8, 0xb2u8, 0x12u8, 0x57u8, 0xbdu8, 0xdfu8,
+    ]
+    try {
+        let expanded = std.crypto.AesGcmKey.new(key)?
+        expanded.seal_into(nonce, plain[0..0], plain, mut out)?
+    } catch { _ => return 1u8 }
+    for i in 0u64..32u64 {
+        if out[i] != expected[i] { return 2u8 }
+    }
+    48u8
+}

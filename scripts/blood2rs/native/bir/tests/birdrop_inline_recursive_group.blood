@@ -1,0 +1,20 @@
+namespace probe;
+
+enum Tree { Nil, Node { node: Record } }
+struct Record { head: u8, data: [u64; 4], left: Tree, right: Tree }
+
+@inline(never)
+fn make(depth: u32) -> Tree {
+    if depth == 0 { return .Nil }
+    let empty_left: Tree = .Nil
+    let empty_right: Tree = .Nil
+    let leaf: Tree = .Node { node: Record { head: 1u8, data: [0u64; 4], left: move empty_left, right: move empty_right } }
+    let tail = make(depth - 1)
+    .Node { node: Record { head: 79u8, data: [1u64; 4], left: move leaf, right: move tail } }
+}
+
+pub fn main() -> u8 {
+    let tree = make(132)
+    let _ = move tree
+    79u8
+}
