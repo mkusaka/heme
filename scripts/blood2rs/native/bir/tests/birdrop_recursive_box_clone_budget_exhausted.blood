@@ -1,0 +1,27 @@
+namespace probe;
+
+struct Link { next: Option<std.Box<Link>> }
+
+@inline(never)
+fn make(n: u64) -> std.Box<Link> {
+    if n == 0u64 { return std.Box.new(Link { next: .None }) }
+    let saved = make(n - 1u64)
+    std.Box.new(Link { next: .Some(move saved) })
+}
+
+@inline(never)
+@budget(max_heap_allocs: 2, runtime: true)
+fn clone_limited(source: std.Box<Link>) -> std.Box<Link> {
+    source.clone()
+}
+
+pub fn main() -> u8 {
+    let origin = make((2u64).black_box())
+    let before = std.perf.heap_allocs()
+    let retained = clone_limited(origin)
+    if std.perf.heap_allocs() - before != 3u64 { return 1u8 }
+    let _ = move origin
+    let .Some(first) = retained.view().next else { return 2u8 }
+    let .Some(last) = first.view().next else { return 3u8 }
+    if last.view().next is .None { 110u8 } else { 4u8 }
+}
