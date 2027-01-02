@@ -36,7 +36,10 @@ priv fn rust_bir_direct_call(mut work: RustBirWork, prog: blood.query.ClosedBund
     let header = rust_bir_callee_header(mut work, target, row, ctx.site)?
     if args.len() != header.params.len() { fail HostRefusal { text: "${ctx.site}: contradictory linked call parameter count" } }
     let text = "$name("
-    for i in 0..args.len() { text.push("${rust_bir_arg(ctx, args[i], target.unit.types, header.params[i])?}, ") }
+    for i in 0..args.len() {
+        let p = header.params[i]
+        text.push("${rust_bir_linked_arg(mut work, prog, ctx, args[i], target.unit.types, p.ty, p.convention)?}, ")
+    }
     if header.caller_site { text.push("${rust_bir_quote(ctx.u.blame)}, ${compiler.origin_id(ctx.origin)}i32, ") }
     text.push(")")
     text

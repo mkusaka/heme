@@ -171,7 +171,7 @@ priv fn rust_bir_arg(ctx: RustBirPlaceCtx, a: compiler.BirCallArg, formal_types:
     rust_bir_arg_sig(ctx, a, formal_types, formal.ty, formal.convention)?
 }
 
-priv fn rust_bir_arg_sig(ctx: RustBirPlaceCtx, a: compiler.BirCallArg, formal_types: Vec<compiler.BirTypeNode>, formal_ty: u32, formal_convention: compiler.ParamConvention) -> str fails { HostRefusal } {
+priv fn rust_bir_arg_sig(ctx: RustBirPlaceCtx, a: compiler.BirCallArg, formal_types: Vec<compiler.BirTypeNode>, formal_ty: u32, formal_convention: compiler.ParamConvention, plans: Vec<RustBirPlaceCow> = []) -> str fails { HostRefusal } {
     let site = ctx.site
     let types = ctx.types
     let (ptr, ty, convention) = match a {
@@ -179,7 +179,7 @@ priv fn rust_bir_arg_sig(ctx: RustBirPlaceCtx, a: compiler.BirCallArg, formal_ty
             fail HostRefusal { text: "$site: call argument storage contradicts its convention" }
         .ByValue { reg, convention } => ("r$reg.ptr()", ctx.f.reg_types[reg.to_u64()], convention)
         .ByPlace { place, convention } => {
-            let (ptr, ty) = if convention is .Read { rust_bir_read_place(ctx, place)? } else { rust_bir_place(ctx, place)? }
+            let (ptr, ty) = if convention is .Read { rust_bir_read_place(ctx, place)? } else { rust_bir_place_with_cow(ctx, place, plans)? }
             (ptr, ty, convention)
         }
     }
@@ -226,7 +226,7 @@ priv fn rust_bir_plain(ctx: RustBirPlaceCtx, ty: u32, effect: str) fails { HostR
     }
 }
 
-priv fn rust_bir_places_inst(mut out: str, ctx: RustBirPlaceCtx, op: compiler.BirOp) -> bool fails { HostRefusal } {
+priv fn rust_bir_places_inst(mut out: str, ctx: RustBirPlaceCtx, op: compiler.BirOp, plans: Vec<RustBirPlaceCow> = []) -> bool fails { HostRefusal } {
     let site = ctx.site
     let types = ctx.types
     let f = ctx.f
@@ -241,7 +241,7 @@ priv fn rust_bir_places_inst(mut out: str, ctx: RustBirPlaceCtx, op: compiler.Bi
             (dst, rust_bir_read_address(ptr, types[ty.to_u64()]))
         }
         .StorePlace { place, src } => {
-            let (ptr, ty) = rust_bir_place(ctx, place)?
+            let (ptr, ty) = rust_bir_place_with_cow(ctx, place, plans)?
             rust_bir_plain_place(ctx, place, ty, "unannotated store")?
             out.push("            $ptr.write(${rust_bir_reg(src)});\n")
             return true
@@ -258,8 +258,8 @@ priv fn rust_bir_places_inst(mut out: str, ctx: RustBirPlaceCtx, op: compiler.Bi
             }
         }
         .SwapPlaces { a, b } => {
-            let (left, ty) = rust_bir_place(ctx, a)?
-            let (right, _) = rust_bir_place(ctx, b)?
+            let (left, ty) = rust_bir_place_with_cow(ctx, a, plans)?
+            let (right, _) = rust_bir_place_with_cow(ctx, b, plans)?
             let swap = if types[ty.to_u64()] is .Bool { "swap_bool" } else { "swap" }
             out.push("            $left.$swap($right);\n")
             return true
