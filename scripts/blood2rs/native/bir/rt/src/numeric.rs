@@ -24,7 +24,11 @@ pub fn half_truncate(x: f64) -> u16 {
     let exp = ((bits >> 52) & 0x7ff) as i32;
     let frac = bits & ((1u64 << 52) - 1);
     if exp == 0x7ff {
-        let payload = if frac == 0 { 0 } else { (frac >> 42) as u16 | 0x0200 };
+        let payload = if frac == 0 {
+            0
+        } else {
+            (frac >> 42) as u16 | 0x0200
+        };
         return sign | 0x7c00 | payload;
     }
     let e = exp - 1023;
@@ -34,7 +38,11 @@ pub fn half_truncate(x: f64) -> u16 {
     if e > 15 {
         return sign | 0x7c00;
     }
-    let (bias, shift) = if e < -14 { (0, 28 - e) } else { (((e + 14) as u16) << 10, 42) };
+    let (bias, shift) = if e < -14 {
+        (0, 28 - e)
+    } else {
+        (((e + 14) as u16) << 10, 42)
+    };
     let sig = (1u64 << 52) | frac;
     let integral = sig >> shift;
     let midpoint = 1u64 << (shift - 1);
@@ -52,7 +60,11 @@ mod tests {
     #[test]
     fn binary16_round_trip_quiets_only_signaling_nans() {
         for bits in 0..=u16::MAX {
-            let expected = if bits & 0x7fff > 0x7c00 { bits | 0x200 } else { bits };
+            let expected = if bits & 0x7fff > 0x7c00 {
+                bits | 0x200
+            } else {
+                bits
+            };
             assert_eq!(half_truncate(half_extend(bits)), expected, "{bits:04x}");
         }
     }

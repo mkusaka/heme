@@ -35,3 +35,31 @@ priv fn rust_bir_math_unary(scalar: compiler.BirScalar, op: compiler.BirMathOp, 
     if scalar is .F16 { "rt::numeric::half_truncate(rt::numeric::half_extend($x).$method())" }
     else { "$x.$method()" }
 }
+
+priv fn rust_bir_numeric_unary(u: RustBirUnit, origin: Option<u32>, op: compiler.BirUnaryOp, x: str, ty: str, node: compiler.BirTypeNode) -> str {
+    match op {
+        .IntNegChecked => "$x.checked_neg().unwrap_or_else(|| ${rust_bir_trap(u, origin, .IntegerOverflow)})"
+        .IntNegNoWrap | .IntNegWrap => "$x.wrapping_neg()"
+        .FloatNeg => if node is .Scalar { scalar: .F16 } { "$x ^ 0x8000" } else { "-$x" }
+        .BoolNot | .BitNot => "!$x"
+        .LeadingZeros => "$x.leading_zeros() as $ty"
+        .TrailingZeros => "$x.trailing_zeros() as $ty"
+        .PopCount => "$x.count_ones() as $ty"
+        .SwapBytes => "$x.swap_bytes()"
+    }
+}
+
+priv fn rust_bir_numeric_binary(u: RustBirUnit, origin: Option<u32>, op: compiler.BirBinOp, l: str, r: str, ty: compiler.BirTypeNode) -> str fails { HostRefusal } {
+    if !(ty is .Scalar { scalar: .F16 }) { return rust_bir_bin(u, origin, op, l, r, ty)? }
+    let a = "rt::numeric::half_extend($l)"
+    let b = "rt::numeric::half_extend($r)"
+    let value = rust_bir_bin(u, origin, op, a, b, .Scalar { scalar: .F64 })?
+    if compiler.is_comparison(op) { return value }
+    // Products/sums of two half operands are exact in double. For division the input
+    // significands have at most 11 bits, so an inexact ratio is separated from a half
+    // rounding breakpoint by more than the error in binary64 division.
+    match op {
+        .FloatAdd | .FloatSub | .FloatMul | .FloatDiv | .FloatRem => "rt::numeric::half_truncate($value)"
+        _ => fail HostRefusal { text: "${rust_bir_site(u, origin)}: non-floating Binary on a half register" }
+    }
+}

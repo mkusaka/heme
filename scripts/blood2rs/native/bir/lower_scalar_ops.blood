@@ -80,22 +80,12 @@ priv fn rust_bir_scalar_inst(types: Vec<compiler.BirTypeNode>, f: compiler.BirFu
         }))
         .Binary { dst, op, operand_ty, lhs, rhs } => {
             let ty = types[operand_ty.to_u64()]
-            if ty is .Scalar { scalar: .F16 } { fail HostRefusal { text: "$site: binary16 Binary has no scalar representation rule" } }
-            .Some((dst, rust_bir_bin(u, inst.origin, op, rust_bir_reg(lhs), rust_bir_reg(rhs), ty)?))
+            .Some((dst, rust_bir_numeric_binary(u, inst.origin, op, rust_bir_reg(lhs), rust_bir_reg(rhs), ty)?))
         }
         .Unary { dst, op, src } => {
             let x = rust_bir_reg(src)
             let ty = rust_bir_type(types, f.reg_types[dst.to_u64()], site)?
-            .Some((dst, match op {
-                .IntNegChecked => "$x.checked_neg().unwrap_or_else(|| ${rust_bir_trap(u, inst.origin, .IntegerOverflow)})"
-                .IntNegNoWrap | .IntNegWrap => "$x.wrapping_neg()"
-                .FloatNeg => if types[f.reg_types[dst.to_u64()].to_u64()] is .Scalar { scalar: .F16 } { "$x ^ 0x8000" } else { "-$x" }
-                .BoolNot | .BitNot => "!$x"
-                .LeadingZeros => "$x.leading_zeros() as $ty"
-                .TrailingZeros => "$x.trailing_zeros() as $ty"
-                .PopCount => "$x.count_ones() as $ty"
-                .SwapBytes => "$x.swap_bytes()"
-            }))
+            .Some((dst, rust_bir_numeric_unary(u, inst.origin, op, x, ty, types[f.reg_types[dst.to_u64()].to_u64()])))
         }
         .Cast { dst, src_ty, dst_ty, kind, src } => {
             if f.reg_types[src.to_u64()] != src_ty || f.reg_types[dst.to_u64()] != dst_ty {

@@ -69,6 +69,16 @@ grep -F 'Rust program for probe.main' rust-build-failed.log
 [[ -z $(find rust-build-failed -mindepth 1 -print -quit) ]]
 fixture arithmetic
 paired arithmetic 45
+fixture numeric_values
+paired numeric_values 17
+fixture array_values
+paired array_values 27
+fixture lane_values
+paired lane_values 19
+fixture lane_operations
+paired lane_operations 23
+fixture lane_bounds
+paired lane_bounds 101
 fixture generic
 paired generic 7
 "$here/inventory.sh" "$bir" "$PWD/bir-db" '' coverage fragment > inventory.log 2>&1 || { tail -80 inventory.log; exit 1; }
