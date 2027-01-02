@@ -5,6 +5,13 @@ use core::ffi::{c_char, c_int, c_void};
 #[cfg(unix)]
 use std::io::{self, Write};
 
+#[cfg(any(target_vendor = "apple", target_os = "linux", target_os = "android"))]
+#[path = "process_stdio.rs"]
+mod stdio;
+#[cfg(any(target_vendor = "apple", target_os = "linux", target_os = "android"))]
+#[doc(hidden)]
+pub use stdio::reserve_startup_stdio;
+
 #[cfg(unix)]
 unsafe extern "C" {
     fn _exit(status: c_int) -> !;
@@ -27,6 +34,17 @@ unsafe extern "C" {
 #[macro_export]
 macro_rules! native_program_entry {
     ($run:path) => {
+        // SAFETY: A default-priority constructor has the C void ABI and lives
+        // in the platform's startup section, never in a BIR fragment or library.
+        #[cfg(any(target_vendor = "apple", target_os = "linux", target_os = "android"))]
+        #[cfg_attr(
+            target_vendor = "apple",
+            unsafe(link_section = "__DATA,__mod_init_func")
+        )]
+        #[cfg_attr(not(target_vendor = "apple"), unsafe(link_section = ".init_array"))]
+        #[used]
+        static __BLOOD_STARTUP_STDIO: extern "C" fn() = $crate::process::reserve_startup_stdio;
+
         // SAFETY: The converter invokes this once at the binary root. The C
         // startup object expects its sole main symbol to use this POSIX ABI.
         #[unsafe(export_name = "main")]
