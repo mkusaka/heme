@@ -38,6 +38,8 @@ Set `BLOOD_B2R_TEST_BUILD=/absolute/path/to/build-test-report.sh` and run the pa
 
 The Report dispatcher supports plain POSIX native cases, not seed, tape, fiber or source-update modes. Named failures use checked tags and the native termination protocol, including for owning payloads. Lowered Skip checks write the native exclusive marker; if the marker cannot be committed, the original assertion path remains. `tests_report.sh OFFICIAL_BLOOD BLOOD_BIR PINNED_STD_SOURCE NEW_SCRATCH` checks matching receipts, cohort dispatch and fallback, and refusal even when native verdicts are available.
 
+Run `bash tests_report_modes.sh` with those same four arguments to check that unsupported seed and seed-range tests refuse before invoking the Rust build helper.
+
 Compare retained reports with:
 
 ```sh
