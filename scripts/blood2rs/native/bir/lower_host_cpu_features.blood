@@ -1,8 +1,14 @@
 /// Lower the native target-mask CPU query without changing the target ISA of a Rust frame.
 namespace compiler;
 
+/// One toolchain profile for the close. The SIMD ISA is the native baseline,
+/// before any per-function feature override.
 @derive(Copy)
-pub struct RustBirHostTarget { pub crc: RustBirIeeeMode, pub cpu_allowed: u16 }
+pub struct RustBirHostTarget {
+    pub crc: RustBirIeeeMode,
+    pub cpu_allowed: u16,
+    pub simd_isa: SimdIsa,
+}
 
 namespace blood.drive;
 

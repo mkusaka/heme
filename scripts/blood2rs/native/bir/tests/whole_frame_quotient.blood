@@ -1,0 +1,50 @@
+namespace probe;
+
+@inline(never)
+fn nested_scan(rows: u64, cols: u64, salt: u64) -> u64 {
+    let acc = salt
+    for row in 0u64..rows {
+        if row & 7u64 == 0u64 { continue }
+        let subtotal = 0u64
+        for col in 0u64..cols {
+            let mask = row.wrapping_mul(17u64) ^ col.wrapping_mul(31u64) ^ salt
+            if mask & 15u64 == 0u64 { continue }
+            if mask & 63u64 == 1u64 { break }
+            if mask & 8u64 == 0u64 {
+                subtotal = subtotal.wrapping_add(mask ^ row)
+            } else if mask & 4u64 == 0u64 {
+                subtotal = subtotal.wrapping_sub(mask ^ col)
+            } else {
+                subtotal = subtotal ^ mask
+            }
+        }
+        if subtotal & 31u64 == 1u64 { break }
+        if subtotal & 15u64 != 0u64 {
+            acc = acc.wrapping_add(subtotal)
+        } else {
+            acc = acc.wrapping_sub(subtotal ^ row)
+        }
+    }
+    for tail in 0u64..rows {
+        let k = tail.wrapping_mul(17u64) ^ acc
+        if k & 3u64 == 1u64 { continue }
+        if k & 7u64 == 7u64 {
+            acc = acc.wrapping_sub(k)
+        } else if k & 3u64 == 3u64 {
+            acc = acc.wrapping_add(k ^ tail)
+        } else {
+            acc = acc ^ k
+        }
+        if k & 63u64 == 27u64 {
+            acc = acc ^ tail
+        } else if k & 31u64 == 3u64 {
+            acc = acc.wrapping_add(1u64)
+        }
+        if k & 1023u64 == 17u64 { break }
+    }
+    acc
+}
+
+pub fn main() -> u8 {
+    nested_scan(127u64, 91u64, 27u64).to_u8()
+}

@@ -45,7 +45,7 @@ Each case lists one literal argument per line in `args`. A zero-byte file denote
 ## Converter routes
 
 Set the reader and runtime environment variables described in the
-[native converter guide](../README.md#original-source-command). Build the
+[native converter guide](../README.md#alternate-sourcefacts-route). Build the
 BIR executable using the [checked BIR guide](../bir/README.md). The scheduler
 uses a separate `heavy` slot per fixture, so do not wrap it in `heavy` again.
 Each result directory must be fresh.

@@ -1,0 +1,18 @@
+namespace probe.padding;
+
+@derive(Copy)
+@repr(C)
+struct Padded { lo: u8, hi: u64 }
+
+@inline(never)
+fn read(value: Padded) -> u8 { value.lo + value.hi.to_u8() }
+
+@inline(never)
+fn run(f: || -> ()) { f() }
+
+test "report audit still rejects a capture with internal padding" {
+    let data = Padded { lo: (5u8).black_box(), hi: (16u64).black_box() }
+    let total = 0u8
+    run(|| -> () { total = read(data) })
+    assert total == 21u8
+}

@@ -1,0 +1,12 @@
+namespace probe;
+
+@inline(never)
+fn byte_at(text: str, index: u64) -> u8 {
+    text.byte(index)
+}
+
+pub fn main() -> u8 {
+    let text = if (1u64).black_box() == 1 { "words" } else { "a different text" }
+    if byte_at(text, 4) != 's' { return 2 }
+    byte_at(text, (5u64).black_box())
+}

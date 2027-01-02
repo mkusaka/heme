@@ -1,0 +1,21 @@
+namespace probe.drain;
+
+@inline(never)
+fn heap_word(prefix: str) -> str {
+    std.text.concat(prefix, "-a-drained-value-past-inline-capacity")
+}
+
+@inline(never)
+fn first(move words: Vec<str>) -> str {
+    for word in move words {
+        return move word
+    }
+    ""
+}
+
+test "owned drain returns its head and releases its tail" {
+    let heading = heap_word("heading")
+    let words = std.Vec.filled<str>((3u64).black_box(), move heading)
+    let retained = first(move words)
+    assert retained == "heading-a-drained-value-past-inline-capacity"
+}

@@ -21,6 +21,14 @@ priv fn rust_bir_frame_link_range(mut out: str, order: Vec<u64>, bodies: Vec<str
 
 priv fn rust_bir_frame_link(mut out: str, plan: RustBirFramePlan, bodies: Vec<str>) {
     let order = plan.order
+    if plan.opens.len() != 0u64 {
+        for i in 0..order.len() {
+            if plan.closes[i] { out.push("    }\n") }
+            for target in plan.opens[i] { out.push("    'bb$target: {\n") }
+            out.push(bodies[order[i]])
+        }
+        return
+    }
     if plan.header is .Some(head) {
         let split = 0u64
         while order[split] != head.to_u64() { split += 1u64 }
@@ -44,6 +52,7 @@ priv fn rust_bir_frame_block_end(mut out: str, dispatch: bool, many: bool) {
 
 priv fn rust_bir_frame_target(target: u32, edges: RustBirFrameEdge, owners: Vec<u64>) -> str {
     if edges.dispatch { "$target" }
+    else if rust_bir_nested_target(target, edges, owners) is .Some(jump) { jump }
     else if edges.back is .Some(head) && target == head { "continue 'blood_loop" }
     else if edges.span_id is .Some(id) && (target.to_u64() >= owners.len() || owners[target.to_u64()] != id) {
         if edges.dispatch_exit { "{ bb = $target; break 'blood_loop; }" }

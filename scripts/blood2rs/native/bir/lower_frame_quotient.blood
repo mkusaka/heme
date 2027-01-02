@@ -52,18 +52,28 @@ priv fn rust_bir_checked_frame_plan(f: compiler.BirFunction) -> (RustBirFramePla
     let whole = rust_bir_frame_plan(f)
     if whole.order.len() != 0u64 { return (move whole, RustBirRegions {}) }
     let regions = rust_bir_dispatch_regions(f)
-    if f.blocks.len() > RUST_BIR_FORWARD_LIMIT { return (move whole, move regions) }
+    if f.blocks.len() > RUST_BIR_FORWARD_LIMIT {
+        let quotient = rust_bir_whole_quotient(f, regions)
+        return (move quotient, move regions)
+    }
     let quotient = rust_bir_region_quotient(f, regions)
     if quotient.order.len() != 0u64 { (move quotient, move regions) }
     else { (move whole, RustBirRegions {}) }
 }
 
-/// Keep the inner region as one lexical body when placing its representative
-/// in the outer acyclic order. The final Rust is still emitted only once.
+/// Place each proved region at its representative in the frame's acyclic order.
+/// A child already stitched into its parent must not be stitched again.
 priv fn rust_bir_stitch_region(mut bodies: Vec<str>, regions: RustBirRegions) {
-    if regions.groups.len() != 1u64 { return }
-    let span = regions.groups[0]
-    let body = ""
-    rust_bir_region_link(mut body, span, bodies, false)
-    bodies[span.order[0]] = move body
+    for span in regions.outer_groups {
+        let body = ""
+        rust_bir_nested_link(mut body, regions, span, bodies, false)
+        bodies[span.order[0]] = move body
+    }
+    for span in regions.groups {
+        let head = span.order[0]
+        if rust_bir_outer_region(regions, head) is .Some { continue }
+        let body = ""
+        rust_bir_region_link(mut body, span, bodies, false)
+        bodies[head] = move body
+    }
 }
