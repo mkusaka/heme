@@ -20,7 +20,10 @@ priv fn rust_bir_str_push(mut work: RustBirWork, prog: blood.query.ClosedBundle,
     let push = rust_bir_text_product(mut work, prog, c, "std.rt.str_push_bytes", [.Word, .Word, .Word, .Word])?
     let parts = rust_bir_text_reg(c, src)?
     let site = rust_bir_sequence_runtime_site(mut work, prog, c)?
-    let append = "let bytes = $parts; if bytes.len != 0 { home.write($push(home.expose_address(), bytes.data.expose_address(), bytes.len, $site)); }"
+    // LLVM keeps the heap fast path in the caller and uses memmove even if the
+    // source could alias. The slow helper receives a copy of the destination so
+    // an inline source view still points at the original bytes during the call.
+    let append = "let bytes = $parts; if bytes.len != 0 { let dest = home.read(); if (dest.cap as i64) > 0 && !dest.data.as_raw().is_null() && dest.len_word <= dest.cap && bytes.len <= dest.cap - dest.len_word { rt::memory::move_bytes(dest.data.expose_address(), dest.len_word, bytes.data.expose_address(), 0, bytes.len); home.set_len(dest.len_word + bytes.len); } else { let saved = rt::Slot::with(dest); home.write($push(saved.ptr().expose_address(), bytes.data.expose_address(), bytes.len, $site)); } }"
     let sty = c.f.reg_types[src.to_u64()]
     let simple = "{ let home = $ptr; $append }"
     if !(c.types[sty.to_u64()] is .Str) || rust_bir_static_header(c.f, src) { return simple }
@@ -34,7 +37,7 @@ priv fn rust_bir_str_push(mut work: RustBirWork, prog: blood.query.ClosedBundle,
     let moved = rust_bir_clear_header_reg(c, own, src)
     let empty_tag = compiler.SSO_TAG_BASE << compiler.SSO_TAG_SHIFT
     let ceil = std.rt.SSO_CEIL
-    "{ let home = $ptr; let dest = home.read(); let value = ${rust_bir_reg(src)}; if ((dest.len_word | dest.cap) == 0 || dest.cap == ${empty_tag}u64) && ((value.cap as i64) < (${ceil}u64 as i64) || (value.cap as i64) >= 0) { home.write(value); } else { $append $drop } $moved }"
+    "{ let home = $ptr; let dest = home.read(); let value = ${rust_bir_reg(src)}; if ((dest.len_word | dest.cap) == 0 || dest.cap == ${empty_tag}u64) && ((value.cap as i64) < (${ceil}u64 as i64) || (value.cap as i64) >= 0) { home.write(value); } else { $append if (value.cap as i64) > 0 { $drop } } $moved }"
 }
 
 priv fn rust_bir_buf_into_str(mut work: RustBirWork, prog: blood.query.ClosedBundle, c: RustBirPlaceCtx, src: u32, len: u32, bounds: compiler.Bounds, at: compiler.InstPosition) -> str fails { HostRefusal } {

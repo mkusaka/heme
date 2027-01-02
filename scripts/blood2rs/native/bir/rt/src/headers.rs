@@ -90,6 +90,12 @@ impl Str {
 }
 
 impl P<Str> {
+    /// Updates only the length word of a checked non-inline string header.
+    pub fn set_len(self, len: u64) {
+        self.project::<u64>(std::mem::offset_of!(Str, len_word))
+            .write(len);
+    }
+
     pub fn borrow_text(
         self,
         sso_ceil: u64,
@@ -176,6 +182,23 @@ mod tests {
         assert_eq!(b.data.as_raw(), data.as_raw());
         assert_eq!(b.len, 1);
         assert_eq!(b.cap, 4);
+    }
+
+    #[test]
+    fn heap_text_tail_move_keeps_the_address_and_capacity() {
+        let bytes = Slot::with(*b"abcdef__");
+        let data = bytes.ptr().project::<u8>(0);
+        let home = Slot::with(Str {
+            data,
+            len_word: 3,
+            cap: 8,
+        });
+        crate::memory::move_bytes(data.expose_address(), 3, data.expose_address(), 1, 4);
+        home.ptr().set_len(7);
+        let header = home.ptr().read();
+        assert_eq!(bytes.ptr().read(), *b"abcbcde_");
+        assert_eq!(header.data.as_raw(), data.as_raw());
+        assert_eq!((header.len_word, header.cap), (7, 8));
     }
 
     #[test]
