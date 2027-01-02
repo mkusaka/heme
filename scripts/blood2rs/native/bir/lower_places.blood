@@ -114,17 +114,17 @@ priv fn rust_bir_place_address(ctx: RustBirPlaceCtx, place: compiler.BirPlace, a
             }
             .Field { field_idx, field_ty } | .UnionField { field_idx, field_ty } => {
                 let l = ctx.layout ?? fail HostRefusal { text: "${ctx.site}: missing physical field layout" }
-                let fields = l.shapes[ty.to_u64()].fields
-                if field_idx >= fields.len() { fail HostRefusal { text: "${ctx.site}: missing physical field $field_idx" } }
-                let offset = fields[field_idx] ?? fail HostRefusal { text: "${ctx.site}: missing physical field offset $field_idx" }
-                ptr.push(".project::<${rust_bir_place_type(ctx, field_ty)?}>($offset)")
+                let shape: view RustBirPlaceShape = l.shapes[ty.to_u64()]
+                if field_idx >= shape.fields.len() { fail HostRefusal { text: "${ctx.site}: missing physical field $field_idx" } }
+                let offset = shape.fields[field_idx] ?? fail HostRefusal { text: "${ctx.site}: missing physical field offset $field_idx" }
+                ptr.push(".project::<${rust_bir_relocated_place_type(l, field_ty, ctx.site)?}>($offset)")
                 ty = field_ty
             }
             .Variant { variant_idx, field_idx, field_ty } => {
                 let l = ctx.layout ?? fail HostRefusal { text: "${ctx.site}: missing physical variant layout" }
-                let shape = l.shapes[ty.to_u64()]
+                let result = rust_bir_relocated_place_type(l, field_ty, ctx.site)?
                 let vi = variant_idx.to_u64()
-                let result = rust_bir_place_type(ctx, field_ty)?
+                let shape = l.shapes[ty.to_u64()]
                 if vi < shape.cells.len() && shape.cells[vi] is .Some(cell) {
                     ptr = rust_bir_cell_address(cell, field_idx, ptr, result, ctx.site)?
                 } else {
@@ -205,12 +205,14 @@ priv fn rust_bir_arg_sig(ctx: RustBirPlaceCtx, a: compiler.BirCallArg, formal_ty
     ptr
 }
 
+priv fn rust_bir_relocated_place_type(layout: RustBirPlaceLayout, ty: u32, site: str) -> str fails { HostRefusal } {
+    let id = layout.ids[ty.to_u64()]
+    if id == std.u32.MAX { fail HostRefusal { text: "$site: missing linked place type $ty" } }
+    "B2T$id"
+}
+
 priv fn rust_bir_place_type(ctx: RustBirPlaceCtx, ty: u32) -> str fails { HostRefusal } {
-    if ctx.layout is .Some(l) {
-        let id = l.ids[ty.to_u64()]
-        if id == std.u32.MAX { fail HostRefusal { text: "${ctx.site}: missing linked place type $ty" } }
-        return "B2T$id"
-    }
+    if ctx.layout is .Some(l) { return rust_bir_relocated_place_type(l, ty, ctx.site)? }
     rust_bir_type(ctx.types, ty, ctx.site)?
 }
 
