@@ -125,7 +125,7 @@ fn rust_bir_layout_witnesses(prog: blood.query.ClosedBundle, sources: Map<blood.
 priv fn rust_bir_layout_decls(mut out: str, mut data: RustBirLayouts) fails { HostRefusal } {
     let m = data.tables.module
     out.push("use std::mem::{MaybeUninit, align_of, size_of};\n\n")
-    out.push("#[repr(C)] #[derive(Clone, Copy)] struct FnStorage { code: rt::P<()>, env: rt::P<()> }\n\n")
+    out.push("type FnStorage = rt::calls::FnValue;\n\n")
     for row in 0..m.types.len() {
         let shape = compiler.type_layout(m, mut data.memo, row.to_u32()) ?? fail HostRefusal { text: "BIR layout type $row: missing target size/alignment" }
         let alias = match m.types[row] {

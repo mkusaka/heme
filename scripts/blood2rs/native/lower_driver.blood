@@ -5,7 +5,7 @@ namespace heme_b2r_native
 priv struct ConvertFault {reason:str}
 priv fn convert_fault(reason:str) -> ConvertFault {ConvertFault{reason:reason.clone()}}
 
-priv struct ConvertOptions {project:str,entry:str,out:str,build:bool=false}
+priv struct ConvertOptions {project:str,entry:str,out:str,build:bool=false,route:str="bir"}
 priv struct ConvertTool {path:str,image:str,digest:str}
 priv struct ConvertAnchor {file:str,start:u64,end:u64,display:str,kind:str,expected_id:Option<(u64,u64)>=.None}
 priv struct ConvertFacts {
@@ -23,6 +23,7 @@ priv fn read_convert_options(args:Vec<str>) -> Option<ConvertOptions> {
     if args.len()<2 || args[1].starts_with("-") {return .None}
     let opts=ConvertOptions{project:args[1].clone(),entry:"",out:""}
     let i=2u64
+    let explicit_route=false
     while i<args.len() {
         let arg=args[i]
         i+=1u64
@@ -30,6 +31,10 @@ priv fn read_convert_options(args:Vec<str>) -> Option<ConvertOptions> {
         if i==args.len() || args[i]=="" || args[i].starts_with("--") {return .None}
         if arg=="--entry" && opts.entry=="" {opts.entry=args[i].clone()}
         else if arg=="--out" && opts.out=="" {opts.out=args[i].clone()}
+        else if arg=="--route" && !explicit_route && (args[i]=="bir" || args[i]=="source") {
+            explicit_route=true
+            opts.route=args[i].clone()
+        }
         else {return .None}
         i+=1u64
     }
@@ -60,7 +65,7 @@ priv fn verify_convert_tool(tool:ConvertTool,moment:str) needs {std.sys.Fs} fail
     }
 }
 
-priv fn convert_child(tool:ConvertTool,cwd:str,args:Vec<str>,env:Option<Vec<str>>=.None) -> str needs {std.sys.Fs,std.sys.Process,std.sys.Stdio} fails {ConvertFault} {
+priv fn convert_child(tool:ConvertTool,cwd:str,args:Vec<str>,env:Option<Vec<str>>=.None,show_stdout:bool=false) -> str needs {std.sys.Fs,std.sys.Process,std.sys.Stdio} fails {ConvertFault} {
     verify_convert_tool(tool,"before invocation")?
     let cmd=std.sys.command(tool.path)
     cmd.cwd=cwd.clone()
@@ -69,7 +74,9 @@ priv fn convert_child(tool:ConvertTool,cwd:str,args:Vec<str>,env:Option<Vec<str>
     let result=std.sys.run_bytes(cmd,536870912u64) ?? fail convert_fault("cannot run ${tool.path}")
     verify_convert_tool(tool,"during invocation")?
     if result.truncated || result.timed_out || result.spawn is .Some(_) || !(result.status is .Code{code:0u8}) {
-        if (try std.bytes.to_str(result.stderr.view_of())).ok() is .Some(message) {std.sys.Stdio.eprintln(message)}
+        if show_stdout && result.stdout.len()!=0 && (try std.bytes.to_str(result.stdout.view_of())).ok() is .Some(output) {std.sys.Stdio.eprintln(output)}
+        if result.stderr.len()!=0 && (try std.bytes.to_str(result.stderr.view_of())).ok() is .Some(message) {std.sys.Stdio.eprintln(message)}
+        if result.truncated {fail convert_fault("process output exceeded the capture limit: ${tool.path}")}
         fail convert_fault("process refused: ${tool.path}")
     }
     std.bytes.to_str(result.stdout.view_of()) ?? fail convert_fault("non-UTF-8 output: ${tool.path}")
@@ -91,7 +98,8 @@ priv fn convert_copy_tree(src:str,dst:str,depth:u64) needs {std.sys.Fs} fails {C
             convert_copy_tree(from,to,depth+1u64)?
         }else if st.kind is .File {
             let copied=std.sys.Fs.copy_file(from,to) ?? fail convert_fault("cannot copy $from")
-            if copied!=st.len {fail convert_fault("source file changed during stage: $from")}
+            let after=std.sys.Fs.lstat(from) ?? fail convert_fault("source file disappeared during stage: $from")
+            if copied!=st.len || after!=st {fail convert_fault("source file changed during stage: $from")}
         }else{fail convert_fault("non-regular workspace input: $from")}
     }
 }
@@ -398,6 +406,9 @@ priv fn convert_project(options:ConvertOptions) -> u8 needs {std.sys.Fs,std.sys.
 }
 
 priv fn run_convert(args:Vec<str>) -> u8 needs {std.sys.Fs,std.sys.Process,std.sys.Env,std.sys.Stdio} {
-    let options=read_convert_options(args) ?? return invalid("usage: blood2rs convert PROJECT --entry NAME --out DIR [--build]")
-    try {convert_project(options)?}catch{ConvertFault{reason}=>invalid(reason)}
+    let options=read_convert_options(args) ?? return invalid("usage: blood2rs convert PROJECT --entry NAME --out DIR [--build] [--route bir|source]")
+    try {
+        if options.route=="bir" {return convert_bir_project(options)?}
+        convert_project(options)?
+    }catch{ConvertFault{reason}=>invalid(reason)}
 }

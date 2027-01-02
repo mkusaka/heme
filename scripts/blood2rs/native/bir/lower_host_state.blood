@@ -1,0 +1,79 @@
+/// Runtime cells shared with the native performance counters and budget state.
+namespace blood.drive;
+
+priv fn rust_bir_tls_word(slot: u8) -> Option<str> {
+    if slot == std.rt.STATE_HEAP_ALLOCS { .Some("HeapAllocs") }
+    else if slot == std.rt.STATE_HEAP_BYTES { .Some("HeapBytes") }
+    else if slot == std.rt.STATE_HEAP_DEADLINE { .Some("HeapDeadline") }
+    else if slot == std.rt.STATE_BUFFER_COPIES { .Some("BufferCopies") }
+    else if slot == std.rt.STATE_COPY_DEADLINE { .Some("CopyDeadline") }
+    else if slot == std.rt.STATE_ACTIVE_SCOPE { .Some("ActiveScope") }
+    else { .None }
+}
+
+/// Resolve only the baked byte constants read by this checked body. Constant identity
+/// has already been admitted by RustBirIndex; the host slot resolver never reads source.
+priv fn rust_bir_host_state_refs(prog: blood.query.ClosedBundle, index: RustBirIndex, lu: blood.link.LinkUnit, f: compiler.BirFunction) -> Vec<(u32, u8)> {
+    let needed = for b in f.blocks {
+        if (for i in b.insts { if i.op is .RtStateGet | .RtStateSet { break true } } else { false }) { break true }
+    } else { false }
+    let out: Vec<(u32, u8)> = []
+    if !needed { return out }
+    let seen = Set.new<u32>()
+    for b in f.blocks {
+        for i in b.insts {
+            if i.op is .LoadConstDef { def_hash, .. } && seen.insert(def_hash) {
+                let h = lu.refs[def_hash.to_u64()] ?? continue
+                let row = index.consts.get_cloned(h) ?? continue
+                let c = prog.consts[row]
+                if c.baked.nodes[c.baked.root.to_u64()] is .Scalar { scalar: .U8, bits } {
+                    out.push((def_hash, bits.to_u8()))
+                }
+            }
+        }
+    }
+    out
+}
+
+priv fn rust_bir_host_state(mut out: str, target: str, f: compiler.BirFunction, op: compiler.BirOp, site: str, const_u8: [(u32, u8)]) -> bool fails { HostRefusal } {
+    if op is .PerfCounter { dst, counter } {
+        let slot = match counter {
+            .HeapAllocs => std.rt.STATE_HEAP_ALLOCS
+            .HeapBytes => std.rt.STATE_HEAP_BYTES
+            .BufferCopies => std.rt.STATE_BUFFER_COPIES
+            .Steps | .NowNs => return false
+        }
+        let word = rust_bir_tls_word(slot) ?? fail HostRefusal { text: "$site: PerfCounter has no TLS word" }
+        rust_bir_host_set(mut out, dst, "rt::memory::state::TlsWord::$word.get()")
+        return true
+    }
+    let (reg, set) = match op {
+        .RtStateGet { slot, .. } => (slot, false)
+        .RtStateSet { slot, .. } => (slot, true)
+        _ => return false
+    }
+    let tag = compiler.bir_op_name(op)
+    let slot = blood.link.rust_bir_state_slot(f, reg, const_u8) ?? fail HostRefusal { text: "$site: $tag needs dynamic runtime state dispatch" }
+    let row: Option<compiler.StateCell> = for cell in compiler.state_cells() {
+        if cell.slot == slot { break .Some(cell.clone()) }
+    } else { .None }
+    let cell = row ?? fail HostRefusal { text: "$site: $tag has no native state cell for slot $slot" }
+    if cell.owner is .Environment && !set {
+        let on = compiler.target_from_triple(target) ?? fail HostRefusal { text: "$site: unrecognized closed target $target" }
+        if !compiler.target_is_darwin(on) && compiler.target_os_tag(on) != 0u8 {
+            fail HostRefusal { text: "$site: $tag needs the native process environment ABI on $target" }
+        }
+        if op is .RtStateGet { dst, .. } { rust_bir_host_set(mut out, dst, "rt::memory::state::environment_address()") }
+        return true
+    }
+    let word = rust_bir_tls_word(slot) ?? fail HostRefusal { text: "$site: $tag '${cell.symbol}' needs native process-entry or arena state" }
+    if !cell.tls || cell.read_only || (cell.width != 8u64 && cell.width != 0u64) {
+        fail HostRefusal { text: "$site: $tag '${cell.symbol}' has incompatible native TLS storage" }
+    }
+    match op {
+        .RtStateGet { dst, .. } => rust_bir_host_set(mut out, dst, "rt::memory::state::TlsWord::$word.get()")
+        .RtStateSet { val, .. } => out.push("            rt::memory::state::TlsWord::$word.set(${rust_bir_reg(val)});\n")
+        _ => ()
+    }
+    true
+}

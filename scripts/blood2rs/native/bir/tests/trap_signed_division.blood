@@ -1,0 +1,9 @@
+namespace probe;
+
+fn divide(numerator: i8, divisor: i8) -> u8 {
+    (numerator / divisor).to_u8()
+}
+
+pub fn main() -> u8 {
+    divide(std.i8.black_box(0x80u8.to_i8()), std.i8.black_box(-1i8))
+}

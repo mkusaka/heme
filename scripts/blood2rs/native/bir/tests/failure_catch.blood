@@ -1,0 +1,17 @@
+namespace probe;
+
+@derive(Copy)
+struct Rejected { code: u8 }
+
+fn check_age(age: u8) -> u8 fails { Rejected } {
+    if age < 18u8 { fail Rejected { code: age } }
+    age
+}
+
+pub fn main() -> u8 {
+    let value = check_age(std.u8.black_box(16u8)) ?? 8u8
+    let code = try { check_age(std.u8.black_box(14u8))? } catch {
+        Rejected { code } => code
+    }
+    value + code
+}

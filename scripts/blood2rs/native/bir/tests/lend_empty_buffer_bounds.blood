@@ -1,0 +1,9 @@
+namespace probe;
+
+@inline(never)
+fn read_byte(byte: view u8) -> u8 { byte }
+
+@inline(never)
+fn inspect(bytes: buf<u8>, at: u64) -> u8 { read_byte(bytes[at]) }
+
+pub fn main() -> u8 { inspect(std.buf.new<u8>(), (0u64).black_box()) }

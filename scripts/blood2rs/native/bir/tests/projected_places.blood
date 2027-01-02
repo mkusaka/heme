@@ -1,0 +1,26 @@
+namespace probe;
+
+struct Pair { marker: u8, cells: [u32; 3] }
+struct Layer { prefix: u16, pair: Pair }
+
+@inline(never)
+fn replace_cell(mut cell: u32, next: u32) -> u32 {
+    let previous = cell
+    cell = next
+    previous
+}
+
+@inline(never)
+fn read_cell(cell: view u32) -> u32 { cell }
+
+@inline(never)
+fn update(mut layer: Layer, index: u64) -> u8 {
+    let previous = replace_cell(mut layer.pair.cells[index], 39u32)
+    let current = read_cell(layer.pair.cells[index])
+    (previous + current + layer.pair.marker.to_u32()).to_u8()
+}
+
+pub fn main() -> u8 {
+    let layer = Layer { prefix: 7u16, pair: Pair { marker: 1u8, cells: [1u32, 2u32, 3u32] } }
+    update(mut layer, (1u64).black_box())
+}

@@ -77,13 +77,52 @@ are not implemented by this rule. `tests/ffi_layout_compare.sh` uses the real
 readers and runs both positive layouts and contradictory-Contract controls.
 
 
-## Original-source command
+## Convert a Blood project
+
+Build the Blood driver as described below. Then build the patched compiler bundle
+once (the pinned compiler, its matching sealed std store, and the Rust runtime):
+
+```sh
+./bir/build.sh "$(command -v blood)" "$BLOOD_SRC" /absolute/new-bir-toolchain
+```
+
+On the shared Mac, run that setup under `heavy` and set `BLOOD_BIR_HEAVY` to
+its absolute path for subsequent conversions. Do not wrap a conversion already
+configured to schedule its individual compiler and Cargo steps.
+
+```sh
+export BLOOD2RS_BIR=/absolute/new-bir-toolchain/blood-bir
+blood2rs convert PROJECT --entry package.main --out NEW_DIR --build
+```
+
+The default route is `bir` (`--route bir` is equivalent). Pass a Blood workspace
+root or standalone package directory. The driver copies it without editing its
+manifests, mounts the copied compiler-specific std store and frozen packages,
+and asks the patched compiler for checked Rust and the ordered native link
+inputs. Native objects are compiled with the pinned compiler's original native
+source and header checks. Cargo's `build.rs` links those retained objects; it
+never invokes the Blood executable at program runtime. The generated Rust is
+not rewritten. An unsupported close is reported by the compiler and does not
+publish a Cargo manifest. On success use `NEW_DIR/target/debug/blood2rs-output`,
+or omit `--build` to produce only the Cargo project. Run Cargo from `NEW_DIR`
+for later builds so it discovers the compiler-selected linker config.
+
+`BLOOD2RS_BIR_RT` and `BLOOD2RS_STD_STORE` may override the bundled runtime and
+sealed std store for development. `BLOOD2RS_STD_STORE=0` disables the store for
+projects already declaring their own local `std` member. The std store must
+match the patched compiler, not just its public `0.0.28` version number.
+`BLOOD2RS_PKG_CACHE` can name an existing offline cache for the project's lock.
+`BLOOD2RS_CARGO` overrides Cargo. The build script rebases retained objects and
+staged `-L` search paths within the Cargo project. Paths outside the export and
+other literal linker options still refer to the original native environment.
+
+## Alternate source/facts route
 
 ```sh
 BLOOD2RS_SYNTAX=/absolute/blood-syntax \
 BLOOD2RS_FACTS=/absolute/blood-facts \
 BLOOD2RS_STD=/absolute/pinned-blood-source/std \
-  blood2rs convert PROJECT --entry package.main --out NEW_DIR --build
+  blood2rs convert PROJECT --route source --entry package.main --out NEW_DIR --build
 ```
 
 `NEW_DIR` must be fresh and outside `PROJECT`. Set `BLOOD2RS_STD` if the

@@ -1,0 +1,44 @@
+/// Lexical unwind masks and continuation state use the same TLS addresses as
+/// the converted runtime. `tls` is the host lowerer's typed TLS base expression.
+namespace blood.drive;
+
+/// The same compiler-sized native slot used by `RtCellAddr` for TLS.
+priv fn rust_bir_unwind_tls() -> str {
+    let slot = compiler.rt_singleton(compiler.RtSingleton.Tls)
+    "rt::P::<()>::from_address(rt::memory::cells::thread_address::<${slot.bytes}, ${slot.align}>())"
+}
+
+priv fn rust_bir_unwind_program_inst(mut out: str, mode: compiler.RtMode, c: RustBirPlaceCtx, op: compiler.BirOp) -> bool fails { HostRefusal } {
+    if !(op is .UnwindBegin | .UnwindEnd | .InterruptTake) { return false }
+    if !(mode is .Program) { fail HostRefusal { text: "${c.site}: unwind operation requires the shared program TLS layout" } }
+    rust_bir_unwind_inst(mut out, op, rust_bir_unwind_tls(), c.f.signal_safe)
+}
+
+priv fn rust_bir_unwind_inst(mut out: str, op: compiler.BirOp, tls: str, signal_safe: bool) -> bool {
+    match op {
+        .UnwindBegin { dst } => {
+            out.push("            r$dst.ptr().write(rt::unwind::begin(($tls).project::<u64>(${std.rt.TLS_MASK_DEPTH}usize)) as i32);\n")
+            true
+        }
+        .UnwindEnd { prev } => {
+            out.push("            rt::unwind::end(($tls).project::<u64>(${std.rt.TLS_MASK_DEPTH}usize), ${rust_bir_reg(prev)} as u32);\n")
+            true
+        }
+        .InterruptTake { dst } => {
+            let expr = if signal_safe { "false" } else {
+                "rt::unwind::take_interrupt(($tls).project::<u64>(${std.rt.TLS_CONT_STATE}usize), ${std.rt.CONT_STATE_INTERRUPTED}u64, ${std.rt.CONT_STATE_RUNNING}u64)"
+            }
+            out.push("            r$dst.ptr().write($expr);\n")
+            true
+        }
+        _ => false
+    }
+}
+
+/// Called after a verified interrupt cleanup and before the native ABI's
+/// no-result sentinel is returned. Signal-safe bodies have no TLS transition.
+priv fn rust_bir_set_interrupted(mut out: str, tls: str, signal_safe: bool) {
+    if !signal_safe {
+        out.push("            ($tls).project::<u64>(${std.rt.TLS_CONT_STATE}usize).write(${std.rt.CONT_STATE_INTERRUPTED}u64);\n")
+    }
+}

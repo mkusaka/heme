@@ -1,0 +1,32 @@
+/// Program-mode heap and buffer-copy deadlines. Counter reads/writes are the same TLS words
+/// used by converted RtStateGet/Set; raw backing RtAlloc is not a Blood heap charge.
+namespace blood.drive;
+
+@derive(Copy)
+priv struct RustBirAllocationDeadlines { heap: Option<u64> = .None, copies: Option<u64> = .None }
+
+priv fn rust_bir_allocation_deadlines(f: compiler.BirFunction, allocates: bool) -> RustBirAllocationDeadlines {
+    let .Some(b) = f.budget else { return RustBirAllocationDeadlines {} }
+    RustBirAllocationDeadlines {
+        heap: if allocates { b.max_heap_allocs } else { .None },
+        copies: b.max_buffer_copies,
+    }
+}
+
+priv fn rust_bir_narrow_deadline(mut out: str, saved: str, counter: str, deadline: str, limit: u64) {
+    let word = "rt::memory::state::TlsWord"
+    out.push("    let $saved = $word::$deadline.get();\n")
+    out.push("    $word::$deadline.set($saved.min($word::$counter.get().saturating_add(${limit}u64)));\n")
+}
+
+priv fn rust_bir_allocation_enter(mut out: str, limits: RustBirAllocationDeadlines) {
+    if limits.heap is .Some(limit) { rust_bir_narrow_deadline(mut out, "blood_saved_heap", "HeapAllocs", "HeapDeadline", limit) }
+    if limits.copies is .Some(limit) { rust_bir_narrow_deadline(mut out, "blood_saved_copy", "BufferCopies", "CopyDeadline", limit) }
+}
+
+/// Emit after the last charged terminator and step restoration, before final slot/capture
+/// destruction (`compiler.cleanup_slots`). The caller's consumption counters stay monotonic.
+priv fn rust_bir_allocation_leave(mut out: str, limits: RustBirAllocationDeadlines) {
+    if limits.heap is .Some { out.push("            rt::memory::state::TlsWord::HeapDeadline.set(blood_saved_heap);\n") }
+    if limits.copies is .Some { out.push("            rt::memory::state::TlsWord::CopyDeadline.set(blood_saved_copy);\n") }
+}
