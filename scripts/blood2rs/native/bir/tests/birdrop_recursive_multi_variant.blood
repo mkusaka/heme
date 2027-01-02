@@ -1,0 +1,17 @@
+namespace probe;
+
+enum List { Nil, A { value: u8, next: List }, B { next: List } }
+
+@inline(never)
+fn prepend(value: u8, move tail: List) -> List {
+    if value == 0 { .B { next: move tail } } else { .A { value, next: move tail } }
+}
+
+pub fn main() -> u8 {
+    let empty: List = .Nil
+    let list = prepend(31u8, move empty)
+    match list {
+        .Nil | .B { next: _ } => 0u8,
+        .A { value, next: _ } => value,
+    }
+}

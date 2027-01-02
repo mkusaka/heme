@@ -122,8 +122,103 @@ pub fn schedule(words: [u64; 3], dispose: fn([u64; 3]), oom: fn() -> !) {
     QUEUE.with_borrow_mut(Queue::finish);
 }
 
+/// Local pointer stack for a specialized recursive drain. The newest live
+/// child is kept separately by the caller, so linear tails never push.
+#[cfg(unix)]
+pub struct PendingCells {
+    inline: [MaybeUninit<u64>; INLINE],
+    heap: u64,
+    len: usize,
+    cap: usize,
+}
+
+#[cfg(unix)]
+impl Default for PendingCells {
+    fn default() -> Self {
+        Self::new()
+    }
+}
+
+#[cfg(unix)]
+impl PendingCells {
+    pub fn new() -> Self {
+        Self {
+            inline: [MaybeUninit::uninit(); INLINE],
+            heap: 0,
+            len: 0,
+            cap: INLINE,
+        }
+    }
+
+    fn read(&self, index: usize) -> u64 {
+        if self.heap == 0 {
+            // SAFETY: All reads are from entries initialized by push, before
+            // the entry is reused and after choosing inline storage.
+            unsafe { self.inline[index].assume_init_read() }
+        } else {
+            P::<u64>::from_address(self.heap).element(index).read()
+        }
+    }
+
+    #[cold]
+    fn grow(&mut self) {
+        let capacity = self
+            .cap
+            .checked_mul(2)
+            .filter(|n| *n <= i64::MAX as usize / 8);
+        let fresh = capacity.map_or(0, |n| memory::alloc(n as u64 * 8));
+        if fresh == 0 {
+            self.finish();
+            crate::process::trap("blood trap: arena_out_of_memory in <std.rt> (expr 0)");
+        }
+        let slots = P::<u64>::from_address(fresh);
+        for i in 0..self.len {
+            slots.element(i).write(self.read(i));
+        }
+        if self.heap != 0 {
+            memory::dealloc(self.heap);
+        }
+        self.heap = fresh;
+        self.cap *= 2;
+    }
+
+    pub fn push(&mut self, ptr: P<()>) {
+        if self.len == self.cap {
+            self.grow();
+        }
+        let word = ptr.expose_address();
+        if self.heap == 0 {
+            self.inline[self.len].write(word);
+        } else {
+            P::<u64>::from_address(self.heap)
+                .element(self.len)
+                .write(word);
+        }
+        self.len += 1;
+    }
+
+    pub fn pop(&mut self) -> P<()> {
+        if self.len == 0 {
+            return P::from_address(0);
+        }
+        self.len -= 1;
+        P::from_address(self.read(self.len))
+    }
+
+    pub fn finish(&mut self) {
+        if self.heap != 0 {
+            memory::dealloc(self.heap);
+        }
+        self.heap = 0;
+        self.len = 0;
+        self.cap = INLINE;
+    }
+}
+
 #[cfg(test)]
 mod tests {
+    #[cfg(unix)]
+    use super::{P, PendingCells};
     use super::{QUEUE, schedule};
     use core::cell::Cell;
 
@@ -144,6 +239,23 @@ mod tests {
             schedule([i, 23, 42], child, unexpected_oom);
         }
         assert_eq!(NEXT.get(), 130);
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn local_pending_cells_spill_and_pop_in_reverse_field_order() {
+        let mut pending = PendingCells::new();
+        for i in 1..=130 {
+            pending.push(P::from_address(i));
+        }
+        assert_eq!(pending.cap, 256);
+        for i in (1..=130).rev() {
+            assert_eq!(pending.pop().expose_address(), i);
+        }
+        assert!(pending.pop().as_raw().is_null());
+        pending.finish();
+        assert_eq!(pending.heap, 0);
+        assert_eq!(pending.cap, 64);
     }
 
     #[test]

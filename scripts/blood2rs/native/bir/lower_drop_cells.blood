@@ -1,4 +1,4 @@
-/// Native-order drop of an enum whose recursive cell has one direct self-child.
+/// Native-order specialized drop of an enum with direct recursive self-fields.
 namespace blood.drive;
 
 priv fn rust_bir_drop_cell_cursor(ty: u32, e: compiler.BirEnumDef, layout: compiler.EnumLayout,
@@ -31,13 +31,16 @@ priv fn rust_bir_cell_cache(prog: blood.query.ClosedBundle, target: compiler.Llv
 }
 
 /// The compiler proves that every other owning child has an acyclic drop. Read
-/// the possible tail at its own field position, drop the other fields in order,
-/// and release this live cell before visiting the tail. No Rust call-stack growth.
-priv fn rust_bir_drop_linear_cell(prog: blood.query.ClosedBundle, mut work: RustBirWork,
+/// each possible child at its own field position and drop the other fields in
+/// order. Release this cell before visiting the last live child, with the
+/// earlier children on a lazily spilled local worklist.
+priv fn rust_bir_drop_specialized_cell(prog: blood.query.ClosedBundle, mut work: RustBirWork,
     mut data: RustBirLayouts, ty: u32, def: u32, e: compiler.BirEnumDef, site: str, mut active: Set<u32>,
 ) -> str fails { HostRefusal } {
     let m = data.tables.module
-    let v = compiler.rust_bir_linear_recursive_variant(m, mut data.memo, ty, e) ?? fail HostRefusal { text: "$site: BIR recursive enum requires native cell drop glue" }
+    let .Some((v, self_count)) = compiler.rust_bir_recursive_drain_plan(m, mut data.memo, ty, e) else {
+        fail HostRefusal { text: "$site: BIR recursive enum requires native cell drop glue" }
+    }
     let (_, layout) = rust_bir_enum_layout(mut data, ty, site)?
     if !(layout.encoding is .Tagged) && !compiler.is_cell_niche(m, data.memo, def, layout) {
         fail HostRefusal { text: "$site: missing BIR recursive cell tag transport" }
@@ -47,22 +50,41 @@ priv fn rust_bir_drop_linear_cell(prog: blood.query.ClosedBundle, mut work: Rust
     let fields = e.variants[v.to_u64()].fields
     let payload = compiler.aggregate_fields(m, mut data.memo, fields) ?? fail HostRefusal { text: "$site: missing BIR recursive cell payload layout" }
     rust_bir_require_cell_allocator(work.index.target, site)?
+    let root = rust_bir_drop_cell_cursor(ty, e, layout, v, offset, "home", site)?
     let free = if rust_bir_cell_cache(prog, work.index.target, payload.size, payload.align, site)? {
         let drop = rust_bir_glue_runtime(prog, mut work, "std.rt.buf_free_sized", site)?
+        let bintree = if !(layout.encoding is .Tagged) && self_count == 2 && payload.size == 16 {
+            try { compiler.rust_bir_cell_bintree(m, mut data.memo, def, ty, v, fields)? } catch {
+                compiler.BodyGap { reason } => fail HostRefusal { text: "$site: $reason" }
+            }
+        } else { false }
+        if bintree {
+            return "let root = $root; if !root.as_raw().is_null() { let mut inline = core::mem::MaybeUninit::<[u64; 64]>::uninit(); let scratch = inline.as_mut_ptr().expose_provenance() as u64; let _ = $drop(root.expose_address(), ${std.rt.BOX_FREE_16_BINTREE_CAP}u64, scratch); }"
+        }
         "let _ = $drop(current.expose_address(), ${std.rt.BOX_FREE_16_CAP}u64, ${payload.size}u64);"
     } else { "rt::memory::dealloc(current.expose_address());" }
     let body = ""
+    let seen = 0u64
     for i in 0..fields.len() {
         let kid = fields[i].ty
         if !data.own[kid.to_u64()] { continue }
         let off = cell.fields[i] ?? fail HostRefusal { text: "$site: missing BIR recursive cell field offset $i" }
         let ptr = "current.project::<B2T$kid>($off)"
         if kid == ty {
-            body.push("next = ${rust_bir_drop_cell_cursor(ty, e, layout, v, offset, ptr, site)?}; ")
+            let child = rust_bir_drop_cell_cursor(ty, e, layout, v, offset, ptr, site)?
+            if seen == 0 {
+                body.push("next = $child; ")
+            } else {
+                body.push("let child = $child; if !child.as_raw().is_null() { if !next.as_raw().is_null() { pending.push(next); } next = child; } ")
+            }
+            seen += 1
         } else {
             body.push(rust_bir_drop_glue(prog, mut work, mut data, kid, ptr, site, .Drop, mut active)?)
         }
     }
-    let root = rust_bir_drop_cell_cursor(ty, e, layout, v, offset, "home", site)?
-    "let mut current = $root; while !current.as_raw().is_null() { let mut next = rt::P::<()>::from_address(0); $body $free current = next; }"
+    if seen != self_count { fail HostRefusal { text: "$site: contradictory BIR recursive drain field count" } }
+    if self_count == 1 {
+        return "let mut current = $root; while !current.as_raw().is_null() { let mut next = rt::P::<()>::from_address(0); $body $free current = next; }"
+    }
+    "let mut current = $root; let mut pending = rt::recursive_drop::PendingCells::new(); while !current.as_raw().is_null() { let mut next = rt::P::<()>::from_address(0); $body $free current = if next.as_raw().is_null() { pending.pop() } else { next }; } pending.finish();"
 }
