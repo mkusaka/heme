@@ -88,13 +88,9 @@ priv fn rust_bir_type(types: Vec<compiler.BirTypeNode>, ty: u32, site: str) -> s
 }
 
 priv fn rust_bir_emit_inst(mut out: str, mut work: RustBirWork, prog: blood.query.ClosedBundle,
-    f: compiler.BirFunction, u: RustBirUnit, inst: compiler.BirInst,
-    layout: Option<RustBirPlaceLayout>, const_u8: [(u32, u8)], mut orders: compiler.RustBirAtomOrders, at: compiler.InstPosition,
+    ctx: RustBirPlaceCtx, inst: compiler.BirInst, const_u8: [(u32, u8)],
+    mut orders: compiler.RustBirAtomOrders, at: compiler.InstPosition,
 ) fails { HostRefusal } {
-    let site = rust_bir_site(u, inst.origin)
-    let lu = prog.units[u.row].unit
-    let types = lu.unit.types
-    let ctx = RustBirPlaceCtx { f, types, site, u, origin: inst.origin, layout }
     // Solved ownership takes precedence over the legacy opcode, as in native codegen.
     if rust_bir_ownership_inst(mut out, mut work, prog, ctx, inst)? { return }
     if rust_bir_places_inst(mut out, ctx, inst.op)? { return }
@@ -103,8 +99,8 @@ priv fn rust_bir_emit_inst(mut out: str, mut work: RustBirWork, prog: blood.quer
     if rust_bir_failure_inst(mut out, mut work, prog, ctx, inst, .Some(at))? { return }
     if rust_bir_values_inst(mut out, mut work, prog, ctx, inst)? { return }
     if rust_bir_ffi_inst(mut out, mut work, prog.target, ctx, inst)? { return }
-    if rust_bir_host_inst(mut out, prog.target, types, f, u, inst, mut orders, at, ctx, const_u8)? { return }
-    fail HostRefusal { text: "$site: unsupported BIR op ${compiler.bir_op_name(inst.op)}" }
+    if rust_bir_host_inst(mut out, prog.target, ctx.types, ctx.f, ctx.u, inst, mut orders, at, ctx, const_u8)? { return }
+    fail HostRefusal { text: "${ctx.site}: unsupported BIR op ${compiler.bir_op_name(inst.op)}" }
 }
 
 priv fn rust_bir_emit_fn(mut out: str, mut work: RustBirWork, prog: blood.query.ClosedBundle,
@@ -153,8 +149,8 @@ priv fn rust_bir_emit_fn(mut out: str, mut work: RustBirWork, prog: blood.query.
             let inst = b.insts[i]
             rust_bir_emit_origin_note(mut out, u, inst.origin)
             if counted { rust_bir_step_inst(mut out, u, inst) }
-            rust_bir_emit_inst(mut out, mut work, prog, f, u, inst, layout, const_u8, mut orders, compiler.InstPosition { block: b.id, index: i, origin: inst.origin })?
             let ctx = RustBirPlaceCtx { f, types, site: rust_bir_site(u, inst.origin), u, origin: inst.origin, layout }
+            rust_bir_emit_inst(mut out, mut work, prog, ctx, inst, const_u8, mut orders, compiler.InstPosition { block: b.id, index: i, origin: inst.origin })?
             rust_bir_header_inst_done(mut out, mut work, prog, ctx, bi, i)?
         }
         if counted { rust_bir_step_term(mut out, u, b.term) }

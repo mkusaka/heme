@@ -137,10 +137,10 @@ priv fn rust_bir_survey(mut work: RustBirWork, prog: blood.query.ClosedBundle, s
             }
             for i in 0..block.insts.len() {
                 let inst = block.insts[i]
-                try { rust_bir_emit_inst(mut scratch, mut work, prog, f, u, inst, layout, const_u8, mut orders, compiler.InstPosition { block: block.id, index: i, origin: inst.origin })? } catch {
+                let ctx = RustBirPlaceCtx { f, types, site: rust_bir_site(u, inst.origin), u, origin: inst.origin, layout }
+                try { rust_bir_emit_inst(mut scratch, mut work, prog, ctx, inst, const_u8, mut orders, compiler.InstPosition { block: block.id, index: i, origin: inst.origin })? } catch {
                     reason => rust_bir_issue(mut issues, "op:${compiler.bir_op_name(inst.op)}", reason.text)
                 }
-                let ctx = RustBirPlaceCtx { f, types, site: rust_bir_site(u, inst.origin), u, origin: inst.origin, layout }
                 try { rust_bir_header_inst_done(mut scratch, mut work, prog, ctx, bi, i)? } catch {
                     reason => rust_bir_issue(mut issues, "ownership:sequence-cleanup", reason.text)
                 }
