@@ -16,8 +16,8 @@ diff --git a/compiler/drive/qv2/artifacts.blood b/compiler/drive/qv2/artifacts.b
 +            let rust_mode = blood.drive_core.env_text("BLOOD_B2R_EMIT_RUST")
 +            if rust_mode == "1" || rust_mode == "audit" || rust_mode == "fragment" || rust_mode == "layouts" {
 +                let strict_entry = match blood.drive_core.env_text("BLOOD_B2R_STRICT_ENTRY") {
-+                    "" | "0" => false
-+                    "1" => true
++                    "0" => false
++                    "" | "1" => true
 +                    _ => fail HostRefusal { text: "BLOOD_B2R_STRICT_ENTRY must be 0 or 1" }
 +                }
 +                let std_request = blood.emit.sealed_std_source_request(env.source_request, triple)
