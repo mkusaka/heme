@@ -121,11 +121,13 @@ run_case() {
         sequence_array_slice_oob) paired "$name" 101;;
         failure_rows) paired "$name" 41;;
         failure_large_row) paired "$name" 27;;
+        failure_unit_row) paired "$name" 38;;
         failure_defer) paired "$name" 16;;
         function_value) paired "$name" 31;;
         stack_closure) paired "$name" 34;;
         task_packet) paired "$name" 17;;
         closure_failure) paired "$name" 26;;
+        closure_view_signature) paired "$name" 33;;
         indirect_conventions) paired "$name" 27;;
         unwind_defer) paired "$name" 9;;
         step_budget_nested) paired "$name" 14;;
@@ -150,11 +152,11 @@ case ${5:-all} in
     checked) cases=("${checked[@]}");;
     shape) cases=(unit arithmetic);;
     refusals) cases=(entry_param sequence_growth task_packet_padding failure_owned);;
-    closures) cases=(function_value stack_closure task_packet closure_failure indirect_conventions unwind_defer task_packet_padding);;
+    closures) cases=(function_value stack_closure task_packet closure_failure closure_view_signature indirect_conventions unwind_defer task_packet_padding);;
     budgets) cases=("${budgets[@]}");;
     all) cases=(unit arithmetic generic constants places wide_view call_inout linked_service aggregate
-        physical_values baked_record sequence_headers mixed_headers sequence_array_slice sequence_array_slice_oob failure_rows failure_large_row failure_defer
-        function_value stack_closure task_packet closure_failure indirect_conventions unwind_defer "${checked[@]}" "${traps[@]}" "${budgets[@]}"
+        physical_values baked_record sequence_headers mixed_headers sequence_array_slice sequence_array_slice_oob failure_rows failure_large_row failure_unit_row failure_defer
+        function_value stack_closure task_packet closure_failure closure_view_signature indirect_conventions unwind_defer "${checked[@]}" "${traps[@]}" "${budgets[@]}"
         entry_param sequence_growth task_packet_padding failure_owned);;
 esac
 
