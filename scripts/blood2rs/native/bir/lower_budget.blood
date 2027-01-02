@@ -3,21 +3,6 @@
 /// surrounding functions in the cone charge the same thread-local counter.
 namespace blood.drive;
 
-priv fn rust_bir_plan_budgets(prog: blood.query.ClosedBundle) -> blood.emit.RustBirBudgetCones fails { HostRefusal } {
-    try { blood.emit.rust_bir_budget_cones(prog)? } catch {
-        blood.emit.EmitFault.BodyGap { item, reason } => fail HostRefusal { text: "closed BIR budget cone ($item): $reason" }
-        _ => fail HostRefusal { text: "closed BIR: native budget cone planning failed" }
-    }
-}
-
-priv fn rust_bir_budget_frame_gap(prog: blood.query.ClosedBundle, cones: blood.emit.RustBirBudgetCones, id: blood.link.UnitId, f: compiler.BirFunction) -> Option<str> {
-    let counted = cones.counted.contains(id)
-    if counted && !(prog.rt_mode is .Program) {
-        return .Some("this runtime mode needs step reserve and unwind restoration")
-    }
-    rust_bir_budget_gap(f, counted, cones.allocating.contains(id))
-}
-
 priv fn rust_bir_budget_gap(f: compiler.BirFunction, counted: bool, allocates: bool) -> Option<str> {
     let .Some(budget) = f.budget else { return .None }
     if budget.max_steps is .Some && !counted { return .Some("step-budget body is absent from the checked step cone") }

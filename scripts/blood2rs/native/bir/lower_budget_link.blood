@@ -7,14 +7,35 @@ pub struct RustBirBudgetCones {
     allocating: Set<blood.link.UnitId>
 }
 
-pub fn rust_bir_budget_cones(prog: blood.query.ClosedBundle) -> RustBirBudgetCones fails { EmitFault } {
+pub fn rust_bir_budget_cones(prog: blood.query.ClosedBundle, frames: [compiler.BirFunction]) -> RustBirBudgetCones fails { EmitFault } {
+    if frames.len != prog.units.len() { fail EmitFault.BodyGap { item: "budget", reason: "incomplete checked BIR frame table" } }
     let const_by_hash = Map.with_capacity<blood.Hash, blood.link.UnitId>(prog.consts.len())
     for c in prog.consts { const_by_hash.insert(c.baked.def, c.id) }
-    let cache = Map.new<blood.link.UnitId, ResolvedCallee>()
-    let (flags, _, _) = emit_scan_flags(prog, const_by_hash, false, mut cache)?
-    // Absence in alloc_cone means clean only for a row actually classified by
-    // the native planner. Keep target-dead rows conservative in the body audit.
-    let allocating = flags.alloc_cone
-    for id in flags.target_dead_units.items_view() { let _ = allocating.insert(id) }
-    RustBirBudgetCones { counted: flags.step_cone, allocating: move allocating }
+    let uncounted = emit_uncounted_own_bases(prog)
+    let nom_owns = blood.link.nominal_owns_buf_map(prog.nominals)
+    let nom_im = blood.link.nominal_interior_mut_set(prog.nominals)
+    // Conservatively omit the native writer's static-text shortcuts. A baked
+    // literal that cannot be classified here may still charge the Rust backend.
+    let static_text = Set.new<blood.link.UnitId>()
+    let edges = Map.with_capacity<blood.link.UnitId, blood.link.UnitEdges>(frames.len)
+    let seeds = Map.with_capacity<blood.link.UnitId, blood.link.UnitConeSeeds>(frames.len)
+    for i in 0..frames.len {
+        let cu = prog.units[i]
+        let f = frames[i]
+        let refs = emit_unit_refs_with(cu.unit, prog, const_by_hash)
+        let edge = try { blood.link.unit_edges_of(cu.id, f, refs)? } catch {
+            gap => fail EmitFault.Unsupported { item: "budget call graph unit $i", gap }
+        }
+        emit_stamp_uncounted_body(mut edge, cu, uncounted)
+        let tags = blood.link.unit_refs_alloc_tags(refs.view_of(), nom_owns, nom_im, static_text)
+        let alloc = blood.link.unit_local_alloc_cause(f, cu.unit.unit.types.view_of(), refs.view_of(), tags.view_of()) is .Some
+        edges.insert(cu.id, move edge)
+        seeds.insert(cu.id, blood.link.UnitConeSeeds { arena: f.uses_arena, frame: f.uses_arena || alloc || f.budget is .Some, alloc })
+    }
+    let aligned: Vec<blood.link.UnitConeSeeds> = []
+    for id in edges.keys_view() {
+        aligned.push(seeds.get_cloned(id) ?? fail EmitFault.BodyGap { item: "budget", reason: "missing unit cone seed" })
+    }
+    let cones = blood.link.cone_ids_from_seeds(edges, aligned.view_of())
+    RustBirBudgetCones { counted: move cones.step_cone, allocating: move cones.alloc_cone }
 }
