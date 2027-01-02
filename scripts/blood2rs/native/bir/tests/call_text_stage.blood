@@ -1,0 +1,20 @@
+namespace probe;
+
+@inline(never)
+fn sum(mut written: u8, text: str) -> u8 {
+    written = text.byte(0u64)
+    text.len().to_u8()
+}
+
+@inline(never)
+fn call_with_view(text: view str, slot_index: u64, view_index: u64) -> u8 {
+    let slots: [u8; 2] = [0u8; 2]
+    let views: [view str; 3] = [text; 3]
+    let n = sum(mut slots[slot_index], views[view_index])
+    n + slots[1]
+}
+
+pub fn main() -> u8 {
+    let label = "ABCD"
+    call_with_view(label[1u64..3u64], std.u64.black_box(1u64), std.u64.black_box(2u64))
+}

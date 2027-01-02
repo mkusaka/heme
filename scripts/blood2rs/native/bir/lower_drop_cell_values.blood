@@ -1,0 +1,113 @@
+/// Field reads and takes use cell-relative compiler offsets, not enum offsets.
+namespace blood.drive;
+
+priv fn rust_bir_checked_cell(c: RustBirPlaceCtx, ty: u32, variant: u32) -> Option<RustBirCellVariant> {
+    let .Some(layout) = c.layout else { return .None }
+    let cells = layout.shapes[ty.to_u64()].cells
+    if variant.to_u64() >= cells.len() { return .None }
+    cells[variant.to_u64()].clone()
+}
+
+priv fn rust_bir_read_cell_field(mut out: str, mut work: RustBirWork, prog: blood.query.ClosedBundle,
+    c: RustBirPlaceCtx, dst: u32, src: u32, variant: u32, field: u64,
+) -> bool fails { HostRefusal } {
+    let ty = c.f.reg_types[src.to_u64()]
+    let .Some(cell) = rust_bir_checked_cell(c, ty, variant) else { return false }
+    let item = c.f.reg_types[dst.to_u64()]
+    let storage = rust_bir_place_type(c, item)?
+    let p = rust_bir_cell_address(cell, field, "r$src.ptr()", storage, c.site)?
+    let read = rust_bir_read_address(p, c.types[item.to_u64()])
+    let retain = if rust_bir_owned_value(c, item) {
+        let .Some(own) = c.f.counted else { fail HostRefusal { text: "${c.site}: missing solved BIR cell extraction ownership" } }
+        if own.regs[dst.to_u64()].borrowed { fail HostRefusal { text: "${c.site}: BIR owning cell extraction has a borrowed result" } }
+        rust_bir_slot_glue(prog, mut work, c, item, "r$dst.ptr()", c.site, .Retain)?
+    } else { "" }
+    out.push("            { r$dst.write($read); $retain }\n")
+    true
+}
+
+priv fn rust_bir_take_cell_field(mut out: str, c: RustBirPlaceCtx,
+    dst: u32, owner: u32, variant: u32, field: u64,
+) fails { HostRefusal } {
+    let ty = c.f.slots[owner.to_u64()].ty
+    let cell = rust_bir_checked_cell(c, ty, variant) ?? fail HostRefusal { text: "${c.site}: BIR TakeRec has no checked cell projection" }
+    let item = c.f.reg_types[dst.to_u64()]
+    let storage = rust_bir_place_type(c, item)?
+    let p = rust_bir_cell_address(cell, field, "s$owner", storage, c.site)?
+    let read = rust_bir_read_address("field", c.types[item.to_u64()])
+    let clear = if rust_bir_owned_value(c, item) { "rt::ownership::clear_place(field);" } else { "" }
+    out.push("            { let field = $p; r$dst.write($read); $clear }\n")
+}
+
+/// Build a cell through the checked cache product or the native Unix allocator.
+/// Both routes share the allocation-family decision with cell destruction.
+priv fn rust_bir_construct_cell(mut out: str, mut work: RustBirWork, prog: blood.query.ClosedBundle,
+    c: RustBirPlaceCtx, at: compiler.InstPosition, dst: u32, variant: u32, regs: Vec<u32>,
+) fails { HostRefusal } {
+    let ty = c.f.reg_types[dst.to_u64()]
+    let cell = rust_bir_checked_cell(c, ty, variant) ?? fail HostRefusal { text: "${c.site}: BIR ConstructRec has no checked cell projection" }
+    let offset = cell.pointer_offset ?? fail HostRefusal { text: "${c.site}: BIR ConstructRec has no checked cell pointer offset" }
+    if cell.fields.len() != regs.len() { fail HostRefusal { text: "${c.site}: BIR ConstructRec field count differs from its layout" } }
+    let .Some(own) = c.f.counted else { fail HostRefusal { text: "${c.site}: missing solved BIR recursive construction ownership" } }
+    let bi = rust_bir_ownership_block(c.f, at, c.site)?
+    let info = own.blocks[bi].insts[at.index]
+    let data = std.mem.take(mut work.physical) ?? fail HostRefusal { text: "${c.site}: missing BIR recursive construction layout" }
+    let plan: Result<(compiler.TypeLayout, Option<compiler.BirScalar>), HostRefusal> = try {
+        let id = rust_bir_global_type(data, c.u.row, ty)
+        let (def, layout) = rust_bir_enum_layout(mut data, id, c.site)?
+        let m = data.tables.module
+        let row = compiler.enum_at(m, def) ?? fail HostRefusal { text: "${c.site}: missing closed enum for BIR ConstructRec" }
+        let e = m.enums[row.to_u64()]
+        let fields = e.variants[variant.to_u64()].fields
+        if fields.len() != regs.len() { fail HostRefusal { text: "${c.site}: contradictory BIR ConstructRec nominal field count" } }
+        for i in 0..regs.len() {
+            let src_ty = c.f.reg_types[regs[i].to_u64()]
+            if rust_bir_global_type(data, c.u.row, src_ty) != fields[i].ty {
+                fail HostRefusal { text: "${c.site}: contradictory BIR ConstructRec field type $i" }
+            }
+        }
+        let payload = compiler.aggregate_fields(m, mut data.memo, fields) ?? fail HostRefusal { text: "${c.site}: missing BIR ConstructRec payload layout" }
+        let tag: Option<compiler.BirScalar> = if compiler.is_cell_niche(m, data.memo, def, layout) { .None }
+            else if layout.encoding is .Tagged { .Some(layout.tag) }
+            else { fail HostRefusal { text: "${c.site}: missing BIR ConstructRec tag transport" } }
+        (payload, tag)
+    }
+    work.physical = .Some(move data)
+    match move plan {
+        .Err(why) => fail why
+        .Ok((payload, tag)) => {
+            rust_bir_require_cell_allocator(work.index.target, c.site)?
+            let size = payload.size
+            let align = std.num.max<u64>(payload.align, 1u64)
+            let addr = if rust_bir_cell_cache(prog, work.index.target, size, align, c.site)? {
+                let alloc = rust_bir_runtime_name(prog, mut work, "std.rt.box_alloc_cell", c.site)?
+                let site = rust_bir_sequence_runtime_site(mut work, prog, c)?
+                "$alloc(0, ${size}u64, ${align}u64, $site)"
+            } else {
+                let budget = rust_bir_trap(c.u, c.origin, .HeapBudgetExceeded)
+                let oom = rust_bir_trap(c.u, c.origin, .ArenaOutOfMemory)
+                "match rt::recursive_cell::alloc(${size}u64, ${align}u64) { Ok(addr) => addr, Err(rt::recursive_cell::AllocFailure::HeapBudget) => $budget, Err(rt::recursive_cell::AllocFailure::OutOfMemory) => $oom, }"
+            }
+            out.push("            { let cell = rt::P::<()>::from_address($addr); let home = r$dst.ptr(); ")
+            if tag is .Some(s) {
+                out.push("rt::ownership::clear_place(home); home.project::<${compiler.scalar_spelling(s)}>(0).write(${rust_bir_bits(s, variant.to_u64())}); ")
+            }
+            out.push("home.project::<rt::P<()>>($offset).write(cell); ")
+            for i in 0..regs.len() {
+                let src = regs[i]
+                if src == dst { fail HostRefusal { text: "${c.site}: BIR ConstructRec result aliases field register $src" } }
+                let off = cell.fields[i] ?? fail HostRefusal { text: "${c.site}: missing BIR ConstructRec physical offset for field $i" }
+                let item = c.f.reg_types[src.to_u64()]
+                let storage = rust_bir_place_type(c, item)?
+                out.push("let field = cell.project::<$storage>($off); field.write(${rust_bir_reg(src)}); ")
+                if !rust_bir_owned_value(c, item) { continue }
+                if info.single_use_dead.contains(src) && !own.regs[src.to_u64()].borrowed {
+                    out.push("${rust_bir_clear_header_reg(c, own, src)} ")
+                } else if !rust_bir_immortal_value(mut work, c, src) {
+                    out.push("${rust_bir_slot_glue(prog, mut work, c, item, "field", c.site, .Retain)?} ")
+                }
+            }
+            out.push("}\n")
+        }
+    }
+}

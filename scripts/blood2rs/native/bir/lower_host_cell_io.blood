@@ -1,0 +1,54 @@
+/// Typed, non-atomic loads and initialization at checked cell addresses.
+namespace blood.drive;
+
+priv fn rust_bir_cell_io_inst(mut out: str, mut work: RustBirWork, prog: blood.query.ClosedBundle, c: RustBirPlaceCtx, op: compiler.BirOp, at: compiler.InstPosition) -> bool fails { HostRefusal } {
+    let (reg, addr) = match op {
+        .CellLoad { dst, addr } => (dst, addr)
+        .CellStore { val, addr } => (val, addr)
+        _ => return false
+    }
+    let ty = c.f.reg_types[reg.to_u64()]
+    let node = c.types[ty.to_u64()]
+    let rt = rust_bir_place_type(c, ty)?
+    let address = rust_bir_reg(addr)
+    if op is .CellLoad && node is .View { elem } && !rust_bir_wide_view(c.types, elem) {
+        out.push("            r$reg.write(<$rt>::from_address($address));\n")
+        return true
+    }
+    if node is .Unit {
+        if op is .CellLoad { out.push("            r$reg.write(());\n") }
+        return true
+    }
+    let layout = c.layout ?? fail HostRefusal { text: "${c.site}: ${compiler.bir_op_name(op)} requires checked cell layout and ownership" }
+    if op is .CellLoad {
+        let clear = if layout.own[ty.to_u64()] { "cell.clear_bytes();" } else { "" }
+        let read = rust_bir_read_address("cell", node)
+        out.push("            { let cell = rt::P::<$rt>::from_address($address); r$reg.write($read); $clear }\n")
+    } else {
+        let store = rust_bir_init_cell(mut work, prog, c, at, reg, "cell", "CellStore")?
+        out.push("            { let cell = rt::P::<$rt>::from_address($address); $store }\n")
+    }
+    true
+}
+
+/// Native `init_value(CopyMode.Move)`: a transfer is permitted only for an
+/// owned, non-borrowed single-use-dead operand. An inspecting copy retains.
+priv fn rust_bir_init_cell(mut work: RustBirWork, prog: blood.query.ClosedBundle, c: RustBirPlaceCtx, at: compiler.InstPosition, reg: u32, ptr: str, op: str) -> str fails { HostRefusal } {
+    let ty = c.f.reg_types[reg.to_u64()]
+    let layout = c.layout ?? fail HostRefusal { text: "${c.site}: $op requires checked cell layout and ownership" }
+    let write = "$ptr.write(${rust_bir_reg(reg)});"
+    if !layout.own[ty.to_u64()] { return write }
+    let .Some(own) = c.f.counted else { fail HostRefusal { text: "${c.site}: $op requires solved ownership" } }
+    let bi = at.block.to_u64()
+    if bi >= c.f.blocks.len() || c.f.blocks[bi].id != at.block {
+        bi = 0u64
+        while bi < c.f.blocks.len() && c.f.blocks[bi].id != at.block { bi = bi + 1u64 }
+    }
+    if bi == c.f.blocks.len() || bi >= own.blocks.len() || at.index >= own.blocks[bi].insts.len() {
+        fail HostRefusal { text: "${c.site}: $op is missing its checked instruction ownership" }
+    }
+    if compiler.can_move_reg(own, own.blocks[bi].insts[at.index], reg) {
+        let clear = if own.regs[reg.to_u64()].needs_zero { "r$reg.ptr().clear_bytes();" } else { "" }
+        "$write r$reg.set_present(false); $clear"
+    } else { "$write ${rust_bir_slot_glue(prog, mut work, c, ty, ptr, c.site, .Retain)?}" }
+}

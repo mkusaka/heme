@@ -1,0 +1,13 @@
+namespace probe;
+
+@inline(never)
+fn grow() -> u8 {
+    let text = "first"
+    text.push("second")
+    text.len().to_u8()
+}
+
+@inline(never)
+fn forward() -> u8 { grow() }
+
+pub fn main() -> u8 { forward() }

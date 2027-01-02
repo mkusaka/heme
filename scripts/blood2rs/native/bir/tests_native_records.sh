@@ -9,7 +9,8 @@ std=$(realpath "$3")
 mkdir "$4"
 work=$(realpath "$4")
 here=$(cd "$(dirname "$0")" && pwd)
-export BLOOD_CACHE_DIR="$work/cache" TMPDIR="$work/tmp"
+export BLOOD_CACHE_DIR="$work/cache" TMPDIR="$work/tmp" BLOOD_BACKTRACE=0
+unset BIR_RECORD_MODE
 mkdir "$TMPDIR"
 
 fixture() {
@@ -33,6 +34,16 @@ diff -u ref.out rs.out
 diff -u ref.err rs.err
 [[ $rs_rc == "$ref_rc" ]]
 printf 'host_ffi_records: status %s and stdout/stderr match\n' "$rs_rc"
+
+for control in null invalid; do
+    ref_rc=0 rs_rc=0
+    BIR_RECORD_MODE=$control ./reference >ref.out 2>ref.err || ref_rc=$?
+    BIR_RECORD_MODE=$control ./rust/program >rs.out 2>rs.err || rs_rc=$?
+    diff -u ref.out rs.out
+    diff -u ref.err rs.err
+    [[ $ref_rc == 101 && $rs_rc == "$ref_rc" ]]
+    printf 'host_ffi_records (%s): status %s and stdout/stderr match\n' "$control" "$rs_rc"
+done
 
 fixture host_ffi_record_padding
 if "$here/convert.sh" "$bir" bir-db probe.main refused > refusal.log 2>&1; then

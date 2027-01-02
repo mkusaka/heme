@@ -1,0 +1,9 @@
+namespace probe;
+
+pub fn main() -> u8 {
+    let value = provide { std.sys.SystemEnv } { std.sys.Env.arg(0u64) }
+    match value {
+        .Some(text) => if text == "marker" { 47u8 } else { 1u8 },
+        .None => 19u8,
+    }
+}
