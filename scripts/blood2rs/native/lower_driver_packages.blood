@@ -57,7 +57,7 @@ priv fn convert_locked_packages(compiler:ConvertTool,workspace:str,stage:str,bir
     // empty/local lock against the empty private cache. It refuses missing
     // external trees itself; do not infer dependencies from the cache name.
     if !bir || (std.sys.Fs.exists(original) ?? fail convert_fault("cannot inspect package cache: $original")) {
-        convert_copy_tree(original,private_cache,0u64)?
+        convert_copy_tree(original,private_cache,0u64,bir)?
     }
     let env=convert_process_env(stage,.Some(private_cache.clone()))
     let args:Vec<str>=["pkg","fetch","--offline","--frozen","--json"]

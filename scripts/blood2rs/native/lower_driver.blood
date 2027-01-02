@@ -83,19 +83,19 @@ priv fn convert_child(tool:ConvertTool,cwd:str,args:Vec<str>,env:Option<Vec<str>
 }
 
 priv fn convert_skip(name:str) -> bool {name==".git" || name==".blood" || name=="__pycache__"}
-priv fn convert_copy_tree(src:str,dst:str,depth:u64) needs {std.sys.Fs} fails {ConvertFault} {
+priv fn convert_copy_tree(src:str,dst:str,depth:u64,bir:bool=false) needs {std.sys.Fs} fails {ConvertFault} {
     if depth>96u64 {fail convert_fault("workspace directory nesting exceeds limit: $src")}
     let listing=std.sys.Fs.list_lossless(src) ?? fail convert_fault("cannot list $src")
     if listing.invalid.len()!=0 {fail convert_fault("non-UTF-8 workspace path: $src")}
     for e in listing.entries {
         if convert_skip(e.name) {continue}
-        if !valid_relative(e.name) {fail convert_fault("unsupported workspace path: $src/${e.name}")}
+        if !(if bir {valid_stage_component(e.name)}else{valid_relative(e.name)}) {fail convert_fault("unsupported workspace path: $src/${e.name}")}
         let from=std.path.join(src,e.name)
         let to=std.path.join(dst,e.name)
         let st=std.sys.Fs.lstat(from) ?? fail convert_fault("cannot stat $from")
         if st.kind is .Dir {
             std.sys.Fs.create_dir_mode(to,448u32) ?? fail convert_fault("cannot create $to")
-            convert_copy_tree(from,to,depth+1u64)?
+            convert_copy_tree(from,to,depth+1u64,bir)?
         }else if st.kind is .File {
             let copied=std.sys.Fs.copy_file(from,to) ?? fail convert_fault("cannot copy $from")
             let after=std.sys.Fs.lstat(from) ?? fail convert_fault("source file disappeared during stage: $from")

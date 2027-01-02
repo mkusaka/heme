@@ -49,7 +49,7 @@ priv fn convert_bir_std(stage:str,bundle:str) -> Option<str> needs {std.sys.Fs,s
     let dest="$stage/std-store"
     if dest==source || dest.starts_with("$source/") {fail convert_fault("output must be outside the sealed std store")}
     convert_bir_dir(dest)?
-    convert_copy_tree(source,dest,0u64)?
+    convert_copy_tree(source,dest,0u64,true)?
     .Some(dest)
 }
 
@@ -146,9 +146,9 @@ priv fn convert_bir_project(options:ConvertOptions) -> u8 needs {std.sys.Fs,std.
     convert_bir_dir(stage)?
     convert_bir_dir(root)?
     convert_bir_dir("$stage/tmp")?
-    let before=workspace_digest(project) ?? fail convert_fault("cannot hash source workspace: $project")
-    convert_copy_tree(project,root,0u64)?
-    if workspace_digest(project)!=.Some(before.clone()) || workspace_digest(root)!=.Some(before.clone()) {fail convert_fault("source workspace changed during stage")}
+    let before=workspace_digest(project,false,true) ?? fail convert_fault("cannot hash source workspace: $project")
+    convert_copy_tree(project,root,0u64,true)?
+    if workspace_digest(project,false,true)!=.Some(before.clone()) || workspace_digest(root,false,true)!=.Some(before.clone()) {fail convert_fault("source workspace changed during stage")}
     convert_checkout_boundary(root)?
     let store=convert_bir_std(stage,bundle)?
     let cache=convert_locked_packages(compiler,root,stage,true)?
@@ -156,7 +156,7 @@ priv fn convert_bir_project(options:ConvertOptions) -> u8 needs {std.sys.Fs,std.
     convert_bir_dir("$out/src")?
     let main_path="$out/src/main.rs"
     let response=convert_bir_step(compiler,root,["build","--offline","--emit-ir","--json","--db","$stage/db","-o",main_path.clone(),options.entry.clone()],.Some(env))?
-    if workspace_digest(root)!=.Some(before) {fail convert_fault("compiler changed staged Blood sources or the package lock")}
+    if workspace_digest(root,false,true)!=.Some(before) {fail convert_fault("compiler changed staged Blood sources or the package lock")}
     let report=(try std.json.decode<ConvertBirReceipt>(response)).ok() ?? fail convert_fault("missing Rust emission receipt; use the patched Blood compiler")
     if report.path!=main_path || report.entry=="" || report.mode!="1" || report.emitted==0u64 || report.emitted>report.closed || report.view_clones!=0u64 {
         fail convert_fault("contradictory Rust emission receipt: $response")
@@ -170,7 +170,7 @@ priv fn convert_bir_project(options:ConvertOptions) -> u8 needs {std.sys.Fs,std.
     // Copy only Cargo's published inputs, not a local runtime target directory.
     let _=std.sys.Fs.copy_file("$rt/Cargo.toml","$out/rt/Cargo.toml") ?? fail convert_fault("cannot stage runtime Cargo manifest")
     convert_bir_dir("$out/rt/src")?
-    convert_copy_tree("$rt/src","$out/rt/src",0u64)?
+    convert_copy_tree("$rt/src","$out/rt/src",0u64,true)?
     let manifest="[package]\nname = \"blood2rs-output\"\nversion = \"0.0.0\"\nedition = \"2024\"\npublish = false\n\n[workspace]\nexclude = [\"rt\"]\n\n[dependencies]\nrt = { package = \"blood-bir-rt\", path = \"rt\" }\n\n[lints.rust]\nunsafe_code = \"forbid\"\n"
     convert_bir_write("$out/bir-audit.json",response)?
     convert_bir_write("$out/Cargo.toml",manifest)?
