@@ -1,0 +1,54 @@
+/// Text construction from an already checked byte range. The unchecked intrinsic
+/// deliberately performs no UTF-8 validation, and native empty SSO has a real tag.
+namespace blood.drive;
+
+priv fn rust_bir_sequence_text_value(mut work: RustBirWork, prog: blood.query.ClosedBundle, c: RustBirPlaceCtx, op: compiler.BirOp) -> Option<(u32, str)> fails { HostRefusal } {
+    match op {
+        .StrConcat | .StrFromChar | .StrSlice => rust_bir_text_runtime_value(prog, mut work, c, op, rust_bir_sequence_runtime_site(c))?
+        _ => .None
+    }
+}
+
+priv fn rust_bir_buf_str_view(mut work: RustBirWork, prog: blood.query.ClosedBundle, c: RustBirPlaceCtx, dst: u32, place: compiler.BirPlace, from: u32, to: u32, bounds: compiler.Bounds) -> str fails { HostRefusal } {
+    let (ptr, elem) = rust_bir_buf_place(c, place, true)?
+    if !(c.types[elem.to_u64()] is .Scalar { scalar: .U8 }) { fail HostRefusal { text: "${c.site}: BIR buffer string view requires a byte buffer" } }
+    let (valid, row, ret) = rust_bir_sequence_helper(prog, mut work, "std.rt.str_utf8_valid", 2, .None, c.site)?
+    if !(prog.units[row].unit.unit.types[ret.to_u64()] is .Bool) { fail HostRefusal { text: "${c.site}: contradictory UTF-8 validator return type" } }
+    let trap = rust_bir_trap(c.u, c.origin, .BoundsCheck)
+    let utf8 = rust_bir_trap(c.u, c.origin, .Utf8Boundary)
+    let guard = if bounds is .Proved { "" } else { "if lo > hi || hi > header.len || (header.data.as_raw().is_null() && (lo != 0 || hi != 0)) { $trap; }" }
+    let seq = "let seq = if header.data.as_raw().is_null() || lo == hi { rt::Slice { data: rt::P::from_raw(b\"\\n\\0\".as_ptr().cast_mut()), len: 0 } } else { let seq = rt::Slice { data: header.data.element(lo as usize), len: hi - lo }; if !$valid(seq.data.expose_address(), seq.len) { $utf8; } seq };"
+    let ty = c.f.reg_types[dst.to_u64()]
+    let result = match c.types[ty.to_u64()] {
+        .View { elem: referent } if c.types[referent.to_u64()] is .Str => "seq"
+        .Str => {
+            let own = c.f.counted ?? fail HostRefusal { text: "${c.site}: missing solved buffer string view ownership" }
+            if own.regs[dst.to_u64()].borrowed { "rt::Str::from_view(seq, ${std.rt.STR_CAP_BORROWED}u64)" }
+            else {
+                let copy = rust_bir_runtime_name(prog, mut work, "std.rt.str_copy_bytes", c.site)?
+                "$copy(seq.data.expose_address(), seq.len, ${rust_bir_sequence_runtime_site(c)})"
+            }
+        }
+        _ => fail HostRefusal { text: "${c.site}: BIR buffer string view result is not text" }
+    }
+    "{ let header = $ptr.read(); let lo = ${rust_bir_reg(from)}; let hi = ${rust_bir_reg(to)}; $guard $seq $result }"
+}
+
+priv fn rust_bir_utf8_unchecked(mut work: RustBirWork, prog: blood.query.ClosedBundle, c: RustBirPlaceCtx, src: u32) -> str fails { HostRefusal } {
+    let raw_ty = c.f.reg_types[src.to_u64()]
+    let ty = match c.types[raw_ty.to_u64()] {
+        .View { elem } | .Mut { elem } => elem
+        _ => raw_ty
+    }
+    if !(c.types[ty.to_u64()] is .Slice { elem } && c.types[elem.to_u64()] is .Scalar { scalar: .U8 }) {
+        fail HostRefusal { text: "${c.site}: BIR unchecked UTF-8 construction requires a byte slice" }
+    }
+    let copy = rust_bir_runtime_name(prog, mut work, "std.rt.str_copy_bytes", c.site)?
+    let args = "let seq = ${rust_bir_reg(src)};"
+    let site = rust_bir_sequence_runtime_site(c)
+    let heap = "$copy(seq.data.expose_address(), seq.len, $site)"
+    if !compiler.target_stores_le(work.index.target) { return "{ $args $heap }" }
+    let cap_base = compiler.SSO_TAG_BASE << compiler.SSO_TAG_SHIFT
+    let max_len = compiler.SSO_MAX_LEN
+    "{ $args if seq.len <= ${max_len}u64 { let mut words = [0u64; 3]; for i in 0..seq.len as usize { words[i / 8] |= u64::from(seq.data.element(i).read()) << ((i % 8) * 8); } let cap = words[2] | ${cap_base}u64 | (seq.len << ${compiler.SSO_TAG_SHIFT}); rt::Str::from_words(words[0], words[1], cap, ${std.rt.SSO_CEIL}u64) } else { $heap } }"
+}

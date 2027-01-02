@@ -80,6 +80,10 @@ fixture places
 paired places 42
 fixture wide_view
 paired wide_view 4
+fixture sequence_array_slice
+paired sequence_array_slice 22
+fixture sequence_array_slice_oob
+paired sequence_array_slice_oob 101
 fixture call_inout
 paired call_inout 11
 fixture linked_service
