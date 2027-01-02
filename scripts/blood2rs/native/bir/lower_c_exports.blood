@@ -40,12 +40,33 @@ priv fn rust_bir_c_export_thunk(mut out: str, mut data: RustBirLayouts, name: st
     let values = ""
     let incoming = ""
     let checks = ""
+    let setup = ""
+    let restore = ""
+    let regions: Vec<RustBirCScalarRegion> = []
     let marshal = false
+    let writable_scalar = false
+    let other_region = plan.ret is .StructVal
+    for p in plan.params {
+        if p is .ScalarPtr | .BoolPtr | .EnumTagPtr { writable_scalar = true }
+        if p is .Slice | .StructPtr { other_region = true }
+    }
+    if writable_scalar && other_region {
+        fail HostRefusal { text: "$site: C export '$symbol' mixes writable scalar pointers with regions that require a combined overlap plan" }
+    }
     for i in 0..plan.params.len() {
         let value = "a$i"
         let ty = match plan.params[i] {
             .Scalar { scalar } => rust_bir_c_scalar(scalar, site)?
             .Bool => "bool"
+            .ScalarPtr | .BoolPtr | .EnumTagPtr => {
+                marshal = true
+                let trap = rust_bir_c_export_trap(u)
+                checks.push("if a$i.is_null() { $trap; }\n")
+                let (raw, staged) = rust_bir_c_export_scalar_ptr(mut data, plan.params[i], signature.params[i].ty,
+                    f.params[i].convention, i, mut regions, mut setup, mut restore, site, trap)?
+                value = staged
+                raw
+            }
             .TargetInt { kind, signed } => {
                 let gid = signature.params[i].ty
                 if f.params[i].convention is .Inout { fail HostRefusal { text: "$site: contradictory C export target integer convention for parameter $i" } }
@@ -120,6 +141,7 @@ priv fn rust_bir_c_export_thunk(mut out: str, mut data: RustBirLayouts, name: st
     }
     if compiler.checks_requires(f) { values.push("\"<host>\", -1i32, ") }
     let result = "$name($values)"
+    if restore.len() != 0 { result = "{ let c_result = $result; $restore c_result }" }
     let ret = match plan.ret {
         .Scalar { scalar } => rust_bir_c_scalar(scalar, site)?
         .Bool => "bool"
@@ -151,7 +173,8 @@ priv fn rust_bir_c_export_thunk(mut out: str, mut data: RustBirLayouts, name: st
         }
     }
     if marshal {
-        out.push("fn c_marshal_$row($decl) -> $ret { $checks$result }\n")
+        if regions.len() != 0 { checks.push(rust_bir_c_export_scalar_regions(regions, rust_bir_c_export_trap(u))) }
+        out.push("fn c_marshal_$row($decl) -> $ret { $checks$setup$result }\n")
         out.push("rt::export_c!(${rust_bir_quote(symbol)}, c_$row, ($decl), $ret, c_marshal_$row, ($incoming));\n\n")
     } else {
         out.push("rt::export_c!(${rust_bir_quote(symbol)}, c_$row, ($decl), $ret, $name, ($values));\n\n")
