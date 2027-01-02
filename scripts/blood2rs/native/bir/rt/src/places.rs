@@ -19,7 +19,12 @@ impl<T: Copy> Slot<T> {
 
     #[inline(always)]
     pub const fn uninit() -> Self {
-        Self::EMPTY
+        // Construct the presence flag separately: copying EMPTY can materialize
+        // full-size backing storage even though those bytes are uninitialized.
+        Self {
+            storage: UnsafeCell::new(MaybeUninit::uninit()),
+            present: Cell::new(false),
+        }
     }
 
     #[inline(always)]
@@ -230,6 +235,20 @@ mod tests {
         assert!(!right.is_present());
         right.write(7);
         assert_eq!((left.read(), right.read()), (3, 7));
+    }
+
+    #[test]
+    fn large_uninit_slots_start_absent_and_store_independently() {
+        let left = Slot::<[u8; 192]>::uninit();
+        let right = Slot::<[u8; 192]>::uninit();
+        assert!(!left.is_present());
+        assert!(!right.is_present());
+        left.write([23; 192]);
+        assert!(left.is_present());
+        assert!(!right.is_present());
+        right.write([81; 192]);
+        assert_eq!(left.read(), [23; 192]);
+        assert_eq!(right.read(), [81; 192]);
     }
 
     #[test]
