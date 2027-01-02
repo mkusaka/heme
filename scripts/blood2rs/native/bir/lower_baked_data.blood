@@ -88,6 +88,12 @@ priv fn rust_baked_render(mut out: str, prog: blood.query.ClosedBundle, nom: blo
         compiler.BodyGap { reason } => fail HostRefusal { text: "$site: baked BIR constant: $reason" }
         blood.Unsupported { feature, rule } => fail HostRefusal { text: "$site: native const baker refused ${blood.feature_name(feature)} (rule $rule)" }
     }
+    // The native baker uses headerless side rows for recursive enum and Box payloads.
+    // A native retained load copies these to live cells; a raw static relocation is not
+    // a live cell header and cannot be handed to ordinary retain/drop or place lowering.
+    for s in packed.side {
+        if !s.hdr { fail HostRefusal { text: "$site: LoadConstDef needs native materialization of a baked cell payload" } }
+    }
     let target = compiler.target_from_triple(packed.target) ?? fail HostRefusal { text: "$site: invalid constant target" }
     let width = compiler.ptr_bytes(compiler.target_ptr_width(target))
     let prefix = "BC$row"
