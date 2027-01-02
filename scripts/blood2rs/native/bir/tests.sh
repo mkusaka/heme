@@ -3,11 +3,11 @@
 set -euo pipefail
 source "$(dirname "$0")/steps.sh"
 if (( $# < 4 || $# > 5 )); then
-    echo 'usage: tests.sh OFFICIAL_BLOOD BLOOD_BIR PINNED_STD_SOURCE NEW_SCRATCH [all|traps|checked|shape|refusals]' >&2
+    echo 'usage: tests.sh OFFICIAL_BLOOD BLOOD_BIR PINNED_STD_SOURCE NEW_SCRATCH [all|traps|checked|shape|refusals|closures|budgets]' >&2
     exit 2
 fi
 case ${5:-all} in
-    all|traps|checked|shape|refusals|closures) ;;
+    all|traps|checked|shape|refusals|closures|budgets) ;;
     *) echo "unknown BIR test group: $5" >&2; exit 2;;
 esac
 blood=$(realpath "$1")
@@ -128,6 +128,9 @@ run_case() {
         closure_failure) paired "$name" 26;;
         indirect_conventions) paired "$name" 27;;
         unwind_defer) paired "$name" 9;;
+        step_budget_nested) paired "$name" 14;;
+        step_budget_exhausted) paired "$name" 101;;
+        heap_budget_pure) paired "$name" 8;;
         arithmetic_checked) paired "$name" 39;;
         trap_*|utf8_boundary) paired "$name" 101;;
         *) echo "unknown BIR test case: $name" >&2; return 2;;
@@ -141,15 +144,17 @@ if [[ ! $jobs =~ ^[1-9][0-9]?$ ]]; then
 fi
 traps=(trap_overflow trap_division trap_requires trap_ensures utf8_boundary)
 checked=(arithmetic_checked trap_negation trap_signed_division)
+budgets=(step_budget_nested step_budget_exhausted heap_budget_pure)
 case ${5:-all} in
     traps) cases=("${traps[@]}");;
     checked) cases=("${checked[@]}");;
     shape) cases=(unit arithmetic);;
     refusals) cases=(entry_param sequence_growth task_packet_padding failure_owned);;
     closures) cases=(function_value stack_closure task_packet closure_failure indirect_conventions unwind_defer task_packet_padding);;
+    budgets) cases=("${budgets[@]}");;
     all) cases=(unit arithmetic generic constants places wide_view call_inout linked_service aggregate
         physical_values baked_record sequence_headers mixed_headers sequence_array_slice sequence_array_slice_oob failure_rows failure_large_row failure_defer
-        function_value stack_closure task_packet closure_failure indirect_conventions unwind_defer "${checked[@]}" "${traps[@]}"
+        function_value stack_closure task_packet closure_failure indirect_conventions unwind_defer "${checked[@]}" "${traps[@]}" "${budgets[@]}"
         entry_param sequence_growth task_packet_padding failure_owned);;
 esac
 
