@@ -52,6 +52,19 @@ mod tests {
     use crate::Slot;
 
     #[test]
+    fn bool_buffer_elements_lend_the_native_low_bit() {
+        let storage = Slot::with([0x7eu8, 0x83]);
+        let header = crate::Buf {
+            data: storage.ptr().project::<bool>(0),
+            len: 2,
+            cap: 0,
+        };
+        assert!(!header.data.element(0).read_bool());
+        assert!(header.data.element(1).read_bool());
+        assert_eq!(storage.ptr().read(), [0x7e, 0x83]);
+    }
+
+    #[test]
     fn byte_fill_writes_only_the_requested_extent() {
         let slot = Slot::<[u8; 5]>::uninit();
         let ptr = slot.ptr();
