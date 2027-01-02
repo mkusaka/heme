@@ -1,0 +1,18 @@
+namespace probe;
+
+const LEFT: buf<u8> = std.buf.filled<u8>(3u64, 10u8)
+const RIGHT: buf<u8> = std.buf.filled<u8>(3u64, 42u8)
+
+@inline(never)
+fn exchange(mut left: buf<u8>, mut right: buf<u8>, at: u64) {
+    std.mem.swap(mut left[at], mut right[at])
+}
+
+pub fn main() -> u8 {
+    let left = LEFT
+    let right = RIGHT
+    exchange(mut left, mut right, (1u64).black_box())
+    if left[1u64] != 42u8 || right[1u64] != 10u8 { return 1u8 }
+    if LEFT[1u64] != 10u8 || RIGHT[1u64] != 42u8 { return 2u8 }
+    left[1u64]
+}
