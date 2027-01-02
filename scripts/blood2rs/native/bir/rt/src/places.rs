@@ -28,8 +28,9 @@ impl<T: Copy> Slot<T> {
         P(self.storage.get().cast())
     }
 
-    /// Read the bits of a checked initialized register without changing its presence flag.
-    #[inline]
+    /// Read a checked initialized register without changing its presence flag.
+    // Preserve the direct pointer-read path even in an unoptimized generated build.
+    #[inline(always)]
     pub fn read(&self) -> T {
         self.ptr().read()
     }
