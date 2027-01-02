@@ -40,7 +40,8 @@ priv fn rust_bir_type_key(node: compiler.BirTypeNode) -> str {
 }
 
 priv fn rust_bir_issue(mut issues: Map<str, str>, key: str, why: str) {
-    if !issues.contains(key) { issues.insert(key.clone(), why.clone()) }
+    if issues.get_cloned(key) is .Some(prior) && !(std.text.cmp(why, prior) is .Less) { return }
+    issues.insert(key.clone(), why.clone())
 }
 
 priv fn rust_bir_probe_type(mut issues: Map<str, str>, mut seen: Set<u32>, types: Vec<compiler.BirTypeNode>, ty: u32, site: str) fails { HostRefusal } {
@@ -100,8 +101,10 @@ priv fn rust_bir_survey(prog: blood.query.ClosedBundle, index: RustBirIndex, sou
             let only = if issues.len() == 1 { 1u64 } else { 0u64 }
             for key in issues.keys_view() {
                 let example = issues.get_cloned(key) ?? fail HostRefusal { text: "$site: missing BIR coverage issue" }
-                let old = rows.get_cloned(key) ?? RustBirBlocker { key: key.clone(), units: 0, only: 0, example }
-                rows.insert(key.clone(), RustBirBlocker { key: old.key.clone(), units: old.units+1, only: old.only+only, example: old.example.clone() })
+                let old = rows.get_cloned(key) ?? RustBirBlocker { key: key.clone(), units: 0, only: 0, example: example.clone() }
+                // Checked unit order can differ between a staged and a fresh close.
+                let chosen = if std.text.cmp(example, old.example) is .Less { example.clone() } else { old.example.clone() }
+                rows.insert(key.clone(), RustBirBlocker { key: old.key.clone(), units: old.units+1, only: old.only+only, example: move chosen })
             }
         }
     }
