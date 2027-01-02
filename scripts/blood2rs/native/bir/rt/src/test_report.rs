@@ -10,7 +10,7 @@ use std::os::unix::fs::OpenOptionsExt;
 use std::os::unix::io::IntoRawFd;
 use std::path::{Path, PathBuf};
 use std::sync::OnceLock;
-use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 
 unsafe extern "C" {
     fn unsetenv(name: *const c_char) -> c_int;
@@ -33,6 +33,7 @@ struct SkipFormat {
 static REPORT_MARKER: OnceLock<ReportMarker> = OnceLock::new();
 static SKIP_FORMAT: OnceLock<SkipFormat> = OnceLock::new();
 static SKIP_ARMED: AtomicBool = AtomicBool::new(false);
+static INVOCATION_ORDINAL: AtomicU64 = AtomicU64::new(0);
 
 pub struct ReportEntry<'a> {
     pub index: u64,
@@ -144,9 +145,7 @@ pub fn try_skip(reason: Slice<u8>) {
     // SAFETY: The checked full text comparison lends the live bytes for this call.
     // The length is capped before forming a shared reference into that extent.
     let bytes = unsafe { std::slice::from_raw_parts(reason.data.as_raw(), count) };
-    // The report runs one invocation. Its ordinal is zero, independently of
-    // the dispatch slot in a cohort executable.
-    let ordinal = 0u64.to_le_bytes();
+    let ordinal = INVOCATION_ORDINAL.load(Ordering::Acquire).to_le_bytes();
     let length = reason.len.to_le_bytes();
     if marker.write(&[format.magic, &ordinal, &length, bytes]) {
         // SAFETY: The original test process committed and closed the native skip
@@ -173,6 +172,15 @@ impl ReportEntry<'_> {
         {
             SKIP_ARMED.store(true, Ordering::Release);
         }
+    }
+
+    /// Publish the zero-based invocation ordinal before entering a checked test.
+    /// The Skip hook also runs on test worker threads and uses the same ordinal.
+    pub fn invoke<T>(&self, ordinal: u64, dispatch: impl FnOnce() -> T) -> T {
+        if self.marker.is_some() {
+            INVOCATION_ORDINAL.store(ordinal, Ordering::Release);
+        }
+        dispatch()
     }
 
     /// A failed ordinary test exits before the successful entry's cleanup and marker.
@@ -398,14 +406,19 @@ mod tests {
             if mode != "unarmed" {
                 report.enable_skip(b"BLOOD_TEST_SKIP1", 3, 77);
             }
-            if mode == "disarmed" {
-                assert_eq!(report.finish(1, b"BLOOD_TEST_DONE1"), 1);
-            }
             let reason: &[u8] = if mode == "empty" { b"" } else { b"a\0\xffxy" };
             let reason = Slice {
                 data: P::from_raw(reason.as_ptr().cast_mut()),
                 len: reason.len() as u64,
             };
+            if mode == "later" {
+                report.invoke(0, || {});
+                report.invoke(2, || try_skip(reason));
+                std::process::exit(1);
+            }
+            if mode == "disarmed" {
+                assert_eq!(report.finish(1, b"BLOOD_TEST_DONE1"), 1);
+            }
             if mode == "forked" {
                 // SAFETY: The child calls only the already-armed hook, which checks
                 // its PID before touching the filesystem or reason, and then _exit.
@@ -465,14 +478,17 @@ mod tests {
         assert_eq!(run("valid", &path).status.code(), Some(1));
         assert_eq!(std::fs::read(&path).unwrap(), b"existing");
         std::fs::remove_file(&path).unwrap();
-        let output = run("valid", &path);
-        assert_eq!(output.status.code(), Some(77));
-        assert!(output.stderr.is_empty());
-        let mut expected = b"BLOOD_TEST_SKIP1".to_vec();
-        expected.extend_from_slice(&0u64.to_le_bytes());
-        expected.extend_from_slice(&5u64.to_le_bytes());
-        expected.extend_from_slice(b"a\0\xff");
-        assert_eq!(std::fs::read(&path).unwrap(), expected);
+        for (mode, ordinal) in [("valid", 0u64), ("later", 2u64)] {
+            let output = run(mode, &path);
+            assert_eq!(output.status.code(), Some(77));
+            assert!(output.stderr.is_empty());
+            let mut expected = b"BLOOD_TEST_SKIP1".to_vec();
+            expected.extend_from_slice(&ordinal.to_le_bytes());
+            expected.extend_from_slice(&5u64.to_le_bytes());
+            expected.extend_from_slice(b"a\0\xff");
+            assert_eq!(std::fs::read(&path).unwrap(), expected);
+            std::fs::remove_file(&path).unwrap();
+        }
         std::fs::remove_dir_all(&dir).unwrap();
     }
 

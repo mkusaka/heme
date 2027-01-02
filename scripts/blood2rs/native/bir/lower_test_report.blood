@@ -106,7 +106,7 @@ fn rust_bir_test_report_program(prog: blood.query.ClosedBundle, sources: Map<blo
         rust_bir_module_add(mut modules, move body)
         i += 1
     }
-    out.push("rt::native_program_entry!(blood_test_report);\nfn blood_test_report(blood_argc: u64, blood_argv: u64) -> i32 {\n    const CASE_IDS: &[(u64, u64)] = &[\n$case_ids    ];\n    let report = match rt::test_report::begin_selected(blood_argc, blood_argv, c$shape, CASE_IDS) { Ok(r) => r, Err(status) => return status };\n    report.enable_skip(b$skip_magic, ${compiler.TEST_SKIP_MAX_REASON_BYTES}usize, ${compiler.TEST_SKIP_EXIT_CODE}u8);\n    $setup\n    let result = $dispatch(report.index);\n")
+    out.push("rt::native_program_entry!(blood_test_report);\nfn blood_test_report(blood_argc: u64, blood_argv: u64) -> i32 {\n    const CASE_IDS: &[(u64, u64)] = &[\n$case_ids    ];\n    let report = match rt::test_report::begin_selected(blood_argc, blood_argv, c$shape, CASE_IDS) { Ok(r) => r, Err(status) => return status };\n    report.enable_skip(b$skip_magic, ${compiler.TEST_SKIP_MAX_REASON_BYTES}usize, ${compiler.TEST_SKIP_EXIT_CODE}u8);\n    $setup\n    let result = report.invoke(0, || $dispatch(report.index));\n")
     if on_failure.len() != 0 {
         out.push("    if result != 0 { match report.index {\n$on_failure        _ => blood_trap(\"invalid test result tag\"),\n    } }\n")
     }
