@@ -12,7 +12,7 @@ priv fn rust_bir_dispatch_count(mut incoming: Vec<u8>, target: u32) -> bool {
     true
 }
 
-priv fn rust_bir_dispatch_chains(f: compiler.BirFunction) -> RustBirDispatchChains {
+priv fn rust_bir_dispatch_chains(f: compiler.BirFunction, regions: RustBirRegions) -> RustBirDispatchChains {
     let n = f.blocks.len()
     let incoming = Vec.filled(n, 0u8)
     for i in 0..n {
@@ -35,7 +35,8 @@ priv fn rust_bir_dispatch_chains(f: compiler.BirFunction) -> RustBirDispatchChai
     let candidate = Vec.filled<Option<u32>>(n, .None)
     let entered = Vec.filled(n, false)
     for b in f.blocks {
-        if b.term is .Jump { target } && target != 0u32 && target != b.id && incoming[target.to_u64()] == 1u8 {
+        if b.term is .Jump { target } && target != 0u32 && target != b.id && incoming[target.to_u64()] == 1u8
+            && !rust_bir_in_region(regions, b.id.to_u64()) && !rust_bir_in_region(regions, target.to_u64()) {
             candidate[b.id.to_u64()] = .Some(target)
             entered[target.to_u64()] = true
         }
@@ -66,10 +67,15 @@ priv fn rust_bir_dispatch_scoped(chain: RustBirDispatchChains, block: u64) -> bo
     block < chain.next.len() && (chain.member[block] || chain.next[block] is .Some)
 }
 
-priv fn rust_bir_dispatch_link(mut out: str, chain: RustBirDispatchChains, bodies: Vec<str>) {
+priv fn rust_bir_dispatch_link(mut out: str, chain: RustBirDispatchChains, regions: RustBirRegions, bodies: Vec<str>) {
     for i in 0..bodies.len() {
-        if chain.member[i] { continue }
-        if chain.next[i] is .None { out.push(bodies[i]); continue }
+        if rust_bir_in_region(regions, i) {
+            let span = regions.groups[regions.owner[i]]
+            if span.order[0] == i { rust_bir_region_link(mut out, span, bodies) }
+            continue
+        }
+        if i < chain.member.len() && chain.member[i] { continue }
+        if !rust_bir_dispatch_fuses(chain, i) { out.push(bodies[i]); continue }
         out.push("        $i => {\n")
         let step = i
         while true {
