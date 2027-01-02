@@ -122,6 +122,12 @@ pub fn schedule(words: [u64; 3], dispose: fn([u64; 3]), oom: fn() -> !) {
     QUEUE.with_borrow_mut(Queue::finish);
 }
 
+#[cfg(unix)]
+#[cold]
+pub fn trap_cell_drop_oom() -> ! {
+    crate::process::trap("blood trap: arena_out_of_memory in <std.rt> (expr 0)")
+}
+
 /// Local pointer stack for a specialized recursive drain. The newest live
 /// child is kept separately by the caller, so linear tails never push.
 #[cfg(unix)]
@@ -169,7 +175,7 @@ impl PendingCells {
         let fresh = capacity.map_or(0, |n| memory::alloc(n as u64 * 8));
         if fresh == 0 {
             self.finish();
-            crate::process::trap("blood trap: arena_out_of_memory in <std.rt> (expr 0)");
+            trap_cell_drop_oom();
         }
         let slots = P::<u64>::from_address(fresh);
         for i in 0..self.len {

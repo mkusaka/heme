@@ -1,0 +1,19 @@
+namespace probe;
+
+enum Tree { Nil, Link { node: Node } }
+struct Node { head: u8, data: [u64; 4], tail: Tree }
+
+@inline(never)
+fn make(head: u8, move tail: Tree) -> Tree {
+    let node = Node { head, data: [0u64; 4], tail: move tail }
+    .Link { node: move node }
+}
+
+pub fn main() -> u8 {
+    let empty: Tree = .Nil
+    let tree = make(79u8, move empty)
+    match tree {
+        .Nil => 0u8,
+        .Link { node } => node.head,
+    }
+}

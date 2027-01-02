@@ -39,7 +39,7 @@ priv fn rust_bir_drop_specialized_cell(prog: blood.query.ClosedBundle, mut work:
 ) -> str fails { HostRefusal } {
     let m = data.tables.module
     let .Some((v, self_count)) = compiler.rust_bir_recursive_drain_plan(m, mut data.memo, ty, e) else {
-        fail HostRefusal { text: "$site: BIR recursive enum requires native cell drop glue" }
+        return rust_bir_drop_queued_cell(prog, mut work, mut data, ty, def, e, site, mut active)?
     }
     let (_, layout) = rust_bir_enum_layout(mut data, ty, site)?
     if !(layout.encoding is .Tagged) && !compiler.is_cell_niche(m, data.memo, def, layout) {
