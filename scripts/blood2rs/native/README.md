@@ -109,7 +109,9 @@ inputs. Native objects are compiled with the pinned compiler's original native
 source and header checks. Cargo's `build.rs` links those retained objects; it
 never invokes the Blood executable at program runtime. The generated Rust is
 not rewritten. An unsupported close is reported by the compiler and does not
-publish a Cargo manifest. A complete query-v2 compiler refusal is also saved
+publish a Cargo manifest. The compiler checks the workspace's toolchain pin
+without access to other installed Blood versions or permission to install one.
+A complete query-v2 compiler refusal is also saved
 unchanged as `NEW_DIR/bir-refusal.json`. On success `--build` prints the
 executable reported by Cargo (normally `NEW_DIR/target/debug/blood2rs-output`)
 and saves `NEW_DIR/cargo-build.jsonl`. If Cargo reports a failed build, its

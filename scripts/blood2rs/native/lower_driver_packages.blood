@@ -63,7 +63,9 @@ priv fn convert_locked_packages(compiler:ConvertTool,workspace:str,stage:str,bir
     }
     let env=convert_process_env(stage,.Some(private_cache.clone()))
     let args:Vec<str>=["pkg","fetch","--offline","--frozen","--json"]
-    let raw=if bir {convert_bir_step(compiler,workspace,args,.Some(env))?}else{convert_child(compiler,workspace,args,.Some(env))?}
+    let raw=if bir {
+        convert_bir_step(compiler,workspace,args,.Some(convert_bir_isolate_toolchain(env,stage)))?
+    }else{convert_child(compiler,workspace,args,.Some(env))?}
     let report=(try std.json.decode<FrozenPackages>(raw)).ok() ?? fail convert_fault("invalid frozen package receipt")
     if !report.ok || report.command!="fetch" || !report.frozen || report.count!=report.deps.len() || convert_hash(lock)?!=check {
         fail convert_fault("frozen package resolution did not retain the staged lock")
