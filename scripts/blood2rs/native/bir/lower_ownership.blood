@@ -51,8 +51,9 @@ priv fn rust_bir_emit_header_ownership(mut out: str, mut work: RustBirWork, prog
         }
         .Copy { dst, access } => {
             let p = compiler.access_place(access)
-            let (ptr, ty) = rust_bir_read_place(c, p)?
+            let ty = compiler.place_ty(f, p)
             if !rust_bir_owned_value(c, ty) { return false }
+            let (ptr, _) = rust_bir_read_place(c, p)?
             let retain = if rust_bir_static_place(f, p) { "" }
                 else { rust_bir_slot_glue(prog, mut work, c, ty, "r$dst.ptr()", c.site, .Retain)? }
             out.push("            { r$dst.write($ptr.read()); $retain }\n")
@@ -62,7 +63,7 @@ priv fn rust_bir_emit_header_ownership(mut out: str, mut work: RustBirWork, prog
             let ty = compiler.place_ty(f, p)
             if !rust_bir_owned_value(c, ty) { return false }
             if !(access is .Root) { fail HostRefusal { text: "${c.site}: BIR take needs a checked root access" } }
-            let (ptr, _) = rust_bir_place(c, p)?
+            let (ptr, _) = rust_bir_read_place(c, p)?
             let root = p.projections.len() == 0
             let mark = if root && rust_bir_header_slot_owned_home(f, p.root) { "h${p.root}.set_present(false);" } else { "" }
             let clear = if !root || (own.slots[p.root.to_u64()].needs_zero && !own.slots[p.root.to_u64()].borrowed && !(f.slots[p.root.to_u64()].ownership is .Lexical)) { "rt::ownership::clear_place(home);" } else { "" }
@@ -241,7 +242,7 @@ priv fn rust_bir_ownership_inst(mut out: str, mut work: RustBirWork, prog: blood
     at: Option<compiler.InstPosition> = .None,
 ) -> bool fails { HostRefusal } {
     if inst.ownership is .Some(op) {
-        if !rust_bir_emit_header_ownership(mut out, mut work, prog, c, op)? { rust_bir_emit_ownership(mut out, c, op)? }
+        if !rust_bir_emit_header_ownership(mut out, mut work, prog, c, op)? { rust_bir_linked_place_ownership(mut out, mut work, prog, c, op)? }
         return true
     }
     match inst.op {
