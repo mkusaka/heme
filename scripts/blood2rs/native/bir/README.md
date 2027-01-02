@@ -4,7 +4,7 @@ This is an independent route from the Surface/facts converter. It patches a **co
 
 The public command is [`blood2rs convert PROJECT --entry NAME --out DIR --build`](../README.md#convert-a-blood-project). The shell wrappers below are lower-level development probes, not part of that command. `build.sh` prepares the compiler, matching std store, and runtime bundle in one step.
 
-Build the compiler once in scratch, or reuse a compiler built from the same revision. On the shared Mac set `BLOOD_BIR_HEAVY` for the wrappers to schedule individual build steps; do not wrap the entire suite in another slot.
+Build the compiler once in scratch, or append `--reuse /path/to/blood-bir` to `build.sh` to package a compiler built from the same BIR revision with its matching std store and runtime. On the shared Mac set `BLOOD_BIR_HEAVY` for the wrappers to schedule individual build steps; do not wrap the entire suite in another slot.
 
 ```sh
 export BLOOD_BIR_HEAVY="$HOME/.cache/b2r/bin/heavy"
@@ -22,7 +22,7 @@ The conversion command writes `main.rs` and compiles it with `rustc` into `progr
 ./corpus.sh "$SCRATCH/compiler/blood-bir" "$BLOOD_SRC/std" "$SCRATCH/corpus"
 ```
 
-The probe runner retains one log per fixture and reports every failure. It defaults to serial execution; `BLOOD_BIR_TEST_JOBS=2` runs up to two independent fixtures at once, each with a private cache and temp directory and the same per-step scheduler. Select `traps`, `checked`, `shape`, or `refusals` as the optional last argument for a focused run.
+The probe runner discovers `tests/NAME.blood` and retains a log per fixture. Pass names or quoted globs such as `'trap_*'` after the output directory to run a subset. A sibling `NAME.package` replaces the default manifest. A `NAME.refused` sidecar records the current checked BIR refusal; remove it when verified native and Rust behavior match. A `NAME.native-refused` sidecar records a rejection by Blood itself. A `NAME.check.sh` can assert more than status and streams for a paired fixture. Native-source and other multi-file fixtures have separate runners. `BLOOD_BIR_TEST_JOBS=2` runs two independent fixtures at once, each with a private cache and temporary directory and the same per-step scheduler.
 
 The corpus runner tries every package, retains per-package conversion/replay logs, and returns nonzero on any refusal, build failure or behavioral mismatch. Optional package directory names select a subset. Set `BLOOD_BIR_FRONT=/absolute/blood2rs` to use the public command from a clean directory instead of `convert.sh`. This mode needs the sealed store paired with the compiler (`std-store` in its bundle or an explicit `BLOOD2RS_STD_STORE`) and does not edit the fixtures. For a Cargo-link differential and refusal controls, run `./tests_front.sh BLOOD2RS OFFICIAL_BLOOD BIR_BUNDLE NEW_SCRATCH`. Set `BLOOD_BIR_CORPUS_JOBS=2` with the scheduler enabled to try two independent packages at a time.
 
@@ -42,7 +42,7 @@ For closed test bundles, run `test-inventory.sh BLOOD_BIR DATABASE NEW_OUTPUT_DI
 
 ## Lowering seams
 
-`lower_checked.blood` belongs to the integrator (`bir`). Its instruction dispatcher calls each area once. An area returns `true` only for an operation it emitted or proved needs no machine work; `false` lets another area try. An owned but unsupported operation fails with its opcode and source location. Solved ownership goes first because the native emitter uses an ownership row in place of the legacy opcode. Keep `unsafe` in the shared `rt` crate; generated Rust forbids it.
+`bir` owns the cross-area dispatch in `lower_checked.blood`. Its instruction dispatcher calls each area once. An area returns `true` only for an operation it emitted or proved needs no machine work; `false` lets another area try. An owned but unsupported operation fails with its opcode and source location. Solved ownership goes first because the native emitter uses an ownership row in place of the legacy opcode. Keep `unsafe` in the shared `rt` crate; generated Rust forbids it.
 
 | Owner | Dispatch hook | Files and responsibility |
 |---|---|---|
@@ -55,7 +55,7 @@ For closed test bundles, run `test-inventory.sh BLOOD_BIR DATABASE NEW_OUTPUT_DI
 | `birffi` | `rust_bir_ffi_inst`, `rust_bir_ffi_gap` | `lower_ffi`, `lower_ffi_slices`, and C export helpers: C ABI, callbacks, Objective-C, original host builds and linker inputs |
 | `birhost` | `rust_bir_host_inst` | `lower_host`, `lower_atomics`: host/runtime ops, atomics, processes, threads, TLS and target operations |
 
-`birapp` owns whole-application audit and source modules (`lower_inventory` and `lower_app`); `bircheck` owns paired corpus and std tests; `birfront` owns the one-command wrapper. Keep native declarations, layout definitions, and baked constants shared at crate scope. Cross-module calls resolve by unique closed row.
+`birapp` maintains coverage diagnostics and source modules (`lower_inventory` and `lower_app`); `bircheck` owns paired corpus and std tests; `birfront` owns the one-command wrapper. Keep native declarations, layout definitions, and baked constants shared at crate scope. Cross-module calls resolve by unique closed row.
 
 ## Shared physical representation contract
 
