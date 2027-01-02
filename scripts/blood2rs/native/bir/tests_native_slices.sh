@@ -9,32 +9,46 @@ std=$(realpath "$3")
 mkdir "$4"
 work=$(realpath "$4")
 here=$(cd "$(dirname "$0")" && pwd)
-export BLOOD_CACHE_DIR="$work/cache" TMPDIR="$work/tmp"
+export BLOOD_CACHE_DIR="$work/cache" TMPDIR="$work/tmp" BLOOD_BACKTRACE=0
 mkdir "$TMPDIR"
 cp -R "$here/tests/host_ffi_slices" "$work/case"
 cd "$work/case"
 git init -q
 printf 'Workspace { toolchain: "0.0.28", members: ["std", "."] }\n' > workspace.blood
 cp -R "$std" ./std
-bir_step "$blood" build --offline --dev --db ref-db probe.main -o reference
-"$here/inventory.sh" "$bir" bir-db probe.main coverage fragment
-"$here/convert.sh" "$bir" bir-db probe.main rust
-ref_rc=0 rs_rc=0
-./reference >ref.out 2>ref.err || ref_rc=$?
-./rust/program >rs.out 2>rs.err || rs_rc=$?
-diff -u ref.out rs.out
-diff -u ref.err rs.err
-[[ $ref_rc == "$rs_rc" && $rs_rc == 47 ]]
-printf 'host_ffi_slices: status %s and stdout/stderr match\n' "$rs_rc"
+paired() {
+    local expected=$1 dest=$2 ref_rc=0 rs_rc=0
+    bir_step "$blood" build --offline --dev --db ref-db probe.main -o reference
+    "$here/convert.sh" "$bir" bir-db probe.main "$dest"
+    ./reference >ref.out 2>ref.err || ref_rc=$?
+    "./$dest/program" >rs.out 2>rs.err || rs_rc=$?
+    diff -u ref.out rs.out
+    diff -u ref.err rs.err
+    [[ $ref_rc == "$expected" && $rs_rc == "$expected" ]]
+    printf 'host_ffi_slices (%s): status %s and stdout/stderr match\n' "$dest" "$rs_rc"
+}
 
-# A writable C bool slice needs post-call validation before Rust can load a bool.
-cp "$here/tests/host_unit/host_ffi_writable_bool.blood" src/probe.blood
-bir_step "$blood" build --offline --dev --db ref-db probe.main -o reference_bool
+"$here/inventory.sh" "$bir" bir-db probe.main coverage fragment
+paired 47 rust
+
+# Check after the call, before the first typed bool load.
+cp "$here/tests/native_controls/writable_bool.blood" src/probe.blood
+paired 47 rust-bool
+valid=$(<src/probe.blood)
+invalid=${valid/0u8/1u8}
+[[ $invalid != "$valid" ]]
+printf '%s\n' "$invalid" > src/probe.blood
+paired 101 rust-bad-bool
+grep -F 'assertion_failed' rs.err
+
+# Layouts that may need union-backed padding freeze still fail closed.
+cp "$here/tests/native_controls/writable_padded_slice.blood" src/probe.blood
+bir_step "$blood" build --offline --dev --db ref-db probe.main -o reference
 ref_rc=0
-./reference_bool || ref_rc=$?
+./reference || ref_rc=$?
 [[ $ref_rc == 47 ]]
-if "$here/convert.sh" "$bir" bir-db probe.main refused-bool > refusal-bool.log 2>&1; then
-    echo 'expected refusal: writable C bool slice' >&2; exit 1
+if "$here/convert.sh" "$bir" bir-db probe.main refused-padding > refusal-padding.log 2>&1; then
+    echo 'expected refusal: writable C slice with padding' >&2; exit 1
 fi
-grep -E 'probe\.blood:[0-9]+:[0-9]+.*writable C slice element requires post-call tag validation or union freeze' refusal-bool.log
-[[ ! -e refused-bool/program && ! -e refused-bool/main.rs ]]
+grep -E 'probe\.blood:[0-9]+:[0-9]+.*writable C slice element may require union freeze' refusal-padding.log
+[[ -z $(find refused-padding -mindepth 1 -print -quit) ]]

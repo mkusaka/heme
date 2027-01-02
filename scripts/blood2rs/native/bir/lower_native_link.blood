@@ -3,15 +3,18 @@
 namespace blood.drive;
 
 @derive(std.Json)
-priv struct RustBirNativeLink { linker: str, args: Vec<str> }
+priv struct RustBirNativeLink { linker: str, args: Vec<str>, macos_deployment_target: str, macos_sdk_root: str }
 
 priv fn rust_bir_native_link(prog: blood.query.ClosedBundle, spec: blood.emit.NativeLinkSpec, out: str, site: str, mut disk: blood.drive_core.Disk) needs { std.os.Libc, std.sys.Fs } fails { HostRefusal } {
     if prog.target != blood.drive_core.host_target_triple() { fail HostRefusal { text: "$site: Rust BIR native link requires the host target; closed target is ${prog.target}" } }
+    let target = try { blood.drive_core.Target.parse_or_host(prog.target)? } catch { _ => fail HostRefusal { text: "$site: invalid native target ${prog.target}" } }
+    let apple = target.is_apple()
+    let deployment = blood.emit.rust_bir_native_macos_deployment(target, .None) ?? ""
+    if apple && deployment == "" { fail HostRefusal { text: "$site: no resolved macOS deployment target for ${prog.target}" } }
+    let sdk = if apple { blood.drive_core.rust_bir_macos_sdk_root() ?? fail HostRefusal { text: "$site: no resolved macOS SDK directory for ${prog.target}" } } else { "" }
     let args: Vec<str> = []
     let linker = ""
     if spec.c_sources.len() != 0 || spec.units.len() != 0 || spec.inputs.native_objs.len() != 0 || spec.inputs.libs.len() != 0 || spec.inputs.lib_dirs.len() != 0 || spec.inputs.frameworks.len() != 0 || spec.inputs.ld_flags.len() != 0 || spec.inputs.win_res is .Some {
-        let target = try { blood.drive_core.Target.parse_or_host(prog.target)? } catch { _ => fail HostRefusal { text: "$site: invalid native target ${prog.target}" } }
-        let apple = target.is_apple()
         if (!apple && !(target.obj_format() is .Elf)) || spec.inputs.win_res is .Some { fail HostRefusal { text: "$site: no Rust native link rule for ${prog.target} with these package inputs" } }
         if blood.drive_core.link_inputs_refused(spec.inputs) is .Some(bad) { fail HostRefusal { text: "$site: refused unsafe link $bad" } }
         if blood.drive_core.link_first_bad_lib_arg(spec.inputs.ld_flags) is .Some(bad) { fail HostRefusal { text: "$site: refused unsafe native link argument '$bad'" } }
@@ -31,6 +34,9 @@ priv fn rust_bir_native_link(prog: blood.query.ClosedBundle, spec: blood.emit.Na
         let cc = try { blood.emit.cc_identity_from_digest(blood.emit.emit_cc_digest_for(cc_path, prog.target, .Release, .Executable)?) } catch {
             _ => fail HostRefusal { text: "$site: cannot identify the native C compiler '$cc_path'" }
         }
+        if apple {
+            deployment = blood.emit.rust_bir_native_macos_deployment(target, .Some(cc.clone())) ?? fail HostRefusal { text: "$site: native C compiler has no resolved macOS deployment target" }
+        }
         let objs = "${blood.drive_core.path_parent_dir(out)}/native"
         try { std.sys.Fs.create_dir(objs)? } catch { _ => fail HostRefusal { text: "$site: cannot create native object staging directory $objs" } }
         let (inputs, _) = try { blood.emit.link_inputs_native(spec, .Release, target, objs, cc_path, cc, mut disk)? } catch {
@@ -48,7 +54,7 @@ priv fn rust_bir_native_link(prog: blood.query.ClosedBundle, spec: blood.emit.Na
         }
         for arg in blood.drive_core.link_plan_args(inputs) { args.push(arg.clone()) }
     }
-    let manifest = std.json.encode(RustBirNativeLink { linker: move linker, args: move args })
+    let manifest = std.json.encode(RustBirNativeLink { linker: move linker, args: move args, macos_deployment_target: move deployment, macos_sdk_root: move sdk })
     try { std.sys.Fs.write_atomic("$out.native.json", std.bytes.of_str(manifest))? } catch {
         _ => fail HostRefusal { text: "$site: cannot write native link arguments for $out" }
     }

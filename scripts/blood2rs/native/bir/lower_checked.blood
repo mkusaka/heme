@@ -11,6 +11,7 @@ priv struct RustBirWork {
     pending: Vec<u64> = []
     seen: Set<u64> = Set.new()
     call_headers: Map<u64, RustBirCallHeader> = Map.new()
+    ffi_marker_emitted: bool = false
     literals: Map<str, u64> = Map.new()
     literal_defs: str = ""
     sites: RustBirSitePool = RustBirSitePool {}
@@ -97,6 +98,7 @@ priv fn rust_bir_emit_inst(mut out: str, mut work: RustBirWork, prog: blood.quer
     ctx: RustBirPlaceCtx, inst: compiler.BirInst, const_u8: [(u32, u8)], cells: RustBirHostCells,
     mut orders: compiler.RustBirAtomOrders, at: compiler.InstPosition,
 ) fails { HostRefusal } {
+    work.ffi_marker_emitted = false
     // Solved ownership takes precedence over the legacy opcode, as in native codegen.
     if rust_bir_ownership_inst(mut out, mut work, prog, ctx, inst)? { return }
     if rust_bir_linked_places_inst(mut out, mut work, prog, ctx, inst.op)? { return }
@@ -106,7 +108,7 @@ priv fn rust_bir_emit_inst(mut out: str, mut work: RustBirWork, prog: blood.quer
     if rust_bir_values_inst(mut out, mut work, prog, ctx, inst)? { return }
     let args_ready = work.native_entry && work.entry_process is .Used
     if rust_bir_checked_host_inst(mut out, mut work, prog, ctx, inst, mut orders, at, const_u8, cells, args_ready)? { return }
-    if rust_bir_ffi_inst(mut out, mut work, prog.target, ctx, inst)? { return }
+    if rust_bir_ffi_inst(mut out, mut work, prog, ctx, inst)? { return }
     fail HostRefusal { text: "${ctx.site}: unsupported BIR op ${compiler.bir_op_name(inst.op)}" }
 }
 
