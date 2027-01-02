@@ -1,1 +1,1 @@
-unsupported BIR op StrPush
+BIR StrPush requires its counted instruction position
