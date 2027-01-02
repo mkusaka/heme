@@ -1,0 +1,6 @@
+namespace std.rt;
+
+pub fn bir_job_bad_probe() -> u8 {
+    let (_, _, size) = std.rt.rt_job_parts_fn(|| -> u8 { 7u8 })
+    size.to_u8()
+}

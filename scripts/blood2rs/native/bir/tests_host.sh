@@ -35,7 +35,7 @@ printf 'Workspace { toolchain: "0.0.28", members: ["std", "."] }\n' > workspace.
 printf 'namespace probe;\npub fn main() -> u8 { std.host_probe.probe() }\n' > src/probe.blood
 cp -R "$std" ./std
 probe=std/host_bir_probe.blood
-cp "$here/tests/sealed-host/$test_name.blood" "$probe"
+cp "$here/tests/host_unit/$test_name.blood" "$probe"
 bir_step "$blood" build --offline --dev --db ref-db probe.main -o reference
 "$here/inventory.sh" "$bir" bir-db probe.main coverage fragment
 "$here/convert.sh" "$bir" bir-db probe.main rust
@@ -47,7 +47,7 @@ diff -u ref.err rs.err
 [[ $ref_rc == "$rs_rc" && $rs_rc == "$want" ]]
 printf '%s: status %s and stdout/stderr match\n' "$test_name" "$rs_rc"
 
-cp "$here/tests/sealed-host/host_state.blood" "$probe"
+cp "$here/tests/host_unit/host_state.blood" "$probe"
 bir_step "$blood" build --offline --dev --db ref-db probe.main -o reference
 if "$here/convert.sh" "$bir" bir-db probe.main refused > refusal.log 2>&1; then
     echo 'expected refusal: RtStateGet' >&2; exit 1

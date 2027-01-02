@@ -1,0 +1,12 @@
+namespace std.rt;
+
+pub fn bir_job_probe() -> u8 {
+    let (empty_code, empty_env, empty_size) = std.rt.rt_job_parts_fn(|| -> () { () })
+    if empty_code == 0u64 || empty_env != 0u64 || empty_size != 0u64 { return 99u8 }
+    let captured = std.u64.black_box(7u64)
+    let (code, env, size) = std.rt.rt_job_parts_fn(|| -> () {
+        let _ = std.u64.black_box(captured)
+    })
+    if code == 0u64 || env == 0u64 { return 98u8 }
+    size.to_u8() + 13u8
+}
