@@ -36,7 +36,8 @@ frame_shape() { # FUNCTION N: the fixture's function has N dispatch loops
 
 run_case() {
     local name=$1 t="$here/tests/$1" ref_rc=0 rs_rc=0
-    export BLOOD_CACHE_DIR="$work/$name/cache" TMPDIR="$work/$name/tmp"
+    # Blood wants its caches outside of the checkout.
+    export BLOOD_CACHE_DIR="$work/.$name.cache" TMPDIR="$work/.$name.tmp"
     mkdir -p "$TMPDIR" "$work/$name/src"
     cd "$work/$name"
     git init -q
@@ -86,7 +87,7 @@ for ((j = 0; j < jobs; j++)); do
     for ((i = j; i < ${#cases[@]}; i += jobs)); do
         name=${cases[i]}
         set +e; (set -e; run_case "$name") > "$work/$name.log" 2>&1; rc=$?; set -e
-        if (( rc == 0 )); then tail -1 "$work/$name.log"; rm -rf "${work:?}/$name"
+        if (( rc == 0 )); then tail -1 "$work/$name.log"; rm -rf "${work:?}/$name" "${work:?}/.$name.cache" "${work:?}/.$name.tmp"
         else echo "$name: FAILED (see $work/$name.log)"; echo "$name" >> "$work/failed"; fi
     done &
 done
