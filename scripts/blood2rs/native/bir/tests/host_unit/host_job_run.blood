@@ -1,0 +1,17 @@
+namespace std.host_probe;
+
+priv fn allocate(size: u64) -> u64 = @intrinsic("rt_alloc");
+priv fn release(addr: u64) = @intrinsic("rt_free");
+priv fn store(addr: u64, value: u32) = @intrinsic("volatile_store_at");
+priv fn load(addr: u64) -> u32 = @intrinsic("volatile_load_at");
+
+pub fn probe() -> u8 {
+    let addr = allocate(4u64)
+    if addr == 0u64 { return 1u8 }
+    store(addr, 0u32)
+    let (code, env, _) = std.rt.rt_job_parts_fn(|| -> () { store(addr, 41u32) })
+    let trap = std.rt.rt_job_run_uncounted(code, env)
+    let value = load(addr)
+    release(addr)
+    if trap == 0u32 && value == 41u32 { 38u8 } else { 2u8 }
+}

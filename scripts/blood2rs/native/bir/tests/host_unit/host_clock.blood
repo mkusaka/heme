@@ -1,0 +1,23 @@
+namespace std.host_probe;
+
+priv struct Stamp { ticks: i64 }
+priv service ClockProbe {
+    fn monotonic() -> u64;
+    fn wall_word() -> i64;
+    fn wall_stamp() -> Stamp;
+}
+priv layer Live: ClockProbe {
+    fn monotonic() -> u64 = @intrinsic("monotonic_ns");
+    fn wall_word() -> i64 = @intrinsic("wall_ns");
+    fn wall_stamp() -> Stamp = @intrinsic("wall_ns");
+}
+
+pub fn probe() -> u8 {
+    provide { ClockProbe = Live } {
+        let before = ClockProbe.monotonic()
+        let wall = ClockProbe.wall_word()
+        let stamp = ClockProbe.wall_stamp()
+        let after = ClockProbe.monotonic()
+        if before != 0u64 && after >= before && wall > 0i64 && stamp.ticks > 0i64 { 45u8 } else { 1u8 }
+    }
+}

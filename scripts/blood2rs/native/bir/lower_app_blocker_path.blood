@@ -1,0 +1,39 @@
+/// Explain a refused link closure without changing which bodies can be emitted.
+namespace blood.drive;
+
+@derive(std.Json)
+priv struct RustBirBlockerPath {
+    path: Vec<str>
+    blocker: RustBirEntryIssue
+}
+
+priv fn rust_bir_app_unit_order(id: blood.link.UnitId) -> [u64; 5] {
+    match id {
+        .Symbol { sym } => [0u64, sym.a, sym.b, sym.c, sym.d]
+        .Content { hash } => [1u64, hash.a, hash.b, hash.c, hash.d]
+    }
+}
+
+/// Break ties independently of the close's incidental row order.
+priv fn rust_bir_app_unit_before(a: blood.link.UnitId, b: blood.link.UnitId) -> bool {
+    let x = rust_bir_app_unit_order(a)
+    let y = rust_bir_app_unit_order(b)
+    for i in 0..5 { if x[i] != y[i] { return x[i] < y[i] } }
+    false
+}
+
+priv fn rust_bir_app_blocker_path(prog: blood.query.ClosedBundle,
+    sources: Map<blood.link.UnitId, compiler.UnitSource>, start: u64,
+    next: Vec<Option<u64>>, issues: Vec<Option<RustBirEntryIssue>>,
+) -> RustBirBlockerPath fails { HostRefusal } {
+    let path: Vec<str> = []
+    let row = start
+    // The breadth-first propagation only points to strictly shallower rows.
+    for _ in 0..next.len() {
+        let u = rust_bir_context(prog.units[row], row, sources)
+        path.push(rust_bir_site(u, .None))
+        if issues[row] is .Some(blocker) { return RustBirBlockerPath { path: move path, blocker: blocker.clone() } }
+        row = next[row] ?? fail HostRefusal { text: "${rust_bir_site(u, .None)}: missing BIR refusal path" }
+    }
+    fail HostRefusal { text: "BIR refusal path from closed row $start does not reach a refused body" }
+}

@@ -37,6 +37,28 @@ pub fn task_packet_words(job: crate::calls::FnValue) -> (u64, u64, u64) {
     )
 }
 
+/// Program-mode task callback boundary. `code` and `env` are the exposed words of
+/// a checked `|| -> ()` task packet, not C function-pointer arguments.
+#[cfg(all(
+    target_pointer_width = "64",
+    any(target_os = "macos", target_os = "linux", target_os = "android")
+))]
+pub fn run_task_words(code: u64, env: u64) {
+    use crate::memory::{arena::drops::restore, state::TlsWord};
+    let mark = TlsWord::ArenaWatermark.get();
+    let handle = crate::calls::FnValue {
+        code: core::ptr::with_exposed_provenance(code as usize),
+        env: core::ptr::with_exposed_provenance_mut(env as usize),
+    };
+    let callback: fn(*mut ()) = handle.thunk();
+    callback(handle.env);
+    if TlsWord::ArenaDrops.get() != 0 {
+        restore(mark);
+    } else {
+        TlsWord::ArenaWatermark.set(mark);
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -44,6 +66,25 @@ mod tests {
         Slot,
         calls::{FnValue, task_packet_payload},
     };
+
+    #[cfg(all(
+        target_pointer_width = "64",
+        any(target_os = "macos", target_os = "linux", target_os = "android")
+    ))]
+    #[test]
+    fn running_a_task_uses_the_checked_pointer_abi_and_restores_the_arena() {
+        use crate::{P, memory::state::TlsWord};
+        fn callback(env: *mut ()) {
+            P::from_raw(env.cast::<u64>()).write(11);
+            TlsWord::ArenaWatermark.set(41);
+        }
+        let capture = Slot::with(7u64);
+        let env = capture.ptr().expose_address();
+        TlsWord::ArenaWatermark.set(19);
+        run_task_words((callback as *const ()).expose_provenance() as u64, env);
+        assert_eq!(capture.ptr().read(), 11);
+        assert_eq!(TlsWord::ArenaWatermark.get(), 19);
+    }
 
     #[test]
     fn scheduler_words_read_only_a_present_task_packet_header() {

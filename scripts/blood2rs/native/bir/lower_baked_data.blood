@@ -1,20 +1,54 @@
 /// Render the native baker's bytes and relocations, not a second const evaluator.
 namespace blood.drive;
 
-priv struct RustBakedSymbol { name: str, address_value: Option<str> = .None }
+priv struct RustBakedSymbol { name: str, address_value: Option<str> = .None, expose_cells: str = "" }
 
-priv fn rust_bir_load_const(mut work: RustBirWork, prog: blood.query.ClosedBundle, u: RustBirUnit, lu: blood.link.LinkUnit, dst_ty: u32, def: u32, site: str) -> str fails { HostRefusal } {
-    let .Some(layouts) = work.physical else { fail HostRefusal { text: "$site: packed constants require physical layouts" } }
-    let ty = rust_bir_global_type(layouts, u.row, dst_ty)
+/// Authenticate the same closed reference and destination in value and ownership lowering.
+priv fn rust_bir_const_row(prog: blood.query.ClosedBundle, index: RustBirIndex, layouts: RustBirLayouts, c: RustBirPlaceCtx, dst: u32, def: u32) -> (u64, u32) fails { HostRefusal } {
+    let site = c.site
+    let unit = c.u.row
+    if unit >= prog.units.len() || unit >= layouts.units.len() || dst.to_u64() >= c.f.reg_types.len() {
+        fail HostRefusal { text: "$site: LoadConstDef has an out-of-range frame or destination" }
+    }
+    let dst_ty = c.f.reg_types[dst.to_u64()]
+    if dst_ty.to_u64() >= layouts.units[unit].types.len() { fail HostRefusal { text: "$site: LoadConstDef has no mapped destination type" } }
+    let ty = rust_bir_global_type(layouts, unit, dst_ty)
+    let lu = prog.units[unit].unit
     if def.to_u64() >= lu.refs.len() { fail HostRefusal { text: "$site: BIR constant reference $def is out of range" } }
     let h = lu.refs[def.to_u64()] ?? fail HostRefusal { text: "$site: unresolved BIR constant reference $def" }
-    let row = work.index.consts.get_cloned(h) ?? fail HostRefusal { text: "$site: missing baked BIR constant for reference $def" }
-    let c = prog.consts[row]
-    if layouts.consts[row] != ty {
+    let row = index.consts.get_cloned(h) ?? fail HostRefusal { text: "$site: missing baked BIR constant for reference $def" }
+    if row >= prog.consts.len() || row >= layouts.consts.len() { fail HostRefusal { text: "$site: missing linked BIR constant row" } }
+    let constant = prog.consts[row]
+    if constant.baked.def != h || constant.slice.id != constant.id { fail HostRefusal { text: "$site: contradictory linked BIR constant identity" } }
+    if ty.to_u64() >= layouts.tables.module.types.len() || layouts.consts[row] != ty {
         fail HostRefusal { text: "$site: LoadConstDef destination does not match the linked constant type" }
     }
-    if c.baked.root.to_u64() >= c.baked.nodes.len() { fail HostRefusal { text: "$site: baked constant has no root node" } }
-    match (c.baked.nodes[c.baked.root.to_u64()], layouts.tables.module.types[ty.to_u64()]) {
+    if constant.baked.root.to_u64() >= constant.baked.nodes.len() { fail HostRefusal { text: "$site: baked constant has no root node" } }
+    (row, ty)
+}
+
+/// Prove only the backing of the result. The caller still checks all definitions/writes,
+/// rules out recursive buffer elements, and emits and validates the actual native image.
+priv fn rust_bir_baked_static_header(prog: blood.query.ClosedBundle, index: RustBirIndex, layouts: RustBirLayouts, c: RustBirPlaceCtx, dst: u32, def: u32) -> bool fails { HostRefusal } {
+    let (row, ty) = rust_bir_const_row(prog, index, layouts, c, dst, def)?
+    if prog.const_trap is .Trapped { return false }
+    let constant = prog.consts[row]
+    let root = constant.baked.nodes[constant.baked.root.to_u64()]
+    match (layouts.tables.module.types[ty.to_u64()], root) {
+        (.Str, .Str { value }) => constant.slice.static_text is .Some(text) && text == value
+        (.Buf, .Array) => true
+        _ => false
+    }
+}
+
+priv fn rust_bir_load_const(mut work: RustBirWork, prog: blood.query.ClosedBundle, c: RustBirPlaceCtx, dst: u32, def: u32) -> str fails { HostRefusal } {
+    let site = c.site
+    let .Some(layouts) = work.physical else { fail HostRefusal { text: "$site: packed constants require physical layouts" } }
+    let (row, ty) = rust_bir_const_row(prog, work.index, layouts, c, dst, def)?
+    let dst_ty = c.f.reg_types[dst.to_u64()]
+    let owns = layouts.own[ty.to_u64()]
+    let constant = prog.consts[row]
+    match (constant.baked.nodes[constant.baked.root.to_u64()], layouts.tables.module.types[ty.to_u64()]) {
         (.Unit, .Unit) => return "()"
         (.Bool { value }, .Bool) => return if value { "true" } else { "false" }
         (.Scalar { scalar, bits }, .Scalar { scalar: dst }) if compiler.scalar_is(scalar, dst) => {
@@ -35,7 +69,18 @@ priv fn rust_bir_load_const(mut work: RustBirWork, prog: blood.query.ClosedBundl
             fresh
         }
     }
-    baked.address_value ?? "rt::read_baked::<B2T$ty, _>(&${baked.name})"
+    let load = "rt::read_baked::<B2T$ty, _>(&${baked.name})"
+    if baked.expose_cells != "" {
+        if !owns || baked.address_value is .Some || compiler.reg_is_borrowed(c.f, dst) {
+            fail HostRefusal { text: "$site: LoadConstDef needs a checked owning load for a baked cell payload" }
+        }
+        // Match native retained_load: typed retain materializes the headerless
+        // payload before any ordinary owned place or drop observes the result.
+        let retain = rust_bir_slot_glue(prog, mut work, c, dst_ty, "cell_value.ptr()", site, .Retain)?
+        if retain == "" { fail HostRefusal { text: "$site: no typed materialization for a baked cell payload" } }
+        return "{ ${baked.expose_cells} let cell_value = rt::Slot::with($load); $retain cell_value.ptr().read() }"
+    }
+    baked.address_value ?? load
 }
 
 priv fn rust_baked_push_byte(mut out: str, b: u8) {
@@ -88,6 +133,19 @@ priv fn rust_baked_render(mut out: str, prog: blood.query.ClosedBundle, nom: blo
         compiler.BodyGap { reason } => fail HostRefusal { text: "$site: baked BIR constant: $reason" }
         blood.Unsupported { feature, rule } => fail HostRefusal { text: "$site: native const baker refused ${blood.feature_name(feature)} (rule $rule)" }
     }
+    // The native baker uses headerless side rows for recursive enum and Box payloads.
+    // Static buffers can hide further cells behind a non-owning header edge; a retain
+    // of the outer value alone does not materialize such elements.
+    let cell_symbols = Set.new<str>()
+    for s in packed.side { if !s.hdr { let _ = cell_symbols.insert(s.sym.clone()) } }
+    for s in packed.side {
+        if !s.hdr { continue }
+        for p in s.ptrs {
+            if cell_symbols.contains(p.sym) {
+                fail HostRefusal { text: "$site: LoadConstDef needs an element materialization plan for baked cells behind sequence storage" }
+            }
+        }
+    }
     let target = compiler.target_from_triple(packed.target) ?? fail HostRefusal { text: "$site: invalid constant target" }
     let width = compiler.ptr_bytes(compiler.target_ptr_width(target))
     let prefix = "BC$row"
@@ -100,8 +158,12 @@ priv fn rust_baked_render(mut out: str, prog: blood.query.ClosedBundle, nom: blo
         for j in 0..text.len() { rust_baked_push_byte(mut out, text.byte(j)) }
         out.push("\\0\";\n")
     }
+    let expose_cells = ""
     for i in 0..packed.side.len() {
         let s = packed.side[i]
+        // Tagged-cell retain may transport a pointer through an integer address
+        // word. Expose the constant target while keeping the actual baked relocation.
+        if !s.hdr { expose_cells.push("let _ = rt::StaticAddr::of(core::ptr::addr_of!(${prefix}_D$i)).address(); ") }
         let guard = if s.hdr { compiler.RT_BUF_GUARD_BYTES } else { 0u64 }
         let align = if s.hdr { std.num.max<u64>(s.align, compiler.BUF_DATA_ALIGN) } else { s.align }
         rust_baked_blob(mut out, "${prefix}_D$i", s.bytes, s.ptrs, symbols, align, guard, width, site)?
@@ -111,5 +173,5 @@ priv fn rust_baked_render(mut out: str, prog: blood.query.ClosedBundle, nom: blo
         let sym = symbols.get_cloned(packed.ptrs[0].sym) ?? fail HostRefusal { text: "$site: unbound baked address" }
         .Some("rt::StaticAddr::of(core::ptr::addr_of!($sym)).address()")
     } else { Option<str>.None }
-    RustBakedSymbol { name: prefix.clone(), address_value: move address_value }
+    RustBakedSymbol { name: prefix.clone(), address_value: move address_value, expose_cells: move expose_cells }
 }

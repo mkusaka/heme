@@ -1,0 +1,1 @@
+@repr(C, union) literal writes exactly one member
