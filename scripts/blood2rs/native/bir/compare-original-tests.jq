@@ -2,6 +2,7 @@
 # Inputs are the native receipt and the report runner receipt, in that order.
 def count: type == "number" and . >= 0 and floor == .;
 def nonempty: type == "string" and length > 0;
+def notices: type == "array" and all(.[]; type == "object" and (.name | nonempty) and (.why | nonempty));
 def identity: [.id, .name, .path];
 def index_ids: map({key:.id, value:.}) | from_entries;
 def behavior: {stop, detail, stdout, stderr};
@@ -23,7 +24,7 @@ def plan: {engine, limit_ms, first, cases, widths, tape, fibers};
 def valid_totals:
     [.choices[] | select(executed) | .observation.stop] as $stops |
     ([$stops[] | select(. == "Skipped")] | length) as $runtime_skipped |
-    (.exclusions | type == "array") and
+    (.exclusions | notices) and (.refusals | notices) and .refused == (.refusals | length) and
     .passed == ([$stops[] | select(. == "Complete")] | length) and
     .failed == ($stops | length) - .passed - $runtime_skipped and
     .skipped == (.exclusions | length) + $runtime_skipped and
