@@ -1,0 +1,14 @@
+namespace probe;
+
+enum Chain { End, Next { word: u64, tail: Chain } }
+
+pub fn main() -> u8 {
+    let source: Chain = .Next { word: (19u64).black_box(), tail: .End }
+    let escaped = provide { Arena } {
+        std.slice.new<Chain>(1u64, source)
+    }
+    match escaped[0u64] {
+        .End => 0u8,
+        .Next { word, tail: _ } => word.to_u8(),
+    }
+}
