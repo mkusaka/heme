@@ -134,13 +134,15 @@ priv fn rust_bir_header_inst_done(mut out: str, mut work: RustBirWork, prog: blo
     // Only a marker rendered as a checked Blood call gets call-result ownership.
     // The read-only scalar argument cannot consume any managed ownership.
     let marker_call = work.ffi_marker_emitted
+    let fork_result = rust_bir_fork_owning_result(c, inst, work.cell_receipt)?
     let (first, second) = if inst.ownership is .Some { (compiler.own_def_reg(inst.ownership), Option<u32>.None) } else { compiler.op_defs(inst.op) }
     for reg in [first, second] {
         if reg is .Some(r) && rust_bir_owned_value(c, c.f.reg_types[r.to_u64()]) {
             let header = rust_bir_managed_header(c.types, c.f.reg_types[r.to_u64()])
             let cell_load = work.cell_receipt is .Some(.Load { dst }) && dst == r
-            let owns_result = inst.op is .MakeStruct | .MakeTuple | .MakeEnum | .MakeArrayRepeat | .ExtractField | .ExtractEnumField | .TakeSlot | .TakeRec | .ConstructRec | .Call | .CallFn | .BufGet | .BufPop | .Fork
-                || marker_call || cell_load
+            let owns_result = inst.op is .MakeStruct | .MakeTuple | .MakeEnum | .MakeArrayRepeat | .ExtractField | .ExtractEnumField | .TakeSlot | .TakeRec | .ConstructRec | .Call | .CallFn | .BufGet | .BufPop
+                || marker_call || cell_load || fork_result == .Some(r)
+                || rust_bir_try_push_owning_result(work.try_push_receipt, inst.op, r)
                 || (inst.op is .LoadConstDef { dst, .. } && dst == r && work.baked_sequence_loaded == .Some(r))
                 || (header && inst.op is .StrConst | .BufNew | .LoadConstDef | .StrSlice | .StrConcat | .StrFromChar | .StrFromUtf8Unchecked | .RtStrFromParts | .RtBufFromParts | .BufFilled | .BufStrView | .BufIntoStr)
             if !own.regs[r.to_u64()].borrowed && inst.ownership is .None && !owns_result {

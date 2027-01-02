@@ -1,0 +1,21 @@
+namespace probe;
+
+@inline(never)
+fn replace(mut items: buf<str>, index: u64, move replacement: str) {
+    std.buf.set(mut items, index, move replacement)
+}
+
+pub fn main() -> u8 {
+    let items = std.buf.new<str>()
+    items.push(std.text.repeat("old value ", 3))
+    items.push(std.text.repeat("untouched ", 3))
+    let saved = std.buf.get(items, 0).clone()
+    let replacement = std.text.repeat("replacement ", 3)
+    let before = std.perf.heap_allocs()
+    replace(mut items, (0u64).black_box(), move replacement)
+    if std.perf.heap_allocs() != before { return 1 }
+    if items[0] != "replacement replacement replacement " || items[1] != "untouched untouched untouched " { return 2 }
+    std.buf.truncate(mut items, 0)
+    if saved != "old value old value old value " { return 3 }
+    96
+}

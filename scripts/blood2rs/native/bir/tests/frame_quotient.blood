@@ -1,0 +1,21 @@
+namespace probe;
+
+fn short_search(i: u64) -> u64 {
+    let text = "abacaba_xy_abababacaba"
+    let needle = match i & 3u64 {
+        0u64 => "ababac",
+        1u64 => "ababax",
+        2u64 => "abacaba",
+        _ => "yyyy",
+    }
+    std.text.find_sub_in(text, 0u64, text.len(), needle) ?? text.len()
+}
+
+pub fn main() -> u8 {
+    let count = std.u64.black_box(128u64)
+    let sum = 0u64
+    for i in 0u64..count {
+        sum = sum.wrapping_add(short_search(std.u64.black_box(i)))
+    }
+    sum.to_u8()
+}

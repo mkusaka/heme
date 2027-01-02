@@ -1,0 +1,28 @@
+namespace probe;
+
+@inline(never)
+fn bump(value: u64) -> u64 { value + 5u64 }
+
+@inline(never)
+fn on_worker(f: fn(u64) -> u64, extra: || -> u64) -> u8 needs { std.tasks.Tasks } {
+    let caller = std.perf.thread_id()
+    let started = std.sync.WaitFlag.new()
+    let value = scope {
+        let job = fork {
+            let other_thread = std.perf.thread_id() != caller
+            let result = f(extra())
+            started.notify_all()
+            if other_thread { result.to_u8() } else { 0u8 }
+        }
+        let ready = started.wait_timeout(3_000_000_000u64)
+        let result = job.join_ok()
+        if ready { result } else { 0u8 }
+    }
+    std.sync.WaitFlag.close(move started)
+    if value == 0u8 { 99u8 } else { value }
+}
+
+pub fn main() -> u8 {
+    let base = std.u64.black_box(18u64)
+    provide { std.tasks.PoolTasks } { on_worker(bump, || -> u64 { base * 3u64 }) }
+}

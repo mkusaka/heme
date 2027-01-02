@@ -17,7 +17,7 @@ heme-blake3 = { path = "../heme-blake3", version = "0.1.0" }
 | `parent_cv(left, right) -> Cv` | Joins two subtrees |
 | `parent_root(left, right) -> [u8; 32]` | Joins the two halves of the whole input |
 
-Pieces of 256 KiB or more keep `Hasher` in its fastest path. Hashing is on the calling thread; `crates/heme-hash/src/digest.rs` shows how to spread it over threads.
+Pieces of 256 KiB or more keep `Hasher` in its fastest path. Hashing is on the calling thread; `crates/heme-hash/src/hash.rs` shows how to spread it over threads.
 
 A caller of the `blake3` crate replaces `finalize()` with `finish()`, which returns the bytes instead of a `blake3::Hash`.
 

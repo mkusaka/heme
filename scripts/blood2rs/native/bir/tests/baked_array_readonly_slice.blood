@@ -1,0 +1,14 @@
+namespace probe;
+
+const TABLE: [u32; 4] = [19u32, 23u32, 73u32, 29u32]
+
+@inline(never)
+fn sliced(lo: u64, hi: u64, at: u64) -> u8 {
+    let part = TABLE[lo..hi]
+    part[at].to_u8()
+}
+
+pub fn main() -> u8 needs { std.sys.Env } {
+    let at = if std.os.arg_bytes(0u64) is .Some { 2u64 } else { 1u64 }
+    sliced((1u64).black_box(), (3u64).black_box(), at.black_box())
+}

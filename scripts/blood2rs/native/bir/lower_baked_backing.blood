@@ -1,0 +1,41 @@
+/// Share the native baker's backing proof with the native staged-constant planner.
+namespace blood.emit;
+
+pub fn rust_bir_packed_const_backing(cin: compiler.ConstUnitInput) -> compiler.ConstBacking {
+    if cin.zeroed { compiler.ConstBacking.ZeroedTrap }
+    else if cin.types[cin.ty.to_u64()] is compiler.BirTypeNode.Array { len } { compiler.ConstBacking.BakedArray { len } }
+    else if compiler.const_unit_is_baked_struct(cin) { compiler.ConstBacking.BakedStruct }
+    else { compiler.ConstBacking.Unknown }
+}
+
+namespace compiler;
+
+/// A linked constant with body-local def identity and an already canonicalized type.
+@derive(Copy)
+pub struct StagedLinkedBacking { pub ty: u32, pub backing: ConstBacking, pub static_text: bool }
+
+priv fn stage_backing_matches(m: BirModule, memo: EmitMemo, linked: Option<view Map<u32, StagedLinkedBacking>>,
+    def: u32, ty: u32, kind: StagedConstKind) -> bool fails { BodyGap } {
+    if linked is .Some(rows) {
+        let row = rows.get_cloned(def) ?? return false
+        if row.ty != ty { fail BodyGap { reason: "staged constant type differs from its linked backing" } }
+        return match (kind, row.backing) {
+            (.Array, .BakedArray { len }) => m.types[ty.to_u64()] is .Array { len: actual, .. } && actual == len
+            (.Struct, .BakedStruct) => !row.static_text
+            _ => false
+        }
+    }
+    let cd = m.consts[memo_const_row_or_gap(m, memo, def)?]
+    cd.ty == ty && has_baked_const(cd, memo, kind)
+        && (!(kind is .Struct) || memo_static_const_text(m, memo, def) is .None)
+}
+
+namespace blood.link;
+
+pub fn rust_bir_baked_relocate(move f: compiler.BirFunction, mapped: Vec<u32>, nrefs: u64) -> compiler.BirFunction fails { compiler.BodyGap } {
+    let types: Vec<Option<u32>> = [if ty == std.u32.MAX { .None } else { .Some(ty) } for ty in mapped]
+    // Keep def ordinals in the checked body's own namespace. In particular a
+    // LoadConstDef index must still select the same linked reference after remapping.
+    let defs: Vec<Option<u32>> = [.Some(i.to_u32()) for i in 0..nrefs]
+    db_remap_unit_fn_gap(move types, move defs, move f)?
+}
