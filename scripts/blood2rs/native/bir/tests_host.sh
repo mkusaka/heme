@@ -36,7 +36,7 @@ run_case() {
         host_guarded_free) want=40;;
         host_clock) want=45;;
         host_crypto_aes_ctr) want=46;;
-        host_crypto_aes_ctr_bounds) want=101;;
+        host_crypto_aes_ctr_bounds|host_crypto_ghash_bounds) want=101;;
         host_state) want=refusal;;
         host_ffi_handle_null|host_ffi_writable_bool|host_ffi_writable_tagged_record)
             local suite
