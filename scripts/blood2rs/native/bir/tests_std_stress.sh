@@ -37,6 +37,7 @@ run_case() {
         echo "$name: invalid expected status (124 and 137 are reserved for timeouts)"; return 1
     fi
     export BLOOD_CACHE_DIR="$work/.$name.cache" TMPDIR="$work/.$name.tmp"
+    export BLOOD_PKG_CACHE="${BLOOD_PKG_CACHE:-$BLOOD_CACHE_DIR/pkgs}"
     mkdir -p "$TMPDIR" "$case_dir/src" "$case_dir/native-files" "$case_dir/rust-files"
     cd "$case_dir"
     git init -q

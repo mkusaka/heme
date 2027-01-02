@@ -55,6 +55,7 @@ run_case() (
     fixture=$corpus/$name
     build=$work/$name
     export BLOOD_CACHE_DIR="$work/cache/$name" TMPDIR="$work/tmp/$name"
+    export BLOOD_PKG_CACHE="${BLOOD_PKG_CACHE:-$BLOOD_CACHE_DIR/pkgs}"
     mkdir "$build" "$BLOOD_CACHE_DIR" "$TMPDIR"
     if [[ -n $front ]]; then
         # The fixtures use one literal entry field. This only supplies the
