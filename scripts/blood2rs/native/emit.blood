@@ -1467,6 +1467,7 @@ priv fn fun_call(mut s: State, e: heme_b2r_wire.ExprRow, env: Vec<Binding>, expe
     }
     if picked is .Some(di) {
         let d=s.source.declarations[di].clone()
+        if d.kind=="fn" && d.generic_count!=0 && !failure_call {return lower_generic_fn_call(mut s,e,env,d,skip,depth)}
         if d.has_needs || d.has_fails!=failure_call {return bad(mut s,e.start,e.end,"effectful function call requires a checked handler or forwarding route")}
         let explicit=e.children.len()-skip
         if d.kind!="fn" || d.generic_count!=0 || explicit>d.params.len() || arity is .Some(n) && n!=d.params.len() || explicit!=d.params.len() && arity!=.Some(d.params.len()) {return bad(mut s,e.start,e.end,"unsupported referenced function shape")}
@@ -3708,7 +3709,7 @@ priv fn emit_decl(mut s: State, d: heme_b2r_wire.Decl) -> Option<str> {
     s.failure_scopes=[]
     s.semantics.active_template=""
     s.current_is_test=d.kind=="test"
-    let generic_decl=d.kind=="struct" || d.kind=="enum" || d.kind=="trait"
+    let generic_decl=d.kind=="struct" || d.kind=="enum" || d.kind=="trait" || d.kind=="fn"
     if d.linear || d.generic_count!=0 && !generic_decl || d.has_contracts || d.has_param_attrs || d.extern_binding is .Some(_) || d.intrinsic_name is .Some(_) {return bad(mut s,d.start,d.end,"unsupported declaration contract")}
     if d.has_fails && !d.has_needs {
         s.declared_failures=declared_failure_rows(s,d) ?? return bad(mut s,d.start,d.end,"function lacks a closed checked failure contract")
@@ -3834,6 +3835,7 @@ priv fn emit_decl(mut s: State, d: heme_b2r_wire.Decl) -> Option<str> {
             .Some("#[test]\n#[doc = ${quoted(full_name(d))}]\nfn $n() ${wrap_block(body)}")
         }
         "fn" => {
+            let generic_params=if d.generic_count!=0 {lower_generic_fn(mut s,d) ?? return .None}else{""}
             if s.semantics.active_template=="" && !has_checked_body(s.semantics,s.current,s.current_file) {return bad(mut s,d.start,d.end,"no checked semantic body")}
             let env:Vec<Binding>=[]
             let args:Vec<str>=[]
@@ -3863,7 +3865,7 @@ priv fn emit_decl(mut s: State, d: heme_b2r_wire.Decl) -> Option<str> {
                 return bad(mut s,d.start,d.end,"returned slice needs checked lifetime lowering")
             }
             let result_ty=ret.clone()
-            let generics=""
+            let generics=generic_params.clone()
             if s.abstract_capability is .Some(cap) {
                 if ret.starts_with("&") {return bad(mut s,d.start,d.end,"abstract service borrowed result requires concrete lifetime proof")}
                 result_ty="Result<$ret, ${cap.rust_error}>"
@@ -3873,6 +3875,7 @@ priv fn emit_decl(mut s: State, d: heme_b2r_wire.Decl) -> Option<str> {
                 result_ty="Result<$ret, $error>"
             }
             let e=if ret.starts_with("&") {
+                if generic_params!="" {return bad(mut s,d.start,d.end,"generic return view needs checked lender specialization")}
                 let loan=borrowed_return(mut s,d,env,ret) ?? return bad(mut s,d.start,d.end,"returned view lacks exact checked lifetime/lender proof")
                 let p=d.params[loan.param]
                 let name=ident(p.name) ?? return .None
@@ -3893,7 +3896,7 @@ priv fn emit_decl(mut s: State, d: heme_b2r_wire.Decl) -> Option<str> {
                 // allocator or guard; this is a measured test budget.
                 body="{ #[cfg(test)] let _b2r_budget_guard__=::heme_rt::testing::AllocBudget::new(${limit}u64); $body }"
             }
-            if s.semantics.active_template!="" {
+            if d.has_needs && s.semantics.active_template!="" {
                 s.abstract_emitted.push(decl_label(s,d))
                 return .Some("/// Abstract service API from checked open template; concrete provider not verified.\n$vis fn $n$generics(${join(args,", ")}) -> $result_ty $body")
             }

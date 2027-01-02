@@ -16,6 +16,8 @@ pub struct Semantic {
     pub member: Option<u64> = .None
     pub definition: str = ""
     pub trait_impl: Option<TraitImplEvidence> = .None
+    pub trait_bound: Option<TraitBoundEvidence> = .None
+    pub generic_evidence: Option<Vec<GenericWitness>> = .None
     pub type_args: Option<Vec<str>> = .None
     pub operation: Option<u64> = .None
     pub expr_id: Option<u64> = .None
@@ -103,6 +105,7 @@ pub struct SemanticIndex {
     pub nominal_headers: Map<str,NominalHeader> = Map.new<str,NominalHeader>()
     pub impl_methods: Map<str,ImplMethod> = Map.new<str,ImplMethod>()
     pub trait_evidence_graphs:Map<str,Vec<TraitEvidencePath>>=Map.new<str,Vec<TraitEvidencePath>>()
+    pub trait_bound_graphs:Map<str,Vec<TraitBoundEvidence>>=Map.new<str,Vec<TraitBoundEvidence>>()
     pub enum_default_source_literals: Set<str> = Set.new<str>()
     pub scalar_const_source_tokens: Set<str> = Set.new<str>()
     pub scalar_const_checked_bodies: Set<str> = Set.new<str>()
@@ -218,11 +221,15 @@ priv fn load_row(item:std.json.Value,key:str,file:str,src:str,bias:u64,mut ix:Se
             type_args=.Some(exact_type_args(raw) ?? return false)
         }
     }
-    let dispatch:Option<TraitImplEvidence>=if kind=="call" && jstr(item,"callee_kind")=="trait_op" {closed_trait_evidence(item)}else{.None}
+    let is_trait=kind=="call" && jstr(item,"callee_kind")=="trait_op"
+    let dispatch:Option<TraitImplEvidence>=if is_trait {closed_trait_evidence(item)}else{.None}
+    let trait_bound:Option<TraitBoundEvidence>=if is_trait {open_trait_evidence(item)}else{.None}
+    let generic_evidence:Option<Vec<GenericWitness>>=if kind=="call" && jstr(item,"callee_kind")=="slot" &&
+        type_args is .Some(args) && args.len()!=0 {generic_witnesses(item)}else{.None}
     let row=Semantic {
         file:file.clone(),caller: who.clone(), start: a+bias, end: b+bias, phase, body, kind, ty
         callee:jstr(item,"callee"),callee_kind:jstr(item,"callee_kind"),slot:jnum(item,"slot"),member:jnum(item,"member"),definition:jstr(item,"definition"),operation:jnum(item,"op"),expr_id:jnum(item,"expr_id"),value_id:jnum(item,"value_id"),value_body:jnum(item,"value_body"),expected_ty:jstr(item,"expected_ty"), operator:jstr(item,"operator"),arg_types,arg_locals,arg_temps,arg_places,arg_uses,arg_lent,arg_transient,arg_changes,result_temp:jnum(item,"result_temp"),target_local:jnum(item,"target_local"),target_place:jnum(item,"target_place"),fail_types:exact_failures(item), intrinsic:jstr(item,"intrinsic"), intrinsic_deterministic:header_bool(item,"intrinsic_deterministic"),intrinsic_total:header_bool(item,"intrinsic_total"),traps:header_bool(item,"traps"), status, modes, releases, arg_count:count,
-        literal_bits:jnum(item,"literal_bits"), literal_text:jtext(item,"literal_text"),type_args,trait_impl:dispatch
+        literal_bits:jnum(item,"literal_bits"), literal_text:jtext(item,"literal_text"),type_args,trait_impl:dispatch,trait_bound,generic_evidence
     }
     if key=="expressions" && template_owner=="" && ix.pending_const_evidence.names.contains(who) {
         note_const_op(row,mut ix.pending_const_evidence)
@@ -2742,6 +2749,7 @@ pub fn checked_projected_pattern_binder(ix:SemanticIndex,file:str,who:str,start:
 pub struct OpenTemplateReceipt {
     pub file:str,pub caller:str,pub body:str,pub id_hi:u64,pub id_lo:u64
     pub local_names:Vec<str>
+    pub generic:bool=false
 }
 priv fn load_open_templates(doc:std.json.Value,source:heme_b2r_wire.SurfaceReport,src:str,bias:u64,mut ix:SemanticIndex) -> bool {
     let raw=doc.get_view("open_template_proofs") ?? return true
@@ -2755,16 +2763,20 @@ priv fn load_open_templates(doc:std.json.Value,source:heme_b2r_wire.SurfaceRepor
         let h=ix.headers.get_view(caller_identity(file,who)) ?? continue
         let hi=jnum(item,"id_hi") ?? return false
         let lo=jnum(item,"id_lo") ?? return false
-        if h.kind!="fn" || h.id_hi!=hi || h.id_lo!=lo || h.generic_count!=0 {continue}
+        if h.kind!="fn" || h.id_hi!=hi || h.id_lo!=lo {continue}
         let source_fn:Option<heme_b2r_wire.Decl>=.None
         for d in source.declarations {
             if d.kind=="fn" && full_name(d)==who {if source_fn is .Some(_) {return false};source_fn=.Some(d.clone())}
         }
         let decl=source_fn ?? continue
-        // We only consume explicitly non-ambient, source-defined needs
-        // abstraction. Ordinary/generic/foreign templates remain unselected.
-        if !decl.has_needs || h.needs.len()==0 || h.fails.len()>1 ||
-            h.needs.any(|n| n.kind!="service" || n.foreign!=.Some(false) || n.capability!=.Some(0u64)) {continue}
+        // Pure type abstraction and source-defined capability abstraction
+        // each have a separate admission rule for their open Access body.
+        let generic=h.generic_count!=0 && decl.generic_count==h.generic_count && !decl.has_needs && !decl.has_fails && !decl.has_contracts &&
+            h.needs.len()==0 && h.fails.len()==0 && h.generic_binders is .Some(_)
+        let capability=h.generic_count==0 && decl.has_needs && h.needs.len()!=0 && h.fails.len()<=1 &&
+            !h.needs.any(|n| n.kind!="service" || n.foreign!=.Some(false) || n.capability!=.Some(0u64))
+        if !generic && !capability {continue}
+        if generic && !authentic_generic_access(doc,file,who,h.id_hi,h.id_lo) {return false}
         let ds=json_members(item,"declarations") ?? return false
         let locals:Vec<str>=[]
         let found=false
@@ -2782,7 +2794,8 @@ priv fn load_open_templates(doc:std.json.Value,source:heme_b2r_wire.SurfaceRepor
         if ix.open_templates.get_view(key) is .Some(_) {return false}
         if !load_rows(item,"expressions",file,src,bias,mut ix,who) || !load_closure_locals(item,file,mut ix,who) ||
             !load_template_effects(item,file,who,src,bias,mut ix) {return false}
-        let _=ix.open_templates.put(key,OpenTemplateReceipt{file:file.clone(),caller:who,body,id_hi:hi,id_lo:lo,local_names:locals})
+        if generic && !load_trait_evidence_graphs(item,file,mut ix,who) {return false}
+        let _=ix.open_templates.put(key,OpenTemplateReceipt{file:file.clone(),caller:who,body,id_hi:hi,id_lo:lo,local_names:locals,generic})
     }
     true
 }
@@ -2988,7 +3001,7 @@ pub struct HeaderReceipt {
     pub sig_hash:str
     pub def_hash:str
     pub generic_count:u64
-    pub trait_generics:Option<Vec<NominalGeneric>>=.None
+    pub generic_binders:Option<Vec<NominalGeneric>>=.None
     pub implementation:Option<ImplInterface>=.None
     pub params:Vec<HeaderParam>=[]
     pub result:str=""
@@ -3108,12 +3121,12 @@ priv fn header_row(v:std.json.Value,file:str,src:str) -> Option<HeaderReceipt> {
         defaults=.Some(out)
     }
     let count=jnum(v,"generic_count") ?? return .None
-    let trait_generics:Option<Vec<NominalGeneric>>=if kind=="trait" {
+    let generic_binders:Option<Vec<NominalGeneric>>=if kind=="trait" || kind=="fn" && count!=0 {
         nominal_generic_rows(v,count,jnum(v,"type_count") ?? return .None)
     }else{.None}
     let implementation:Option<ImplInterface>=if kind=="impl" {impl_interface(v)}else{.None}
     .Some(HeaderReceipt{file:file.clone(),caller:who,kind,start,end,id_hi:jnum(v,"id_hi") ?? return .None,id_lo:jnum(v,"id_lo") ?? return .None,
-        sig_hash:jstr(v,"sig_hash"),def_hash:jstr(v,"def_hash"),generic_count:count,trait_generics,implementation,
+        sig_hash:jstr(v,"sig_hash"),def_hash:jstr(v,"def_hash"),generic_count:count,generic_binders,implementation,
         params:header_params(v) ?? return .None,result,needs:header_paths(v,"needs") ?? return .None,
         fails:header_paths(v,"fails") ?? return .None,foreign:header_bool(v,"foreign"),
         capability:jnum(v,"capability"),service_shareable:header_bool(v,"service_shareable"),default_ops:defaults,

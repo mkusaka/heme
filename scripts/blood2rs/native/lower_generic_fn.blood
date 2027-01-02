@@ -1,0 +1,222 @@
+/// Preserve pure generic functions as Rust generics when the compiler has
+/// proved the open body, and keep that proof separate from concrete calls.
+namespace heme_b2r_native
+
+priv fn authentic_generic_access(doc:std.json.Value,file:str,who:str,hi:u64,lo:u64) -> bool {
+    let rows=json_members(doc,"access_body_kinds") ?? return false
+    let found=0u64
+    for row in rows {
+        if jstr(row,"caller")!=who {continue}
+        if jstr(row,"file")!=file || jstr(row,"body")!="$who#cfg" || jstr(row,"kind")!="solved_template" ||
+           jnum(row,"id_hi")!=.Some(hi) || jnum(row,"id_lo")!=.Some(lo) || header_bool(row,"identity_match")!=.Some(true) ||
+           !((row.get_view("facts_complete") ?? return false) is .Null) {return false}
+        found+=1
+    }
+    found==1
+}
+
+priv fn generic_fn_header(s:State,d:heme_b2r_wire.Decl) -> Option<HeaderReceipt> {
+    let h=s.semantics.headers.get_cloned(caller_identity(d.origin_file,full_name(d))) ?? return .None
+    if h.kind!="fn" || h.start>d.origin_start || h.end!=d.origin_end || h.generic_count==0 || h.generic_count!=d.generic_count ||
+       h.needs.len()!=0 || h.fails.len()!=0 || d.has_needs || d.has_fails || d.has_contracts {return .None}
+    .Some(h)
+}
+
+priv fn lower_generic_fn(mut s:State,d:heme_b2r_wire.Decl) -> Option<str> {
+    let h=generic_fn_header(s,d) ?? return bad(mut s,d.start,d.end,"generic function requires an exact pure compiler signature")
+    let proof=open_template_receipt(s.semantics,d.origin_file,full_name(d)) ??
+        return bad(mut s,d.start,d.end,"generic function requires a complete checked open body")
+    if !proof.generic || proof.id_hi!=h.id_hi || proof.id_lo!=h.id_lo || !header_signature(s,d,h.params,h.result) {
+        return bad(mut s,d.start,d.end,"generic open-body identity or parameter types disagree")
+    }
+    let params=h.generic_binders ?? return .None
+    let g=lower_generic_binders(mut s,d,params) ?? return .None
+    s.semantics.active_template=caller_identity(d.origin_file,full_name(d))
+    // Rust has no function type-parameter defaults. They have already
+    // participated in inference and must be supplied by the call receipt.
+    .Some(g.impl_binders)
+}
+
+priv fn lexical_type_word(b:u8) -> bool {std.text.is_ascii_alpha(b) || std.text.is_ascii_digit(b) || b=='_'}
+
+priv fn instantiate_header_type(raw:str,binders:Vec<heme_b2r_wire.GenericParam>,actual:Vec<str>) -> str {
+    let out=""
+    let i=0u64
+    while i<raw.len() {
+        let start=i
+        if !lexical_type_word(raw.byte(i)) {
+            // Compiler names may contain UTF-8. Keep complete scalar bytes.
+            i+=std.text.scalar_len(raw.byte(i))
+            out.push(raw[start..i])
+            continue
+        }
+        i+=1
+        while i<raw.len() && lexical_type_word(raw.byte(i)) {i+=1}
+        let name=raw[start..i].clone()
+        let part=name.clone()
+        if (start==0 || raw.byte(start-1)!='.') && (i==raw.len() || raw.byte(i)!='.') {
+            for k in 0..binders.len() {if binders[k].name==name {part=actual[k].clone();break}}
+        }
+        out.push(part)
+    }
+    out
+}
+
+priv fn register_generic_arg(mut s:State,raw:str,depth:u64) -> bool {
+    if depth>96 || raw=="" {return false}
+    if primitive(raw) || raw=="str" || declaration_generic(s,raw) is .Some(_) {return true}
+    if raw.starts_with("[") && raw.ends_with("]") {
+        let inner=raw[1..raw.len()-1].clone()
+        let semi=top_array_semicolon(inner) ?? return false
+        return register_generic_arg(mut s,std.text.trim(inner[0..semi]).clone(),depth+1)
+    }
+    if raw.starts_with("(") && raw.ends_with(")") {
+        let args=type_parts(raw[1..raw.len()-1].clone()) ?? return false
+        for t in args {if !register_generic_arg(mut s,t,depth+1) {return false}}
+        return true
+    }
+    let name=raw.clone()
+    let args:Vec<str>=[]
+    if std.text.find_sub_in(raw,0,raw.len(),"<") is .Some(pos) {
+        if !raw.ends_with(">") {return false}
+        name=raw[0..pos].clone()
+        args=type_parts(raw[pos+1..raw.len()-1].clone()) ?? return false
+    }
+    for t in args {if !register_generic_arg(mut s,t,depth+1) {return false}}
+    if generic_type_head(raw) is .Some(g) {
+        if g.rust.starts_with("::heme_rt::") {s.uses_rt=true}
+        return args.len()==g.arity
+    }
+    let id=type_decl_id(s,name) ?? return false
+    let d=s.source.declarations[id]
+    if (d.kind!="enum" && d.kind!="struct") || !nominal_generic_arity(d,args.len()) {return false}
+    enqueue(mut s,id)
+    true
+}
+
+@derive(Eq)
+pub enum GenericWitness { Closed { implementation:TraitImplEvidence }, Open { bound:TraitBoundEvidence } }
+
+priv fn generic_witnesses(row:std.json.Value) -> Option<Vec<GenericWitness>> {
+    let all=json_members(row,"evidence") ?? return .None
+    let witnesses:Vec<GenericWitness>=[]
+    for w in all {
+        if impl_entry(w) is .Some(implementation) {witnesses.push(.Closed{implementation})}
+        else if bound_entry(w) is .Some(bound) {witnesses.push(.Open{bound})}
+        else {return .None}
+    }
+    .Some(witnesses)
+}
+
+priv fn same_bound_trait(a:HeaderPath,b:HeaderPath) -> bool {
+    a.kind=="trait" && b.kind=="trait" && a.name==b.name && a.id_hi==b.id_hi && a.id_lo==b.id_lo && a.sig_hash==b.sig_hash
+}
+
+priv fn prove_generic_witness(mut s:State,row:Semantic,w:GenericWitness,wanted:NominalBound,self_type:str) -> bool {
+    match w {
+        .Closed{implementation} => {
+            let anchor=trait_dispatch_anchor(s,implementation.name,"impl",implementation.slot) ?? return false
+            let h=s.semantics.headers.get_view(caller_identity(anchor.file,anchor.name)) ?? return false
+            let interface=h.implementation ?? return false
+            if h.kind!="impl" || h.generic_count!=0 || h.start!=anchor.start || h.end!=anchor.end ||
+               interface.self_ty!=self_type || !same_bound_trait(interface.trait_path,wanted.target) || interface.trait_args!=wanted.args {return false}
+            let a=exact_graph_witness(s,row,implementation) ?? return false
+            let t=row.clone()
+            t.phase="typed";t.body="${row.caller}#cfg"
+            let b=exact_graph_witness(s,t,implementation) ?? return false
+            if a.id_hi!=h.id_hi || a.id_lo!=h.id_lo || a.sig_hash!=h.sig_hash || b.id_hi!=h.id_hi || b.id_lo!=h.id_lo || b.sig_hash!=h.sig_hash {return false}
+            let target:Vec<u64>=[]
+            for d in s.source.declarations {
+                if anonymous_impl(d) && d.origin_file==anchor.file && d.origin_start>=anchor.start && d.origin_end==anchor.end {target.push(d.id)}
+            }
+            if target.len()!=1 {return false}
+            enqueue(mut s,target[0])
+            true
+        }
+        .Open{bound:evidence} => {
+            if s.semantics.active_template!=caller_identity(s.current_file,s.current) || !bound_witness_matches(s,row,evidence) {return false}
+            let source=lookup_exact(s,s.current) ?? return false
+            let d=s.source.declarations[source]
+            let header=generic_fn_header(s,d) ?? return false
+            let generics=header.generic_binders ?? return false
+            if evidence.parameter>=generics.len() || evidence.parameter>=d.generic_params.len() {return false}
+            let g=generics[evidence.parameter]
+            if d.generic_params[evidence.parameter].name!=self_type || evidence.bound>=g.bounds.len() {return false}
+            let actual=g.bounds[evidence.bound]
+            same_bound_trait(actual.target,wanted.target) && actual.args==wanted.args
+        }
+    }
+}
+
+priv fn prove_generic_bounds(mut s:State,d:heme_b2r_wire.Decl,row:Semantic,actual:Vec<str>,binders:Vec<NominalGeneric>) -> bool {
+    let evidence=row.generic_evidence ?? return false
+    let at=0u64
+    for i in 0..binders.len() {
+        for bound in binders[i].bounds {
+            if at>=evidence.len() {return false}
+            let instantiated=NominalBound{target:bound.target.clone(),args:[instantiate_header_type(arg,d.generic_params,actual) for arg in bound.args]}
+            if !prove_generic_witness(mut s,row,evidence[at],instantiated,actual[i]) {return false}
+            at+=1
+        }
+    }
+    at==evidence.len()
+}
+
+priv fn generic_call_row(s:State,e:heme_b2r_wire.ExprRow,name:str) -> Option<Semantic> {
+    let rows=s.semantics.rows.get_view(e.start) ?? return .None
+    let a:Option<Semantic>=.None
+    let b:Option<Semantic>=.None
+    for r in rows {
+        if r.file!=s.current_file || r.caller!=s.current || r.end!=e.end || r.kind!="call" {continue}
+        if r.phase!="typed" && !scoped_checked(s.semantics,r) {continue}
+        if r.callee!=name || r.definition!=name || r.callee_kind!="slot" || r.status!="exact" || r.slot is .None ||
+           r.expr_id is .None || r.type_args is .None || r.fail_types!=.Some([]) || r.operation is .None || r.result_temp is .None {return .None}
+        if r.phase=="typed" {if a is .Some(_) {return .None};a=.Some(r.clone())}
+        else {if b is .Some(_) {return .None};b=.Some(r.clone())}
+    }
+    let t=a ?? return .None
+    let c=b ?? return .None
+    if !paired_source_read(s.semantics,t,c) || t.type_args!=c.type_args || t.slot!=c.slot || t.generic_evidence!=c.generic_evidence {return .None}
+    if s.semantics.active_template=="" && (t.operation!=c.operation || t.result_temp!=c.result_temp) {return .None}
+    .Some(c)
+}
+
+priv fn lower_generic_fn_call(mut s:State,e:heme_b2r_wire.ExprRow,env:Vec<Binding>,d:heme_b2r_wire.Decl,skip:u64,depth:u64) -> Option<str> {
+    let who=full_name(d)
+    let h=generic_fn_header(s,d) ?? return bad(mut s,e.start,e.end,"generic call lacks exact pure target header")
+    let row=generic_call_row(s,e,who) ?? return bad(mut s,e.start,e.end,"generic call needs a paired checked type instantiation")
+    let target=trait_dispatch_anchor(s,who,"fn",row.slot ?? return .None) ?? return .None
+    if target.file!=h.file || target.start!=h.start || target.end!=h.end {return bad(mut s,e.start,e.end,"generic call target disagrees with checked declaration")}
+    let actual=row.type_args ?? return .None
+    let binders=h.generic_binders ?? return .None
+    if actual.len()!=d.generic_params.len() || binders.len()!=actual.len() ||
+       e.children.len()-skip!=d.params.len() || h.params.len()!=d.params.len() || row.arg_count!=.Some(d.params.len()) ||
+       row.ty!=instantiate_header_type(h.result,d.generic_params,actual) {
+        return bad(mut s,e.start,e.end,"generic call requires exact checked parameter substitution")
+    }
+    if !prove_generic_bounds(mut s,d,row,actual,binders) {
+        return bad(mut s,e.start,e.end,"generic call bound evidence is missing, contradictory, or has no supported implementation")
+    }
+    for i in 0..e.types.len() {
+        if i>=actual.len() || !contract_type_matches(s,e.types[i],actual[i],0) {
+            return bad(mut s,e.start,e.end,"generic call written type argument disagrees with checked substitution")
+        }
+    }
+    let rust_args:Vec<str>=[]
+    for raw in actual {
+        if !register_generic_arg(mut s,raw,0) {return bad(mut s,e.start,e.end,"generic argument type is not representable: $raw")}
+        rust_args.push(normalized_type(s,raw))
+    }
+    let args:Vec<str>=[]
+    for i in 0..d.params.len() {
+        let p=d.params[i]
+        if row.arg_types[i]!=instantiate_header_type(h.params[i].ty,d.generic_params,actual) || row.modes[i]!=p.mode || p.mode!=h.params[i].mode {
+            return bad(mut s,e.start,e.end,"generic call parameter disagrees with checked substitution")
+        }
+        let formal=rust_ty_in(mut s,d,p.ty) ?? return .None
+        args.push(authored_trait_arg(mut s,e,env,i+skip,i,row,formal,who,depth) ?? return .None)
+    }
+    let name=rust_name(s,d) ?? return .None
+    enqueue(mut s,d.id)
+    .Some("$name::<${join(rust_args,", ")}>(${join(args,", ")})")
+}

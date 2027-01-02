@@ -48,7 +48,7 @@ priv fn lower_trait_signature(mut s:State,d:heme_b2r_wire.Decl,n:str,vis:str) ->
        header.default_ops!=.Some([]) || header.fails.len()!=0 || header.needs.len()!=0 || d.derives.len()!=0 {
         return bad(mut s,d.start,d.end,"trait contract differs from source or contains unsupported default bodies")
     }
-    let rows=header.trait_generics ?? return bad(mut s,d.start,d.end,"trait generic binders lack a checked contract")
+    let rows=header.generic_binders ?? return bad(mut s,d.start,d.end,"trait generic binders lack a checked contract")
     let g=lower_generic_binders(mut s,d,rows) ?? return .None
     s.trait_self=.Some(who)
     let methods:Vec<str>=[]

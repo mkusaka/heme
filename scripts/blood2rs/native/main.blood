@@ -355,7 +355,7 @@ priv fn run_workspace_input(manifest:InputManifest,output:str,requested:Vec<str>
         origins.push(SourceOrigin{file:f.relative.clone(),start:syntax.source_bytes,size:src.len()})
         merge_surface(mut syntax,one)
     }
-    if sem.count==0 || sem.callers.len()==0 && sem.refused_bodies.len()==0 && !(allow_abstract && sem.open_templates.len()>0) {return invalid("workspace contains no checked bodies")}
+    if sem.count==0 || sem.callers.len()==0 && sem.refused_bodies.len()==0 && !sem.open_templates.values_view().any(|r| r.generic) && !(allow_abstract && sem.open_templates.len()>0) {return invalid("workspace contains no checked bodies")}
     let roots:Vec<str>=if audit && requested.len()==0 {all_root_ids(syntax)}else{requested.clone()}
     let total=syntax.declarations.len()
     let result=emit_rust(syntax,sem,roots,executable_audit!="",cone)
@@ -393,7 +393,7 @@ priv fn run(args: Vec<str>) -> u8 needs { std.sys.Fs, std.sys.Stdio, std.sys.Pro
         .StdViewCallRefused{start,end,definition}=>return invalid("${syntax.file}:$start..$end: invalid checked call evidence for $definition"),
         .Accepted=>{},
     }
-    if sem.count==0 || sem.callers.len()==0 {return invalid("facts schema/source identity mismatch or empty facts")}
+    if sem.count==0 || sem.callers.len()==0 && !sem.open_templates.values_view().any(|r| r.generic) {return invalid("facts schema/source identity mismatch or empty facts")}
     let origins:Vec<SourceOrigin>=[SourceOrigin{file:syntax.file.clone(),start:0,size:src.len()}]
     let roots:Vec<str>=[args[i].clone() for i in 4..args.len()]
     let result=emit_rust(syntax,sem,roots)
