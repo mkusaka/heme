@@ -2840,8 +2840,9 @@ priv fn expr(mut s: State, id: u64, env: Vec<Binding>, expected: str, depth: u64
                 let value=if expected_ty.starts_with("fn(") {
                     let di=struct_id ?? return bad(mut s,e.start,e.end,"function pointer field needs a checked record constructor")
                     let owner=s.source.declarations[di]
-                    thin_field_read(s,e,owner,f.name,f.value,env,expected_ty) ??
-                        return bad(mut s,e.start,e.end,"function pointer field lacks a checked parameter-to-record transfer")
+                    let field_value=s.source.expressions[f.value]
+                    thin_field_value(mut s,e,owner,f.name,f.value,env,expected_ty) ??
+                        return bad(mut s,field_value.start,field_value.end,"function pointer field lacks a checked transfer from a parameter or thin function item")
                 } else {expr(mut s,f.value,env,expected_ty,depth+1) ?? return .None}
                 if field==value {parts.push(field)}else{parts.push("$field: $value")}
             }

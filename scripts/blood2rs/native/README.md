@@ -192,6 +192,18 @@ binary for every facts report; do not substitute guessed type arguments.
 `tests/deep_type_facts.sh` compares the original and extended readers on
 a cross-file type dependency chain.
 
+`compiler/build_thin_forwarding_facts_reader.sh BLOOD PREPARED_R3B_SRC NEW_OUT`
+projects a proof for capture-free scalar forwarding stubs. The exporter
+checks every instruction in the stub: a load from each formal, one direct
+monomorphic slot call using those values in order, and return of that call's
+result. The converter joins the typed and checked proofs to the physical
+function name, the resolved internal function's Contract, and the exact
+record-field input temp. A plain nested call observation is not sufficient.
+`tests/thin_functions.sh` accepts the extended reader as its optional final
+argument and checks successful conversion plus missing and contradictory
+proofs. Capturing closures, borrowed or effectful signatures, and foreign
+functions are not part of this rule.
+
 For incremental coverage, ask the same native emitter to audit a checked
 manifest without writing a Rust file. Specify roots or omit them to attempt
 all parsed declarations in that manifest:

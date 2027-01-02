@@ -10,8 +10,18 @@ pub fn step(x: u64) -> u64 { x + 1u64 }
 
 pub fn item() -> Table { Table { call: step } }
 
+pub struct Pair { pub call: fn(u64, u64) -> u64 }
+
+priv fn difference(left: u64, right: u64) -> u64 { left - right }
+
+pub fn pair() -> Pair { Pair { call: difference } }
+
 test "thin function values can be stored and called" {
     assert apply(step, 2u64) == 3u64
     let f = forward(step).call
     assert f(6u64) == 7u64
+    let stored = item().call
+    assert stored(6u64) == 7u64
+    let two = pair().call
+    assert two(13u64, 5u64) == 8u64
 }

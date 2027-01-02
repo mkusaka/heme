@@ -82,6 +82,7 @@ pub struct SemanticIndex {
     pub contract_types: Map<str, Vec<TargetAnchor>> = Map.new<str, Vec<TargetAnchor>>()
     pub contract_slots: Map<str, Vec<TargetAnchor>> = Map.new<str, Vec<TargetAnchor>>()
     pub closure_locals: Map<str,Vec<LocalFact>> = Map.new<str,Vec<LocalFact>>()
+    pub thin_items:Map<str,ThinItem>=Map.new<str,ThinItem>()
     /// Present only in the explicit compiler Contract projection. Old v23
     /// reports never synthesize service, effect or returned-view authority.
     pub headers: Map<str,HeaderReceipt> = Map.new<str,HeaderReceipt>()
@@ -712,6 +713,7 @@ priv fn append_semantics_tail(doc:std.json.Value,source:heme_b2r_wire.SurfaceRep
         }
     }
     index_closed_access_owners(doc,source.file,mut ix)
+    load_thin_function_items(doc,source.file,src,bias,mut ix)
     index_failure_terms(doc,source,src,bias,mut ix)
     retain_length_properties(doc,source,bias,mut ix)
     retain_text_slice_lends(source,bias,mut ix)
