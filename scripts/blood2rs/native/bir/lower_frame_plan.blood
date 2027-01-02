@@ -10,6 +10,8 @@ priv struct RustBirFramePlan {
     order: Vec<u64> = [],
     header: Option<u32> = .None,
     labels: u64 = 0u64,
+    opens: Vec<Vec<u64>> = [],
+    closes: Vec<bool> = [],
 }
 
 priv fn rust_bir_frame_edge(mut pred: Vec<u64>, from: u32, to: u32) -> bool {

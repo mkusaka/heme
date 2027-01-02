@@ -109,19 +109,21 @@ priv fn rust_bir_outer_region(regions: RustBirRegions, block: u64) -> Option<u64
     else { .Some(regions.outer[block]) }
 }
 
-priv fn rust_bir_nested_edge(regions: RustBirRegions, block: u64, outer: u64) -> RustBirFrameEdge {
+priv fn rust_bir_nested_edge(regions: RustBirRegions, block: u64, outer: u64, plan: RustBirFramePlan, dispatch: bool) -> RustBirFrameEdge {
     let span = regions.outer_groups[outer]
     // The child still uses its existing lexical edges internally. Other edges
     // leave the child or the outer loop by an explicitly enclosing label.
     let group = regions.owner[block]
-    let outer_head = Option<u32>.Some(span.order[0].to_u32())
+    let head = span.order[0].to_u32()
+    let outer_head = Option<u32>.Some(head)
     let outer_members = span.members.clone()
+    let span_exit = if dispatch { Option<u32>.None } else { rust_bir_frame_edges(plan, head).next }
     if group == RUST_BIR_REGION_NONE {
-        return RustBirFrameEdge { dispatch: false, outer_head, outer_members: move outer_members }
+        return RustBirFrameEdge { dispatch: false, outer_head, outer_members: move outer_members, dispatch_exit: dispatch, span_exit }
     }
     RustBirFrameEdge {
         dispatch: false, next: regions.next[block], back: .Some(regions.groups[group].order[0].to_u32()),
-        span_id: .Some(group), outer_head, outer_members: move outer_members,
+        span_id: .Some(group), outer_head, outer_members: move outer_members, dispatch_exit: dispatch, span_exit,
     }
 }
 
@@ -130,12 +132,15 @@ priv fn rust_bir_nested_target(target: u32, edges: RustBirFrameEdge, owners: Vec
     if edges.span_id is .Some(id) && owners[target.to_u64()] == id { return .None }
     if target == head { return .Some("continue 'blood_outer") }
     if edges.outer_members.contains(target.to_u64()) { return .Some("break 'bb$target") }
-    .Some("{ bb = $target; break 'blood_outer; }")
+    if edges.dispatch_exit { .Some("{ bb = $target; break 'blood_outer; }") }
+    else if edges.span_exit == .Some(target) { .Some("break 'blood_outer") }
+    else { .Some("break 'bb$target") }
 }
 
-priv fn rust_bir_nested_link(mut out: str, regions: RustBirRegions, span: RustBirNestedRegion, bodies: Vec<str>) {
+priv fn rust_bir_nested_link(mut out: str, regions: RustBirRegions, span: RustBirNestedRegion, bodies: Vec<str>, as_arm: bool = true) {
     let head = span.order[0]
-    out.push("        $head => {\n            'blood_outer: loop {\n")
+    if as_arm { out.push("        $head => {\n") }
+    out.push("            'blood_outer: loop {\n")
     let p = span.order.len()
     while p > 1u64 {
         p -= 1u64
@@ -148,5 +153,6 @@ priv fn rust_bir_nested_link(mut out: str, regions: RustBirRegions, span: RustBi
         else { rust_bir_region_link(mut out, regions.groups[child], bodies, false) }
         if i + 1u64 < span.order.len() { out.push("    }\n") }
     }
-    out.push("            }\n        }\n")
+    out.push("            }\n")
+    if as_arm { out.push("        }\n") }
 }

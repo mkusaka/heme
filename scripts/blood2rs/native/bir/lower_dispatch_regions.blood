@@ -158,7 +158,9 @@ priv fn rust_bir_in_region(regions: RustBirRegions, block: u64) -> bool {
 }
 
 priv fn rust_bir_region_edge(regions: RustBirRegions, block: u64, plan: RustBirFramePlan, dispatch: bool) -> RustBirFrameEdge {
-    if rust_bir_outer_region(regions, block) is .Some(outer) { return rust_bir_nested_edge(regions, block, outer) }
+    if rust_bir_outer_region(regions, block) is .Some(outer) {
+        return rust_bir_nested_edge(regions, block, outer, plan, dispatch)
+    }
     let span_id = regions.owner[block]
     let head = regions.groups[span_id].order[0].to_u32()
     let after = if dispatch { Option<u32>.None } else { rust_bir_frame_edges(plan, head).next }
