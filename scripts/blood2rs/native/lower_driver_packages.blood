@@ -39,7 +39,7 @@ priv fn convert_process_env(stage:str,cache:Option<str>) -> Vec<str> needs {std.
     env
 }
 
-priv fn convert_locked_packages(compiler:ConvertTool,workspace:str,stage:str,bir:bool=false) -> Option<str> needs {std.sys.Fs,std.sys.Env,std.sys.Process,std.sys.Stdio} fails {ConvertFault} {
+priv fn convert_locked_packages(compiler:ConvertTool,workspace:str,stage:str,bir:bool=false,cache_input:Option<str>=.None) -> Option<str> needs {std.sys.Fs,std.sys.Env,std.sys.Process,std.sys.Stdio} fails {ConvertFault} {
     let lock="$workspace/package.lock"
     if !(std.sys.Fs.exists(lock) ?? fail convert_fault("cannot inspect staged package lock")) {
         if !bir {return .None}
@@ -48,7 +48,9 @@ priv fn convert_locked_packages(compiler:ConvertTool,workspace:str,stage:str,bir
         return .Some(empty)
     }
     let check=convert_hash(lock)?
-    let original=std.sys.Fs.resolve(convert_package_cache()?) ?? fail convert_fault("cannot resolve package cache")
+    let original=if cache_input is .Some(path) {path.clone()}else if bir {
+        fail convert_fault("a package lock appeared after workspace preflight")
+    }else{std.sys.Fs.resolve(convert_package_cache()?) ?? fail convert_fault("cannot resolve package cache")}
     let private_cache="$stage/pkg-cache"
     if private_cache.starts_with("$original/") || original==private_cache {fail convert_fault("package cache encloses the private stage")}
     std.sys.Fs.create_dir_mode(private_cache,448u32) ?? fail convert_fault("cannot create private package cache")
