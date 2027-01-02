@@ -1,0 +1,24 @@
+/// Native C argv parameters borrow a checked sequence of Blood strings.
+namespace blood.drive;
+
+priv fn rust_bir_c_argv_argument(work: RustBirWork, ctx: RustBirPlaceCtx, target: compiler.LlvmTarget, arg: compiler.BirCallArg) -> str fails { HostRefusal } {
+    let site = ctx.site
+    if !(compiler.target_ptr_width(target) is .B64) { fail HostRefusal { text: "$site: C argv requires a native-width Rust string header" } }
+    let .ByPlace { place, convention: .Read } = arg else {
+        fail HostRefusal { text: "$site: C argv requires a checked read-only place" }
+    }
+    let (ptr, local) = rust_bir_read_place(ctx, place)?
+    let .Some(data) = work.physical else { fail HostRefusal { text: "$site: C argv requires checked physical layouts" } }
+    let ty = rust_bir_global_type(data, ctx.u.row, local)
+    let m = data.tables.module
+    if compiler.argv_list(m, ty) {
+        // The compiler's wrapper predicate authenticates the single, naturally aligned
+        // buf<str> field; the native C emitter reads the handle at the wrapper address.
+        return "{ let words = $ptr.project::<rt::Buf<rt::Str>>(0).read(); rt::Slice { data: words.data, len: words.len } }"
+    }
+    if m.types[ty.to_u64()] is .Slice { elem } && m.types[elem.to_u64()] is .Str { return "$ptr.read()" }
+    if m.types[ty.to_u64()] is .View { elem } && m.types[elem.to_u64()] is .Slice { elem: text } && m.types[text.to_u64()] is .Str {
+        return "$ptr.read()"
+    }
+    fail HostRefusal { text: "$site: C argv requires a checked sequence of strings" }
+}

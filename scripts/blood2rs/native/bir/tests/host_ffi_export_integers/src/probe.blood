@@ -1,0 +1,19 @@
+namespace probe;
+
+@c_fn("native_blood_long")
+priv fn long_word(word: std.ffi.CLong, size: std.ffi.CSize) -> std.ffi.CLong {
+    let limit = size.to_u64()
+    let high = limit == 4294967295u64 || limit == 18446744073709551615u64
+    std.ffi.CLong.from_i64(if high && word.to_i64() == -7i64 { -47i64 } else { 0i64 })
+}
+
+@c_fn("native_blood_size")
+priv fn size_word(word: std.ffi.CSize) -> std.ffi.CSize {
+    std.ffi.CSize.from_u64(word.to_u64() - 1u64)
+}
+
+shareable extern service Native {
+    fn roundtrip() -> u8 = "native_integer_roundtrip";
+}
+
+pub fn main() -> u8 { provide { Native } { Native.roundtrip() } }

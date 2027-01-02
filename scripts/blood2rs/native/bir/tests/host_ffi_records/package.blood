@@ -2,7 +2,7 @@ Package {
     name: "probe"
     entry: "probe.main"
     ffi: Ffi {
-        symbols: ["native_roundtrip", "native_blood_record", "native_call_readonly", "native_blood_readonly"]
+        symbols: ["native_roundtrip", "native_blood_record", "native_roundtrip_mixed", "native_blood_mixed", "native_call_readonly", "native_blood_readonly", "native_call_slice", "native_blood_slice"]
         common: Link { c_sources: ["native/records.c"], c_flags: ["-std=c17"] }
     }
 }

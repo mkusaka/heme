@@ -1,0 +1,46 @@
+namespace probe;
+
+fn nibble(c: u8) -> u8 {
+    if c <= 0x39u8 { c - 0x30u8 } else { c - 0x61u8 + 10u8 }
+}
+
+fn decode(hex: [u8], mut out: [u8]) requires hex.len == out.len * 2u64 {
+    for i in 0u64..out.len {
+        out[i] = (nibble(hex[2u64 * i]) << 4u8) | nibble(hex[2u64 * i + 1u64])
+    }
+}
+
+pub fn main() -> u8 {
+    let key: [u8; 32] = [0u8; 32]
+    let nonce: [u8; 12] = [0u8; 12]
+    let aad: [u8; 20] = [0u8; 20]
+    let plain: [u8; 60] = [0u8; 60]
+    let expected: [u8; 76] = [0u8; 76]
+    let sealed: [u8; 76] = [0u8; 76]
+    decode("feffe9928665731c6d6a8f9467308308feffe9928665731c6d6a8f9467308308", mut key)
+    decode("cafebabefacedbaddecaf888", mut nonce)
+    decode("feedfacedeadbeeffeedfacedeadbeefabaddad2", mut aad)
+    decode("d9313225f88406e5a55909c5aff5269a86a7a9531534f7da2e4c303d8a318a721c3c0c95956809532fcf0e2449a6b525b16aedf5aa0de657ba637b39", mut plain)
+    decode("522dc1f099567d07f47f37a32a84427d643a8cdcbfe5c0c97598a2bd2555d1aa8cb08e48590dbb3da7b08b1056828838c5f61e6393ba7a0abcc9f66276fc6ece0f4e1768cddf8853bb2d551b", mut expected)
+    let expanded = try { std.crypto.AesGcmKey.new(key)? } catch { _ => return 1u8 }
+    try { expanded.seal_into(nonce, aad, plain, mut sealed)? } catch { _ => return 2u8 }
+    if sealed != expected { return 3u8 }
+
+    let good = std.bytes.Bytes.new()
+    good.push_byte(0x55u8)
+    try { expanded.open(nonce, aad, sealed, mut good)? } catch { _ => return 4u8 }
+    if good.len() != 61u64 || good.view_of()[0] != 0x55u8 || !std.bytes.eq(good.view_of()[1..61], plain) { return 5u8 }
+
+    sealed[75] = sealed[75] ^ 1u8
+    let rejected = std.bytes.Bytes.new()
+    rejected.push_byte(0x66u8)
+    let bad_tag: bool = try {
+        expanded.open(nonce, aad, sealed, mut rejected)?
+        false
+    } catch {
+        std.crypto.AeadError.BadTag => true,
+        _ => false,
+    }
+    if !bad_tag || rejected.len() != 1u64 || rejected.view_of()[0] != 0x66u8 { return 6u8 }
+    53u8
+}

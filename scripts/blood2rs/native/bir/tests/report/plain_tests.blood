@@ -1,0 +1,9 @@
+namespace probe;
+
+test "report executes first selected test" {
+    let _ = std.u8.black_box(11u8)
+}
+
+test "report executes second selected test" {
+    let _ = std.u8.black_box(22u8)
+}

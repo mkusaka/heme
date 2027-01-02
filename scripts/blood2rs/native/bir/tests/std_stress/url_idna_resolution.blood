@@ -1,0 +1,13 @@
+namespace probe;
+
+pub fn main() -> u8 {
+    let base = std.text.concat("https://BÜCHER.example:443", "/old/base/index")
+    let reference = std.text.concat("../café?country=", "日本#終")
+    let url = std.url.resolve(base, reference) ?? return 1u8
+    if url.host != "xn--bcher-kva.example" || !(url.port is .None) { return 2u8 }
+    if url.path != "/old/caf%C3%A9" { return 3u8 }
+    if !(url.query is .Some("country=%E6%97%A5%E6%9C%AC")) || !(url.fragment is .Some("%E7%B5%82")) { return 4u8 }
+    if url.text != "https://xn--bcher-kva.example/old/caf%C3%A9?country=%E6%97%A5%E6%9C%AC#%E7%B5%82" { return 5u8 }
+    let _ = std.url.parse("http://[::zz]/") ?? return 62u8
+    6u8
+}

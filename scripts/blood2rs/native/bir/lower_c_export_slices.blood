@@ -1,0 +1,34 @@
+/// Read-only C slice entries borrow the original storage after the native boundary guards.
+namespace blood.drive;
+
+priv fn rust_bir_c_export_read_slice(mut data: RustBirLayouts, target: compiler.LlvmTarget, ty: u32, i: u64, u: RustBirUnit, site: str) -> (str, str) fails { HostRefusal } {
+    let m = data.tables.module
+    let .Slice { elem } = m.types[ty.to_u64()] else {
+        fail HostRefusal { text: "$site: C export slice requires a checked slice header" }
+    }
+    try { compiler.check_c_layout_target_int(m, target, ty)? } catch { e => fail HostRefusal { text: "$site: ${e.reason}" } }
+    if data.own[elem.to_u64()] || compiler.has_interior_mut(m, data.memo, elem) {
+        fail HostRefusal { text: "$site: C export slice elements require ownership or writable-region checks" }
+    }
+    if compiler.ty_contains_union(m, data.memo, elem, 0) || compiler.ty_may_have_padding(m, mut data.memo, elem, 0) {
+        fail HostRefusal { text: "$site: C export slice requires union or padding freeze" }
+    }
+    let shape = compiler.type_layout(m, mut data.memo, elem) ?? fail HostRefusal { text: "$site: C export slice is missing the element layout" }
+    let trap = rust_bir_c_export_trap(u)
+    let val = "c_slice_$i"
+    let len = "c_len_$i"
+    let bytes = "c_bytes_$i"
+    let code = "let $len = n$i as u64;\n"
+    if compiler.target_ptr_width(target) is .B64 {
+        code.push("if $len >= ${compiler.CAP_LIMIT}u64 { $trap; }\n")
+    }
+    code.push("let $bytes = $len.checked_mul(${shape.size}u64).unwrap_or_else(|| $trap);\n")
+    code.push("if (a$i.addr() as u64).checked_add($bytes).is_none_or(|end| end > usize::MAX as u64) { $trap; }\n")
+    if compiler.target_ptr_width(target) is .B32 && shape.size != 0 {
+        code.push("if $bytes > i32::MAX as u64 { $trap; }\n")
+    }
+    code.push("if $len != 0 && a$i.is_null() { $trap; }\n")
+    code.push("let $val = rt::Slice { data: rt::P::<B2T$elem>::from_raw(a$i.cast::<B2T$elem>().cast_mut()), len: $len };\n")
+    code.push(rust_bir_c_slice_tags(mut data, elem, i, trap, site)?)
+    (move code, val)
+}

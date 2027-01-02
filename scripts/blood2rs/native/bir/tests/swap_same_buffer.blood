@@ -1,0 +1,26 @@
+namespace probe;
+
+fn seed() -> buf<u16> {
+    let values = std.buf.filled<u16>(3u64, 10u16)
+    std.buf.set(mut values, 2u64, 42u16)
+    values
+}
+
+const ORIGINAL: buf<u16> = seed()
+
+@budget(max_buffer_copies: 1)
+@inline(never)
+fn exchange(mut values: buf<u16>, left: u64, right: u64) {
+    std.buf.swap(mut values, left, right)
+    std.buf.swap(mut values, right, right)
+}
+
+pub fn main() -> u8 {
+    let values = ORIGINAL
+    let before = std.perf.buffer_copies()
+    exchange(mut values, (0u64).black_box(), (2u64).black_box())
+    if std.perf.buffer_copies() - before != 1u64 { return 1u8 }
+    if ORIGINAL[0u64] != 10u16 || ORIGINAL[2u64] != 42u16 { return 2u8 }
+    if values[1u64] != 10u16 || values[2u64] != 10u16 { return 3u8 }
+    values[0u64].to_u8()
+}

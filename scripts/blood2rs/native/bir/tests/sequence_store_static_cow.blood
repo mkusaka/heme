@@ -1,0 +1,13 @@
+namespace probe;
+
+const ORIGINAL: buf<u8> = std.buf.filled<u8>(8, 9u8)
+
+@inline(never)
+fn check(offset: u64) -> u8 {
+    let bytes = ORIGINAL
+    std.bytes.store_u16_le(mut bytes, offset, 0xa532u16)
+    if ORIGINAL[offset] != 9u8 || std.buf.get(bytes, offset + 1) != 0xa5u8 { return 1 }
+    std.buf.get(bytes, offset)
+}
+
+pub fn main() -> u8 { check(1) }

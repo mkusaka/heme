@@ -1,0 +1,22 @@
+namespace probe;
+
+enum Tree {
+    Leaf { code: u8 },
+    Branch { children: buf<Tree> },
+}
+
+const LEAVES: buf<Tree> = std.buf.filled<Tree>(2u64, .Leaf { code: 10u8 })
+const ORIGINAL: buf<Tree> = std.buf.filled<Tree>(2u64, .Branch { children: LEAVES })
+
+@inline(never)
+fn replace(mut value: Tree) { value = .Leaf { code: 42u8 } }
+
+@budget(max_heap_allocs: 0)
+@inline(never)
+fn edit(mut values: buf<Tree>, at: u64) { replace(mut values[at]) }
+
+pub fn main() -> u8 {
+    let values = ORIGINAL
+    edit(mut values, (2u64).black_box())
+    0u8
+}

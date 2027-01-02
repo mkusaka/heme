@@ -17,12 +17,13 @@ priv fn rust_bir_values_inst(mut out: str, mut work: RustBirWork, prog: blood.qu
     if rust_bir_enum_tag_inst(mut out, mut work, c, inst.op)? { return true }
     if rust_bir_aggregate_inst(mut out, mut work, c.u, c.f, inst.op, c.site)? { return true }
     if rust_bir_scalar_inst(c.types, c.f, c.u, inst, c.site)? is .Some((dst, code)) {
-        out.push("            r$dst.ptr().write($code);\n")
+        out.push("            r$dst.write_bits($code);\n")
         return true
     }
     if inst.op is .LoadConstDef { dst, def_hash } {
         let code = rust_bir_load_const(mut work, prog, c, dst, def_hash)?
-        out.push("            r$dst.ptr().write($code);\n")
+        out.push("            r$dst.write_bits($code);\n")
+        if rust_bir_baked_sequence_owner(prog, work, c, dst, def_hash)? { work.baked_sequence_loaded = .Some(dst) }
         return true
     }
     // The native no-deadline body treats these as region markers, not effects.

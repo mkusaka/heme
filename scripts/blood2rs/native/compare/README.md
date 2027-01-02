@@ -26,6 +26,7 @@ Only these nondeterministic values are normalized:
 - Daemon readiness PID: an OS process identity, verified against the actual child PID before comparison.
 - The named time metrics in `switchblade.bench.v1`: timings from a fixed fixture are still sensitive to load, scheduling and the GPU. Metric types/presence and non-timing fields must match; a zero vs. positive distinction is retained for the frame benchmarks, which return zero on unavailable rendering.
 - Render stdout's `Metal submit` timing line: the four microsecond durations vary with GPU submission and scheduling. The sample count, units, position of the line, and the rest of stdout still matter.
+- The shared offscreen catalog indexing line on render and daemon stderr: only the total milliseconds and the two timing subtotals are normalized. The indexed app and file counts, position, and all other stderr remain exact.
 
 The runner does not apply a fuzzy screenshot threshold or silently ignore socket differences. The comparisons are behavioral observations, not performance benchmarks.
 

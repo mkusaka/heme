@@ -27,9 +27,22 @@ case $(uname -s) in
     *) echo 'fragment profiling requires macOS or Linux time' >&2; exit 2;;
 esac
 export LC_ALL=C
+if command -v sha256sum >/dev/null; then
+    hash_cmd=(sha256sum)
+elif command -v shasum >/dev/null; then
+    hash_cmd=(shasum -a 256)
+else
+    echo 'fragment profiling needs sha256sum or shasum' >&2; exit 2
+fi
+fragment_receipt() (
+    cd "$fragment"
+    shopt -s nullglob
+    "${hash_cmd[@]}" ./fragment.rs ./librt.rlib ./fragment.rs.unit_*.rs
+)
 mkdir "$out"
 out=$(realpath "$out")
-"${RUSTC:-rustc}" --version > "$out/rustc-version.txt"
+fragment_receipt > "$out/inputs.sha256"
+"${RUSTC:-rustc}" --version --verbose > "$out/rustc-version.txt"
 printf 'opt\tcgu\twall_s\tuser_s\tsys_s\tpeak_rss_bytes\tarchive_bytes\n' | tee "$out/timings.tsv"
 for setting in "$@"; do
     opt=${setting%:*}
@@ -43,7 +56,15 @@ for setting in "$@"; do
         printf '%s: rustc failed; see %s\n' "$label" "$log" >&2
         exit 1
     fi
-    [[ -s $archive ]]
+    if [[ ! -f $archive || ! -s $archive ]]; then
+        printf '%s: rustc did not produce a nonempty fragment archive\n' "$label" >&2
+        exit 1
+    fi
+    fragment_receipt > "$out/$label.inputs.sha256"
+    if ! cmp -s "$out/inputs.sha256" "$out/$label.inputs.sha256"; then
+        printf '%s: fragment source or runtime changed during rustc; see %s\n' "$label" "$out" >&2
+        exit 1
+    fi
     metrics=$(awk -v units="$units" '
         /^real [0-9]+(\.[0-9]+)?$/ { wall=$2 }
         /^user [0-9]+(\.[0-9]+)?$/ { user=$2 }
