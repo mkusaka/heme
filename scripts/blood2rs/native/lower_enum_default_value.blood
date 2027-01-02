@@ -45,7 +45,7 @@ priv fn lower_enum_default_value(mut s:State,owner:heme_b2r_wire.Decl,arena:Vec<
             closed_value_expr(mut s,owner,arena,v.children[i],explicit[0].value,field_ty,depth+1) ?? return .None
         } else {
             if explicit.len()!=0 {return .None}
-            lower_copied_literal_default(mut s,target,h,field,fact,arena[v.children[i]],field_ty,depth) ?? return .None
+            lower_copied_default(mut s,owner,arena,v.children[i],target,h,field,fact,field_ty,[],depth) ?? return .None
         }
         let field_name=ident(field.name) ?? return .None
         pieces.push("$field_name: $value")

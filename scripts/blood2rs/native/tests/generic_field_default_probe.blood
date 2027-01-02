@@ -1,0 +1,20 @@
+namespace generic_field_default_probe
+
+pub struct Pocket<T> {
+    seed: T,
+    values: Vec<T> = [],
+    history: Vec<Option<u64>> = [.None],
+}
+
+pub struct Settings {
+    pocket: Pocket<str> = Pocket<str> { seed: "hello" },
+}
+
+pub fn make() -> Settings { Settings {} }
+
+test "a generic aggregate preserves its copied defaults" {
+    let p = make().pocket
+    assert p.seed == "hello"
+    assert p.values.len() == 0u64
+    assert p.history.len() == 1u64 && p.history[0] is .None
+}

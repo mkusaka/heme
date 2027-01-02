@@ -559,14 +559,14 @@ priv fn load_closed_reference_sources(source:heme_b2r_wire.SurfaceReport,src:str
     if depth>128 || id>=source.expressions.len() {return}
     let e=source.expressions[id]
     if e.start>=e.end || e.start<lo || e.end>hi || e.end>src.len() || !valid_boundary(src,e.start) || !valid_boundary(src,e.end) {return}
-    if e.kind=="path" || e.kind=="field" {
+    if e.kind=="path" || e.kind=="field" || e.kind=="variant" {
         let token=src[e.start..e.end].clone()
         if e.kind=="path" && token!=e.name {return}
         let _=ix.scalar_const_source_tokens.insert(enum_default_source_key(source.file,e.start+bias,e.end+bias,token))
     } else if e.kind=="construct" && e.children.len()==1 {
         load_closed_reference_sources(source,src,bias,mut ix,e.children[0],e.start,e.end,depth+1)
         for field in e.fields {load_closed_reference_sources(source,src,bias,mut ix,field.value,e.start,e.end,depth+1)}
-    } else if e.kind=="call" || e.kind=="list" || e.kind=="repeat" {
+    } else if e.kind=="call" || e.kind=="list" || e.kind=="repeat" || e.kind=="applied" {
         for child in e.children {load_closed_reference_sources(source,src,bias,mut ix,child,e.start,e.end,depth+1)}
     }
 }
