@@ -25,7 +25,7 @@ priv fn rust_bir_rehome_members(mut out: str, m: compiler.BirModule, mut memo: c
         let member = members[i]
         if !compiler.holds_inline_str(m, member, mut memo) { continue }
         let off = rust_bir_member_offset(m, mut memo, ty, i, site)?
-        rust_bir_rehome_at(mut out, m, mut memo, member, "$src.project::<B2T$member>($off)", "$dst.project::<B2T$member>($off)", site)?
+        out.push("bir_rehome_$member($src.project::<B2T$member>($off), $dst.project::<B2T$member>($off)); ")
     }
 }
 
@@ -34,9 +34,7 @@ priv fn rust_bir_rehome_at(mut out: str, m: compiler.BirModule, mut memo: compil
     match m.types[ty.to_u64()] {
         .Str => out.push("$dst.write(${rust_bir_rehome_text(src)}); ")
         .Array { elem, len } => {
-            out.push("{ let inline_src = $src.project::<B2T$elem>(0); let inline_dst = $dst.project::<B2T$elem>(0); for i in 0..${len}usize { ")
-            rust_bir_rehome_at(mut out, m, mut memo, elem, "inline_src.element(i)", "inline_dst.element(i)", site)?
-            out.push("} } ")
+            out.push("{ let inline_src = $src.project::<B2T$elem>(0); let inline_dst = $dst.project::<B2T$elem>(0); for i in 0..${len}usize { bir_rehome_$elem(inline_src.element(i), inline_dst.element(i)); } } ")
         }
         .Tuple { items } => rust_bir_rehome_members(mut out, m, mut memo, ty, items, src, dst, site)?
         .Struct { def } => {
@@ -58,7 +56,7 @@ priv fn rust_bir_rehome_at(mut out: str, m: compiler.BirModule, mut memo: compil
                     if !compiler.holds_inline_str(m, member, mut memo) { continue }
                     let ps = rust_bir_variant_projection(m, mut memo, ty, vi.to_u32(), i, src, "B2T$member", site)?
                     let pd = rust_bir_variant_projection(m, mut memo, ty, vi.to_u32(), i, dst, "B2T$member", site)?
-                    rust_bir_rehome_at(mut body, m, mut memo, member, ps, pd, site)?
+                    body.push("bir_rehome_$member($ps, $pd); ")
                 }
                 if body.len() != 0 { out.push("${vi}u64 => { $body }, ") }
             }
@@ -68,12 +66,20 @@ priv fn rust_bir_rehome_at(mut out: str, m: compiler.BirModule, mut memo: compil
     }
 }
 
-/// `ty` is a global checked layout id, not a unit-local id. `place` is an address
-/// expression evaluated once. It must outlive every view derived from this read.
-priv fn rust_bir_rehome_value(m: compiler.BirModule, mut memo: compiler.AbiMemo, ty: u32, place: str, site: str) -> str fails { HostRefusal } {
-    if !compiler.holds_inline_str(m, ty, mut memo) { return "$place.read()" }
-    let out = "{ let borrow_src = $place; let copy = rt::Slot::with(borrow_src.read()); let borrow_dst = copy.ptr(); "
-    rust_bir_rehome_at(mut out, m, mut memo, ty, "borrow_src", "borrow_dst", site)?
-    out.push("borrow_dst.read() }")
-    out
+/// Emit each canonical type helper once, regardless of the size of its array
+/// fields or how many functions lend it. A helper calls its children's helpers.
+priv fn rust_bir_emit_rehomes(mut out: str, m: compiler.BirModule, mut memo: compiler.AbiMemo) fails { HostRefusal } {
+    for row in 0..m.types.len() {
+        let ty = row.to_u32()
+        if !compiler.holds_inline_str(m, ty, mut memo) { continue }
+        out.push("fn bir_rehome_$ty(src: rt::P<B2T$ty>, dst: rt::P<B2T$ty>) { ")
+        rust_bir_rehome_at(mut out, m, mut memo, ty, "src", "dst", "checked BIR layout $ty")?
+        out.push("}\n")
+    }
+}
+
+/// `ty` is a global checked layout id whose inline rehome helper was emitted.
+/// `place` is evaluated once and must outlive all views derived from this read.
+priv fn rust_bir_rehome_value(ty: u32, place: str) -> str {
+    "{ let borrow_src = $place; let copy = rt::Slot::with(borrow_src.read()); let borrow_dst = copy.ptr(); bir_rehome_$ty(borrow_src, borrow_dst); borrow_dst.read() }"
 }
