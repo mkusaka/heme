@@ -1,0 +1,19 @@
+namespace probe;
+
+test "ordinary test completes before the skip dispatch slot" {
+    assert std.u8.black_box(4u8) == 4u8
+}
+
+test "skip retains unescaped reason bytes and stops the test" {
+    std.test.skip("reason: café\tsecond line\nbackslash: \\")
+    assert std.bool.black_box(false)
+}
+
+test "skip rejects an ASCII-whitespace-only reason" {
+    std.test.skip(" \t\r\n ")
+}
+
+test "identical reason in an ordinary text assertion is not skip" {
+    let reason = std.text.concat("reason: café\tsecond line\n", "backslash: \\")
+    assert reason == ""
+}

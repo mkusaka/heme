@@ -1,1 +1,1 @@
-frame_shape triangular 1
+frame_shape triangular 0

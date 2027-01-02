@@ -1,0 +1,35 @@
+namespace probe;
+
+enum Chain { End, Link { word: u64, tail: Chain } }
+
+@inline(never)
+fn chain(n: u64) -> Chain {
+    if n == 0 { return .End }
+    let tail = chain(n - 1)
+    .Link { word: n, tail: move tail }
+}
+
+@inline(never)
+fn sum(xs: view Chain) -> u64 {
+    match xs {
+        .End => 0u64,
+        .Link { word, tail } => word + sum(tail),
+    }
+}
+
+@inline(never)
+fn fill(n: u64) -> buf<Chain> {
+    std.buf.filled<Chain>(n, chain(3))
+}
+
+pub fn main() -> u8 {
+    let items = fill((3u64).black_box())
+    let copied = std.buf.get(items, (1u64).black_box()).clone()
+    let before_pop = std.perf.heap_allocs()
+    let popped = std.buf.pop(mut items)
+    if std.perf.heap_allocs() != before_pop || items.len() != 2 { return 1 }
+    std.buf.truncate(mut items, (0u64).black_box())
+    if items.len() != 0 || std.perf.heap_allocs() != before_pop { return 2 }
+    if sum(copied) != 6 || sum(popped) != 6 { return 3 }
+    90
+}

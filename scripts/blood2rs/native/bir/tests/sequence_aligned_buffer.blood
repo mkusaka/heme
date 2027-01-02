@@ -1,0 +1,44 @@
+namespace probe;
+
+@derive(Copy) @align(128)
+struct Wide { word: u64 }
+
+const ORIGINAL: buf<Wide> = std.buf.filled<Wide>(3, Wide { word: 9 })
+
+@inline(never)
+fn slice_len(items: [Wide]) -> u64 { items.len() }
+
+@inline(never)
+fn zero_window(items: buf<Wide>, end: u64) -> u64 {
+    slice_len(std.buf.slice(items, end, end))
+}
+
+@inline(never)
+fn replace(mut window: [Wide]) {
+    window[0] = Wide { word: 17 }
+}
+
+@inline(never)
+fn update(mut items: buf<Wide>, at: u64) {
+    replace(mut items.slice_mut(at, at + 1))
+}
+
+pub fn main() -> u8 {
+    if std.mem.align_of<Wide>() != 128 || std.mem.size_of<Wide>() != 128 { return 1 }
+    let empty = std.buf.new<Wide>()
+    let zero = (0u64).black_box()
+    let before_empty = std.perf.heap_allocs()
+    if zero_window(empty, zero) != 0 || std.perf.heap_allocs() != before_empty { return 2 }
+
+    let items = ORIGINAL
+    let before = std.perf.heap_allocs()
+    update(mut items, (1u64).black_box())
+    if std.perf.heap_allocs() != before + 1 || items[1].word != 17 || ORIGINAL[1].word != 9 { return 3 }
+    std.buf.reserve(mut items, (64u64).black_box())
+    if items.len() != 3 || items[0].word != 9 || items[1].word != 17 || items[2].word != 9 { return 4 }
+    let before_push = std.perf.heap_allocs()
+    std.buf.push(mut items, Wide { word: 23 })
+    if items.len() != 4 || items[3].word != 23 || std.perf.heap_allocs() != before_push { return 5 }
+    if zero_window(items, (4u64).black_box()) != 0 { return 6 }
+    92
+}

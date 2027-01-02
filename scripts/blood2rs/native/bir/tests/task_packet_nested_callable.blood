@@ -1,0 +1,22 @@
+namespace probe;
+
+struct Nested { callback: fn(u8) -> u8, bias: u64 }
+
+@inline(never)
+fn twice(value: u8) -> u8 { value * 2u8 }
+
+@inline(never)
+fn read(value: Nested) -> u8 {
+    let callback = value.callback
+    callback(value.bias.to_u8())
+}
+
+@inline(never)
+fn run(f: || -> ()) { f() }
+
+pub fn main() -> u8 {
+    let data = Nested { callback: twice, bias: (39u64).black_box() }
+    let total = 0u8
+    run(|| -> () { total = read(data) })
+    total
+}

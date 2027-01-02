@@ -11,21 +11,17 @@ priv fn rust_bir_switch_pattern(scalar: compiler.BirScalar, bits: u64, site: str
     "$text${compiler.scalar_spelling(scalar)}"
 }
 
-priv fn rust_bir_switch_target(target: u32, dispatch: bool) -> str {
-    if dispatch { "$target" } else { "break 'bb$target" }
-}
-
-priv fn rust_bir_switch_term(mut out: str, discr: u32, scalar: compiler.BirScalar, cases: Vec<compiler.BirSwitchCase>, default_bb: u32, site: str, dispatch: bool) fails { HostRefusal } {
+priv fn rust_bir_switch_term(mut out: str, discr: str, scalar: compiler.BirScalar, cases: Vec<compiler.BirSwitchCase>, default_bb: u32, site: str, edges: RustBirFrameEdge) fails { HostRefusal } {
     if !compiler.is_int(scalar) { fail HostRefusal { text: "$site: BIR switch discriminant is not an integer" } }
     // The original BIR verifier requires unique canonical keys and a matching discriminator type.
-    let assign = if dispatch { "bb = " } else { "" }
-    out.push("            ${assign}match ${rust_bir_reg(discr)} {\n")
+    let assign = if edges.dispatch { "bb = " } else { "" }
+    out.push("            ${assign}match $discr {\n")
     for c in cases {
         let pattern = rust_bir_switch_pattern(scalar, c.case, site)?
-        let target = rust_bir_switch_target(c.block, dispatch)
+        let target = rust_bir_frame_target(c.block, edges)
         out.push("                $pattern => $target,\n")
     }
-    let default_target = rust_bir_switch_target(default_bb, dispatch)
+    let default_target = rust_bir_frame_target(default_bb, edges)
     out.push("                _ => $default_target,\n            };\n")
 }
 

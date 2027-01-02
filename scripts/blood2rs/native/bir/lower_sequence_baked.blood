@@ -50,6 +50,7 @@ priv fn rust_bir_baked_buf_get(mut work: RustBirWork, prog: blood.query.ClosedBu
             fresh
         }
     }
+    if baked.sequence_cells { rust_bir_refuse_baked_sequence_cells(c.site)? }
     let guard = if bounds is .Proved { "" } else { rust_bir_index_guard(rust_bir_bounds_message(c), "idx", "${len}u64") }
     let load = rust_bir_read_address("base.project::<B2T$ty>($off).read().data.element(idx as usize)", c.types[dst_ty.to_u64()])
     let retain = rust_bir_sequence_element_glue(mut work, prog, c, dst_ty, "temp.ptr()", .Retain)?

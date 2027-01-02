@@ -1,0 +1,3 @@
+rejected live_view:
+cannot mutate or move `items` while view `copied` borrows it
+src/probe.blood:29:18
