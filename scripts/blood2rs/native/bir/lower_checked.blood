@@ -151,10 +151,17 @@ priv fn rust_bir_emit_fn(mut out: str, mut work: RustBirWork, prog: blood.query.
     rust_bir_failure_frame(mut out, mut work, prog, f, u, layout)?
     if counted { rust_bir_step_enter(mut out, f) }
     rust_bir_allocation_enter(mut out, deadlines)
-    let dispatch = rust_bir_frame_shell(mut out, f)
+    let order = rust_bir_frame_order(f)
+    let dispatch = order.len() == 0u64
+    let many = f.blocks.len() > 1u64
+    let reorder = !dispatch && many
+    rust_bir_frame_shell(mut out, dispatch)
+    let prefix = if reorder { std.mem.take(mut out) } else { "" }
+    let bodies: Vec<str> = []
+    // Lower in original checked position order even when Rust presents the blocks in a different order.
     for bi in 0..f.blocks.len() {
         let b = f.blocks[bi]
-        rust_bir_frame_block(mut out, b, dispatch)
+        rust_bir_frame_block(mut out, b, dispatch, many)
         rust_bir_header_block_entry(mut out, mut work, prog, frame, bi)?
         for i in 0..b.insts.len() {
             let inst = b.insts[i]
@@ -166,9 +173,9 @@ priv fn rust_bir_emit_fn(mut out: str, mut work: RustBirWork, prog: blood.query.
         }
         if counted { rust_bir_step_term(mut out, u, b.term) }
         match b.term {
-            .Jump { target } => out.push("            bb = $target;\n")
-            .Branch { cond, then_bb, else_bb } => out.push("            bb = if ${rust_bir_reg(cond)} { $then_bb } else { $else_bb };\n")
-            .Switch { discr, discr_ty, cases, default_bb } => rust_bir_switch_term(mut out, discr, discr_ty, cases, default_bb, site)?
+            .Jump { target } => rust_bir_frame_jump(mut out, target, dispatch)
+            .Branch { cond, then_bb, else_bb } => rust_bir_frame_branch(mut out, cond, then_bb, else_bb, dispatch)
+            .Switch { discr, discr_ty, cases, default_bb } => rust_bir_switch_term(mut out, discr, discr_ty, cases, default_bb, site, dispatch)?
             .Return { value, origin } => {
                 let ctx = RustBirPlaceCtx { f, types, site: rust_bir_site(u, origin), u, origin, layout }
                 out.push("            let result = ${rust_bir_reg(value)};\n")
@@ -179,7 +186,12 @@ priv fn rust_bir_emit_fn(mut out: str, mut work: RustBirWork, prog: blood.query.
             .Trap { kind, origin } => rust_bir_trap_term(mut out, u, origin, kind)
             .Interrupt { origin } => fail HostRefusal { text: "${rust_bir_site(u, origin)}: BIR interrupt has no Rust rule" }
         }
-        rust_bir_frame_block_end(mut out, dispatch)
+        rust_bir_frame_block_end(mut out, dispatch, many)
+        if reorder { bodies.push(std.mem.take(mut out)) }
+    }
+    if reorder {
+        out = move prefix
+        rust_bir_frame_link(mut out, order, bodies)
     }
     rust_bir_frame_shell_end(mut out, dispatch)
     rust_bir_emit_c_export(mut out, mut work, name, u, f, prog.target)?
