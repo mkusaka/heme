@@ -43,17 +43,19 @@ priv fn rust_bir_quotient_scopes(order: Vec<u64>, pred: Vec<Vec<u64>>, regions: 
 
 priv fn rust_bir_whole_quotient(f: compiler.BirFunction, regions: RustBirRegions) -> RustBirFramePlan {
     let n = f.blocks.len()
-    if n <= RUST_BIR_FORWARD_LIMIT || n > RUST_BIR_WHOLE_BLOCK_LIMIT || regions.groups.len() == 0u64 { return RustBirFramePlan {} }
+    if n <= RUST_BIR_FORWARD_LIMIT || n > RUST_BIR_WHOLE_BLOCK_LIMIT { return RustBirFramePlan {} }
+    let uncontracted = regions.groups.len() == 0u64
+    if uncontracted && (n <= RUST_BIR_DAG_LIMIT || n > RUST_BIR_WIDE_DAG_LIMIT) { return RustBirFramePlan {} }
     // Preserve the tighter lexical depth budget for medium-sized frames.
     let depth_limit = if n <= RUST_BIR_DAG_LIMIT { RUST_BIR_FRAME_LABEL_LIMIT } else { RUST_BIR_WHOLE_DEPTH_LIMIT }
     let reps: Vec<u64> = []
     let vertices = 0u64
     for b in 0..n {
-        let rep = rust_bir_quotient_representative(regions, b)
+        let rep = if uncontracted { b } else { rust_bir_quotient_representative(regions, b) }
         if rep == b { vertices += 1u64 }
         reps.push(rep)
     }
-    if vertices > RUST_BIR_WHOLE_VERTEX_LIMIT || reps[0] != 0u64 { return RustBirFramePlan {} }
+    if (!uncontracted && vertices > RUST_BIR_WHOLE_VERTEX_LIMIT) || reps[0] != 0u64 { return RustBirFramePlan {} }
     let pred = Vec.filled<Vec<u64>>(n, [])
     let succ = Vec.filled<Vec<u64>>(n, [])
     let indegree = Vec.filled(n, 0u32)
@@ -77,6 +79,10 @@ priv fn rust_bir_whole_quotient(f: compiler.BirFunction, regions: RustBirRegions
         }
     }
     if indegree[0] != 0u32 { return RustBirFramePlan {} }
+    if uncontracted {
+        let order = rust_bir_acyclic_ready_order(succ, mut indegree)
+        return rust_bir_acyclic_scopes(order, pred, vertices)
+    }
     let order: Vec<u64> = [0u64]
     let i = 0u64
     while i < order.len() {
