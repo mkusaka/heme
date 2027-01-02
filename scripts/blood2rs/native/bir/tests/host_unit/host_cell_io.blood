@@ -1,0 +1,18 @@
+namespace std.host_probe;
+
+priv struct Pair { first: u64, second: u32 }
+
+priv fn alloc(n: u64) -> u64 = @intrinsic("rt_alloc");
+priv fn free(addr: u64) = @intrinsic("rt_free");
+priv fn view_pair(addr: u64) -> view Pair = @intrinsic("cell_load_at");
+
+pub fn probe() -> u8 {
+    let addr = alloc(16u64)
+    if addr == 0u64 { return 1u8 }
+    std.rt.cell_store_at<Pair>(addr, Pair { first: 41u64, second: 7u32 })
+    let seen = view_pair(addr).second
+    let pair = std.rt.cell_load_at<Pair>(addr)
+    let unchanged = std.rt.cell_load_at<u64>(addr)
+    free(addr)
+    if seen == 7u32 && pair.first == 41u64 && unchanged == 41u64 { 39u8 } else { 2u8 }
+}

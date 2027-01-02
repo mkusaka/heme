@@ -1,0 +1,13 @@
+namespace probe;
+
+@repr(C, u8)
+priv enum Choice { Empty, Data { x: u8, y: u32 } }
+
+@repr(C, union)
+priv struct Overlay { word: u64, choice: Choice }
+
+pub fn main() -> u8 {
+    let data = Overlay { choice: Choice.Data { x: 3u8, y: 7u32 } }
+    let empty = Overlay { choice: Choice.Empty }
+    if data.word == 0x0000000300000001u64 && empty.word == 0u64 { 44u8 } else { 1u8 }
+}

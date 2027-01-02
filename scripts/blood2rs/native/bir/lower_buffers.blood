@@ -1,22 +1,36 @@
 /// Buffer header operations. Element drops and copy-on-write are never erased.
 namespace blood.drive;
 
-priv fn rust_bir_buf_place(ctx: RustBirPlaceCtx, place: compiler.BirPlace, read: bool) -> (str, u32) fails { HostRefusal } {
-    let (ptr, ty) = if read { rust_bir_read_place(ctx, place)? } else { rust_bir_place(ctx, place)? }
-    if read {
-        // Read operations may see a thin view of a buffer without a leading Deref.
-        while ctx.types[ty.to_u64()] is .View { elem } && !rust_bir_wide_view(ctx.types, elem) {
-            ptr.push(".read()")
-            ty = elem
-        }
+/// Read operations may see a thin view without a leading Deref projection.
+priv fn rust_bir_read_sequence_place(ctx: RustBirPlaceCtx, place: compiler.BirPlace) -> (str, u32) fails { HostRefusal } {
+    let (ptr, ty) = rust_bir_read_place(ctx, place)?
+    while ctx.types[ty.to_u64()] is .View { elem } && !rust_bir_wide_view(ctx.types, elem) {
+        ptr.push(".read()")
+        ty = elem
     }
+    (ptr, ty)
+}
+
+priv fn rust_bir_buffer_place_element(ctx: RustBirPlaceCtx, ty: u32) -> u32 fails { HostRefusal } {
     let .Buf { elem } = ctx.types[ty.to_u64()] else { fail HostRefusal { text: "${ctx.site}: BIR operation requires a buffer place" } }
-    (ptr, elem)
+    elem
+}
+
+priv fn rust_bir_read_buffer_place(ctx: RustBirPlaceCtx, place: compiler.BirPlace) -> (str, u32) fails { HostRefusal } {
+    let (ptr, ty) = rust_bir_read_sequence_place(ctx, place)?
+    (ptr, rust_bir_buffer_place_element(ctx, ty)?)
+}
+
+/// Resolve COW only for buffers traversed by the place. The caller handles
+/// whether and when to detach the final buffer for the actual operation.
+priv fn rust_bir_mut_buffer_place(mut work: RustBirWork, prog: blood.query.ClosedBundle, ctx: RustBirPlaceCtx, place: compiler.BirPlace) -> (str, u32) fails { HostRefusal } {
+    let (ptr, ty) = rust_bir_mut_place(mut work, prog, ctx, place)?
+    (ptr, rust_bir_buffer_place_element(ctx, ty)?)
 }
 
 priv fn rust_bir_buf_read(ctx: RustBirPlaceCtx, source: compiler.BirBufRead) -> (str, u32) fails { HostRefusal } {
     match source {
-        .Place { place } => rust_bir_buf_place(ctx, place, true)?
+        .Place { place } => rust_bir_read_buffer_place(ctx, place)?
         .Const => fail HostRefusal { text: "${ctx.site}: BIR constant buffer read requires a relocated static buffer" }
     }
 }
@@ -41,32 +55,25 @@ priv fn rust_bir_buf_get(ctx: RustBirPlaceCtx, source: compiler.BirBufRead, inde
     let (ptr, elem) = rust_bir_buf_read(ctx, source)?
     rust_bir_plain(ctx, elem, "buffer element load")?
     let guard = if bounds is .Proved { "" } else { rust_bir_index_guard(rust_bir_bounds_message(ctx), "idx", "header.len") }
-    "{ let header = $ptr.read(); let idx = ${rust_bir_reg(index)}; $guard header.data.element(idx as usize).read() }"
+    let value = rust_bir_read_address("header.data.element(idx as usize)", ctx.types[elem.to_u64()])
+    "{ let header = $ptr.read(); let idx = ${rust_bir_reg(index)}; $guard $value }"
 }
 
-priv fn rust_bir_buf_pop(ctx: RustBirPlaceCtx, place: compiler.BirPlace, bounds: compiler.Bounds) -> str fails { HostRefusal } {
-    let (ptr, elem) = rust_bir_buf_place(ctx, place, false)?
+priv fn rust_bir_buf_pop(ctx: RustBirPlaceCtx, ptr: str, elem: u32, bounds: compiler.Bounds) -> str fails { HostRefusal } {
     rust_bir_plain(ctx, elem, "buffer pop")?
     let guard = if bounds is .Proved { "" } else { rust_bir_index_guard(rust_bir_bounds_message(ctx), "0u64", "header.len") }
-    "{ let home = $ptr; let header = home.read(); $guard let len = header.len - 1; let last = header.data.element(len as usize).read(); home.set_len(len); last }"
+    let value = rust_bir_read_address("header.data.element(len as usize)", ctx.types[elem.to_u64()])
+    "{ let home = $ptr; let header = home.read(); $guard let len = header.len - 1; let last = $value; home.set_len(len); last }"
 }
 
-priv fn rust_bir_buf_truncate(ctx: RustBirPlaceCtx, place: compiler.BirPlace, len: u32) -> str fails { HostRefusal } {
-    let (ptr, elem) = rust_bir_buf_place(ctx, place, false)?
+priv fn rust_bir_buf_truncate(ctx: RustBirPlaceCtx, ptr: str, elem: u32, len: u32) -> str fails { HostRefusal } {
     rust_bir_plain(ctx, elem, "buffer truncate")?
     "{ let home = $ptr; let len = ${rust_bir_reg(len)}; if len < home.read().len { home.set_len(len); } }"
 }
 
 /// A slice borrow of a fixed array or immutable buffer. `empty` is the shared
 /// sentinel for the compiler's element alignment, including over-aligned types.
-priv fn rust_bir_buf_slice(ctx: RustBirPlaceCtx, place: compiler.BirPlace, elem_rust: str, empty: str, start: u32, end: u32, writable: bool, bounds: compiler.Bounds) -> str fails { HostRefusal } {
-    let (ptr, ty) = if writable { rust_bir_place(ctx, place)? } else { rust_bir_read_place(ctx, place)? }
-    if !writable {
-        while ctx.types[ty.to_u64()] is .View { elem } && !rust_bir_wide_view(ctx.types, elem) {
-            ptr.push(".read()")
-            ty = elem
-        }
-    }
+priv fn rust_bir_buf_slice(ctx: RustBirPlaceCtx, ptr: str, ty: u32, elem_rust: str, empty: str, start: u32, end: u32, writable: bool, bounds: compiler.Bounds) -> str fails { HostRefusal } {
     let setup = match ctx.types[ty.to_u64()] {
         .Array { len, .. } => {
             let data = if len == 0 { empty.clone() } else { "base.project::<$elem_rust>(0)" }
@@ -82,8 +89,7 @@ priv fn rust_bir_buf_slice(ctx: RustBirPlaceCtx, place: compiler.BirPlace, elem_
     "{ $setup let lo = ${rust_bir_reg(start)}; let hi = ${rust_bir_reg(end)}; $guard seq.sub(lo, hi) }"
 }
 
-priv fn rust_bir_buf_drop_from(ctx: RustBirPlaceCtx, place: compiler.BirPlace) -> str fails { HostRefusal } {
-    let (ptr, elem) = rust_bir_buf_place(ctx, place, false)?
+priv fn rust_bir_buf_drop_from(ctx: RustBirPlaceCtx, ptr: str, elem: u32) -> str fails { HostRefusal } {
     rust_bir_plain(ctx, elem, "buffer tail drop")?
     // A static block was not consumed by the preceding element takes. Allocated
     // blocks become logically empty here so the later owner drop frees only storage.

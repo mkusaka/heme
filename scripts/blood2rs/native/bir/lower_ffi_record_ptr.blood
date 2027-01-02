@@ -1,15 +1,15 @@
 /// The C record-pointer ABI lends checked physical storage rather than restaging it.
 namespace blood.drive;
 
-priv fn rust_bir_c_struct_pointee(mut data: RustBirLayouts, ctx: RustBirPlaceCtx, target: compiler.LlvmTarget, ty: u32, access: bool) fails { HostRefusal } {
+priv fn rust_bir_c_struct_pointee(mut data: RustBirLayouts, ctx: RustBirPlaceCtx, target: compiler.LlvmTarget, ty: u32, access: bool, i: u64, nullable: bool) -> str fails { HostRefusal } {
     let site = ctx.site
     let m = data.tables.module
     if compiler.c_record_def(m, ty) is .None { fail HostRefusal { text: "$site: C record pointer has no checked nominal pointee" } }
     try { compiler.check_c_layout_target_int(m, target, ty)? } catch { e => fail HostRefusal { text: "$site: ${e.reason}" } }
-    if !access { return }
+    if !access { return "" }
     if compiler.is_string_pool_ty(m, ty) { fail HostRefusal { text: "$site: writable C string pool needs post-call UTF-8 validation" } }
-    if compiler.has_foreign_tags(m, mut data.memo, ty, 0) || compiler.ty_contains_union(m, data.memo, ty, 0) || compiler.ty_may_have_padding(m, mut data.memo, ty, 0) {
-        fail HostRefusal { text: "$site: writable C record requires post-call tag validation or union freeze" }
+    if compiler.ty_contains_union(m, data.memo, ty, 0) || compiler.ty_may_have_padding(m, mut data.memo, ty, 0) {
+        fail HostRefusal { text: "$site: writable C record may require union freeze" }
     }
     if data.own[ty.to_u64()] {
         let sink = if compiler.target_ptr_width(target) is .B64 && m.types[ty.to_u64()] is .Struct { def } && compiler.struct_at(m, def) is .Some(row) {
@@ -20,23 +20,28 @@ priv fn rust_bir_c_struct_pointee(mut data: RustBirLayouts, ctx: RustBirPlaceCtx
         } else { false }
         if !sink { fail HostRefusal { text: "$site: writable C record requires a checked out-sink layout" } }
     }
+    let trap = rust_bir_trap(ctx.u, ctx.origin, .AssertionFailed)
+    let check = rust_bir_c_foreign_tags(mut data, ty, "tag_record", 0, trap, site)?
+    if check.len() == 0 { return "" }
+    let validation = "let tag_record = rt::P::<u8>::from_raw(c_ptr_$i.cast::<u8>()); $check"
+    if nullable { "if !c_ptr_$i.is_null() { $validation }\n" } else { "{ $validation }\n" }
 }
 
-priv fn rust_bir_c_struct_pointer(mut data: RustBirLayouts, ctx: RustBirPlaceCtx, target: compiler.LlvmTarget, ptr: str, local: u32, writable: bool, nullable: bool, abi: str) -> str fails { HostRefusal } {
+priv fn rust_bir_c_struct_pointer(mut data: RustBirLayouts, ctx: RustBirPlaceCtx, target: compiler.LlvmTarget, ptr: str, local: u32, writable: bool, nullable: bool, abi: str, i: u64) -> (str, str) fails { HostRefusal } {
     let site = ctx.site
     let ty = rust_bir_global_type(data, ctx.u.row, local)
     if !nullable {
-        rust_bir_c_struct_pointee(mut data, ctx, target, ty, writable)?
-        return "$ptr.as_raw() as $abi"
+        let check = rust_bir_c_struct_pointee(mut data, ctx, target, ty, writable, i, false)?
+        return ("$ptr.as_raw() as $abi", check)
     }
     let (item, off, scalar) = rust_bir_c_tagged_payload(mut data, ty, "record pointer", site)?
-    rust_bir_c_struct_pointee(mut data, ctx, target, item, writable)?
+    let check = rust_bir_c_struct_pointee(mut data, ctx, target, item, writable, i, true)?
     let tag = compiler.scalar_spelling(scalar)
     let null = if writable { "core::ptr::null_mut()" } else { "core::ptr::null()" }
-    "{ let base = $ptr; if base.project::<$tag>(0).read() == 0 { $null } else { base.project::<u8>($off).as_raw() as $abi } }"
+    ("{ let base = $ptr; if base.project::<$tag>(0).read() == 0 { $null } else { base.project::<u8>($off).as_raw() as $abi } }", check)
 }
 
-priv fn rust_bir_c_struct_ptr_param(mut setup: str, mut decl: str, mut values: str, mut work: RustBirWork, ctx: RustBirPlaceCtx, target: compiler.LlvmTarget, cp: compiler.CParam, arg: compiler.BirCallArg, i: u64, fixed: bool) -> bool fails { HostRefusal } {
+priv fn rust_bir_c_struct_ptr_param(mut setup: str, mut decl: str, mut values: str, mut validates: str, mut work: RustBirWork, ctx: RustBirPlaceCtx, target: compiler.LlvmTarget, cp: compiler.CParam, arg: compiler.BirCallArg, i: u64, fixed: bool) -> bool fails { HostRefusal } {
     let .StructPtr { writable, nullable } = cp else { return false }
     let site = ctx.site
     let .ByPlace { place, convention } = arg else { fail HostRefusal { text: "$site: C record pointer requires a checked place" } }
@@ -49,9 +54,10 @@ priv fn rust_bir_c_struct_ptr_param(mut setup: str, mut decl: str, mut values: s
     let (ptr, ty) = rust_bir_place(ctx, place)?
     let abi = if writable { "*mut core::ffi::c_void" } else { "*const core::ffi::c_void" }
     let data = std.mem.take(mut work.physical) ?? fail HostRefusal { text: "$site: C record pointer requires checked physical layouts" }
-    let result = try rust_bir_c_struct_pointer(mut data, ctx, target, ptr, ty, writable, nullable, abi)
+    let result = try rust_bir_c_struct_pointer(mut data, ctx, target, ptr, ty, writable, nullable, abi, i)
     work.physical = .Some(move data)
-    let value = match move result { .Ok(value) => move value, .Err(why) => fail why }
+    let (value, check) = match move result { .Ok(pair) => move pair, .Err(why) => fail why }
+    validates.push(check)
     setup.push("let c_ptr_$i = $value;\n")
     if fixed { decl.push("a$i:$abi,") }
     values.push("c_ptr_$i,")

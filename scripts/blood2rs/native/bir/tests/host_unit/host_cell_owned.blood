@@ -1,0 +1,14 @@
+namespace std.host_probe;
+
+priv fn alloc(n: u64) -> u64 = @intrinsic("rt_alloc");
+priv fn free(addr: u64) = @intrinsic("rt_free");
+
+pub fn probe() -> u8 {
+    let addr = alloc(32u64)
+    if addr == 0u64 { return 1u8 }
+    std.rt.cell_store_at<str>(addr, "a static string longer than an inline header")
+    let value = std.rt.cell_load_at<str>(addr)
+    let cleared = std.rt.cell_load_at<u64>(addr)
+    free(addr)
+    if value.len() == 44u64 && cleared == 0u64 { 41u8 } else { 2u8 }
+}

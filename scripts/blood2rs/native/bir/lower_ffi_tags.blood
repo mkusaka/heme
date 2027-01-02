@@ -1,0 +1,59 @@
+/// Inspect foreign tags through unsigned storage before Rust reads any typed bool or enum payload.
+namespace blood.drive;
+
+priv fn rust_bir_c_foreign_tags(mut data: RustBirLayouts, ty: u32, ptr: str, depth: u64, trap: str, site: str) -> str fails { HostRefusal } {
+    let m = data.tables.module
+    if !compiler.has_foreign_tags(m, mut data.memo, ty, depth) { return "" }
+    let code = ""
+    match m.types[ty.to_u64()] {
+        .Bool => return "if $ptr.project::<u8>(0).read() > 1u8 { $trap; }\n"
+        .Array { elem, len } => {
+            let stride = compiler.type_layout(m, mut data.memo, elem) ?? fail HostRefusal { text: "$site: C tag validation lacks array element stride" }
+            let check = rust_bir_c_foreign_tags(mut data, elem, "tag_item", depth + 1, trap, site)?
+            return "for tag_i in 0..${len}usize { let tag_item = $ptr.project::<u8>(tag_i * ${stride.size}usize); $check }\n"
+        }
+        .Struct { def } => {
+            let row = compiler.struct_at(m, def) ?? fail HostRefusal { text: "$site: C tag validation lacks the struct layout" }
+            let fields = m.structs[row.to_u64()].fields
+            for i in 0..fields.len() {
+                let field = fields[i].ty
+                if !compiler.has_foreign_tags(m, mut data.memo, field, depth + 1) { continue }
+                let off = compiler.rust_bir_field_offset(m, mut data.memo, ty, i) ?? fail HostRefusal { text: "$site: C tag validation lacks struct field offset $i" }
+                let snippet = rust_bir_c_foreign_tags(mut data, field, "tag_field", depth + 1, trap, site)?
+                code.push("{ let tag_field = $ptr.project::<u8>($off); $snippet }\n")
+            }
+        }
+        .Enum { def } => {
+            let row = compiler.enum_at(m, def) ?? fail HostRefusal { text: "$site: C tag validation lacks the enum layout" }
+            let layout = compiler.enum_layout(m, mut data.memo, def) ?? fail HostRefusal { text: "$site: C tag validation lacks the enum encoding" }
+            if layout.encoding is .Uninhabited { return "$trap;\n" }
+            if !(layout.encoding is .Tagged | .Fieldless) { fail HostRefusal { text: "$site: C tag validation needs an explicit enum tag" } }
+            let variants = m.enums[row.to_u64()].variants
+            let width = compiler.bit_width(layout.tag)
+            code.push("{ let c_tag = $ptr.project::<u$width>(0).read() as u64; if c_tag >= ${variants.len()}u64 { $trap; }\n")
+            if layout.encoding is .Tagged {
+                for v in 0..variants.len() {
+                    let fields = variants[v].fields
+                    let checked = ""
+                    for i in 0..fields.len() {
+                        let field = fields[i].ty
+                        if !compiler.has_foreign_tags(m, mut data.memo, field, depth + 1) { continue }
+                        let off = compiler.rust_bir_variant_field_offset(m, mut data.memo, ty, v.to_u32(), i) ?? fail HostRefusal { text: "$site: C tag validation lacks variant $v field offset $i" }
+                        let snippet = rust_bir_c_foreign_tags(mut data, field, "tag_field", depth + 1, trap, site)?
+                        checked.push("{ let tag_field = $ptr.project::<u8>($off); $snippet }\n")
+                    }
+                    if checked.len() != 0 { code.push("if c_tag == ${v}u64 { $checked }\n") }
+                }
+            }
+            code.push("}\n")
+        }
+        _ => fail HostRefusal { text: "$site: C tag validation has a contradictory foreign-tag type" }
+    }
+    code
+}
+
+priv fn rust_bir_c_slice_tags(mut data: RustBirLayouts, ty: u32, i: u64, trap: str, site: str) -> str fails { HostRefusal } {
+    let check = rust_bir_c_foreign_tags(mut data, ty, "tag_item", 0, trap, site)?
+    if check.len() == 0 { return "" }
+    "for tag_i in 0..c_slice_$i.len { let tag_item = c_slice_$i.data.element(tag_i as usize); $check }\n"
+}

@@ -14,9 +14,9 @@ pub fn rust_bir_budget_cones(prog: blood.query.ClosedBundle, frames: [compiler.B
     let uncounted = emit_uncounted_own_bases(prog)
     let nom_owns = blood.link.nominal_owns_buf_map(prog.nominals)
     let nom_im = blood.link.nominal_interior_mut_set(prog.nominals)
-    // Conservatively omit the native writer's static-text shortcuts. A baked
-    // literal that cannot be classified here may still charge the Rust backend.
-    let static_text = Set.new<blood.link.UnitId>()
+    // Use the native proof for baked static text; an extra deadline is
+    // observable by a body that reads the runtime state even if it cannot charge.
+    let static_text = emit_static_text_consts(prog)
     let edges = Map.with_capacity<blood.link.UnitId, blood.link.UnitEdges>(frames.len)
     let seeds = Map.with_capacity<blood.link.UnitId, blood.link.UnitConeSeeds>(frames.len)
     for i in 0..frames.len {

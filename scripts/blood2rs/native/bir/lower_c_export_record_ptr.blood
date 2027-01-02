@@ -1,0 +1,20 @@
+/// A read-only C record entry borrows the original pointee after boundary checks.
+namespace blood.drive;
+
+priv fn rust_bir_c_export_read_record(mut data: RustBirLayouts, target: compiler.LlvmTarget, ty: u32, def: u32, i: u64, u: RustBirUnit, site: str) -> (str, str) fails { HostRefusal } {
+    let m = data.tables.module
+    if compiler.c_record_def(m, ty) != .Some(def) {
+        fail HostRefusal { text: "$site: C export record pointer has a contradictory pointee type" }
+    }
+    try { compiler.check_c_layout_target_int(m, target, ty)? } catch { e => fail HostRefusal { text: "$site: ${e.reason}" } }
+    if data.own[ty.to_u64()] || compiler.has_interior_mut(m, data.memo, ty) {
+        fail HostRefusal { text: "$site: C export record pointer requires ownership or writable-region checks" }
+    }
+    if compiler.ty_contains_union(m, data.memo, ty, 0) || compiler.ty_may_have_padding(m, mut data.memo, ty, 0) {
+        fail HostRefusal { text: "$site: C export record pointer requires union or padding freeze" }
+    }
+    let trap = rust_bir_c_export_trap(u)
+    let ptr = "c_record_$i"
+    let check = rust_bir_c_foreign_tags(mut data, ty, ptr, 0, trap, site)?
+    ("if a$i.is_null() { $trap; }\nlet $ptr = rt::P::<B2T$ty>::from_raw(a$i.cast::<B2T$ty>().cast_mut());\n$check", ptr)
+}

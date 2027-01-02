@@ -1,0 +1,52 @@
+/// Native TLS scheduling for recursive enums that do not have a specialized drain.
+namespace blood.drive;
+
+priv fn rust_bir_drop_queued_cell(prog: blood.query.ClosedBundle, mut work: RustBirWork,
+    mut data: RustBirLayouts, ty: u32, def: u32, e: compiler.BirEnumDef, site: str, mut active: Set<u32>,
+) -> str fails { HostRefusal } {
+    rust_bir_require_cell_allocator(work.index.target, site)?
+    let m = data.tables.module
+    let (_, layout) = rust_bir_enum_layout(mut data, ty, site)?
+    if !(layout.encoding is .Tagged) && !compiler.is_cell_niche(m, data.memo, def, layout) {
+        fail HostRefusal { text: "$site: missing BIR recursive cell tag transport" }
+    }
+    let tag = rust_bir_drop_tag(layout, e, site)?
+    let disposers = ""
+    let arms = ""
+    for v in 0..e.variants.len() {
+        let fields = e.variants[v].fields
+        if !compiler.is_cell(e, m, v.to_u32()) {
+            let kids: Vec<u32> = [field.ty for field in fields]
+            let drop = rust_bir_drop_fields(prog, mut work, mut data, ty, kids, .Some(v.to_u32()), site, .Drop, mut active)?
+            if drop.len() != 0 { arms.push("${v}u64 => { $drop }, ") }
+            continue
+        }
+        let .Some(cell) = rust_bir_cell_variant(m, mut data.memo, def, v.to_u32()) else {
+            fail HostRefusal { text: "$site: missing BIR recursive cell projection" }
+        }
+        let offset = cell.pointer_offset ?? fail HostRefusal { text: "$site: missing BIR recursive cell pointer offset" }
+        let payload = compiler.aggregate_fields(m, mut data.memo, fields) ?? fail HostRefusal { text: "$site: missing BIR recursive cell payload layout" }
+        let body = ""
+        for i in 0..fields.len() {
+            let kid = fields[i].ty
+            if kid.to_u64() >= data.own.len() { fail HostRefusal { text: "$site: missing BIR recursive cell field type $kid" } }
+            if !data.own[kid.to_u64()] { continue }
+            let off = cell.fields[i] ?? fail HostRefusal { text: "$site: missing BIR recursive cell field offset $i" }
+            let ptr = "current.project::<B2T$kid>($off)"
+            if kid == ty {
+                // The dispatcher copies the child address into the native record
+                // before the current disposer releases its containing cell.
+                body.push("drop_enum($ptr); ")
+            } else {
+                body.push(rust_bir_drop_glue(prog, mut work, mut data, kid, ptr, site, .Drop, mut active)?)
+            }
+        }
+        let free = if rust_bir_cell_cache(prog, work.index.target, payload.size, payload.align, site)? {
+            let release = rust_bir_glue_runtime(prog, mut work, "std.rt.buf_free_sized", site)?
+            "let _ = $release(current.expose_address(), ${std.rt.BOX_FREE_16_CAP}u64, ${payload.size}u64);"
+        } else { "rt::memory::dealloc(current.expose_address());" }
+        disposers.push("fn dispose_$v(words: [u64; 3]) { let current = rt::P::<()>::from_address(words[0]); $body $free } ")
+        arms.push("${v}u64 => { let raw = home.project::<rt::P<()>>($offset).read(); if !raw.as_raw().is_null() { rt::recursive_drop::schedule([raw.expose_address(), 0, 0], dispose_$v, rt::recursive_drop::trap_cell_drop_oom); } }, ")
+    }
+    "$disposers fn drop_enum(home: rt::P<B2T$ty>) { match $tag { $arms _ => (), } } drop_enum(home);"
+}

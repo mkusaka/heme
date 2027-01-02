@@ -13,7 +13,16 @@ uint64_t native_slice(const uint8_t *a, size_t na, uint16_t *b, size_t nb, const
     return nb;
 }
 
-uint64_t native_bool_sink(_Bool *output, size_t n) {
-    if (n == 2) output[1] = 1;
+uint64_t native_bool_sink(_Bool *output, size_t n, uint8_t invalid) {
+    if (n == 2) {
+        if (invalid) ((unsigned char *)output)[1] = 2;
+        else output[1] = 1;
+    }
+    return n;
+}
+
+typedef struct { uint8_t one; uint64_t two; } Padded;
+uint64_t native_padded_slice(Padded *output, size_t n) {
+    if (n == 2) output[1].two = 47;
     return n;
 }

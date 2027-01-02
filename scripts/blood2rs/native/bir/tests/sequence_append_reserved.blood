@@ -1,0 +1,17 @@
+namespace probe;
+
+@inline(never)
+fn append(mut text: str, suffix: view str) {
+    std.text.push(mut text, suffix)
+}
+
+pub fn main() -> u8 {
+    let text = std.text.with_capacity(40)
+    append(mut text, "abcdefghijklmnopqrstuvwx")
+    append(mut text, "λ")
+    append(mut text, "")
+    if text != "abcdefghijklmnopqrstuvwxλ" { return 1 }
+    append(mut text, "0123456789012345678901234567890123456789")
+    if text != "abcdefghijklmnopqrstuvwxλ0123456789012345678901234567890123456789" { return 2 }
+    text.len().to_u8()
+}

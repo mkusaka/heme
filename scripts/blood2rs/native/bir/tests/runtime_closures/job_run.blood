@@ -1,0 +1,8 @@
+namespace std.rt;
+
+pub fn bir_job_run_probe() -> u8 {
+    let total = std.u8.black_box(4u8)
+    let (code, env, _) = std.rt.rt_job_parts_fn(|| -> () { total += 7u8 })
+    let trap = std.rt.rt_job_run_uncounted(code, env).to_u8()
+    total + trap
+}

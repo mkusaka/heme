@@ -1,0 +1,7 @@
+/// Reuse the native linker's macOS SDK selection, preserving the resolved path in the receipt.
+namespace blood.drive_core;
+
+pub fn rust_bir_macos_sdk_root() -> Option<str> needs { std.os.Libc } {
+    let sdk = macos_host_sdk_path() ?? return .None
+    darwin_resolve_existing_opt(sdk)
+}

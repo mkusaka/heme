@@ -5,10 +5,12 @@ priv struct RustBirUnit { row: u64, label: str, blame: str, source: Option<compi
 
 priv struct RustBirWork {
     index: RustBirIndex
+    startup: Option<blood.emit.RustBirNativeStartup> = .None
     physical: Option<RustBirLayouts> = .None
     pending: Vec<u64> = []
     seen: Set<u64> = Set.new()
     call_headers: Map<u64, RustBirCallHeader> = Map.new()
+    ffi_marker_emitted: bool = false
     literals: Map<str, u64> = Map.new()
     literal_defs: str = ""
     sites: RustBirSitePool = RustBirSitePool {}
@@ -92,23 +94,21 @@ priv fn rust_bir_type(types: Vec<compiler.BirTypeNode>, ty: u32, site: str) -> s
 }
 
 priv fn rust_bir_emit_inst(mut out: str, mut work: RustBirWork, prog: blood.query.ClosedBundle,
-    f: compiler.BirFunction, u: RustBirUnit, inst: compiler.BirInst,
-    layout: Option<RustBirPlaceLayout>, const_u8: [(u32, u8)], mut orders: compiler.RustBirAtomOrders, at: compiler.InstPosition,
+    ctx: RustBirPlaceCtx, inst: compiler.BirInst, const_u8: [(u32, u8)], cells: RustBirHostCells,
+    mut orders: compiler.RustBirAtomOrders, at: compiler.InstPosition,
 ) fails { HostRefusal } {
-    let site = rust_bir_site(u, inst.origin)
-    let lu = prog.units[u.row].unit
-    let types = lu.unit.types
-    let ctx = RustBirPlaceCtx { f, types, site, u, origin: inst.origin, layout }
+    work.ffi_marker_emitted = false
     // Solved ownership takes precedence over the legacy opcode, as in native codegen.
-    if rust_bir_ownership_inst(mut out, mut work, prog, ctx, inst)? { return }
-    if rust_bir_places_inst(mut out, ctx, inst.op)? { return }
-    if rust_bir_sequences_inst(mut out, mut work, prog, ctx, inst.op)? { return }
+    if rust_bir_ownership_inst(mut out, mut work, prog, ctx, inst, .Some(at))? { return }
+    if rust_bir_linked_places_inst(mut out, mut work, prog, ctx, inst.op)? { return }
+    if rust_bir_sequences_inst(mut out, mut work, prog, ctx, inst.op, .Some(at))? { return }
     if rust_bir_calls_inst(mut out, mut work, prog, ctx, inst.op)? { return }
     if rust_bir_failure_inst(mut out, mut work, prog, ctx, inst, .Some(at))? { return }
     if rust_bir_values_inst(mut out, mut work, prog, ctx, inst)? { return }
-    if rust_bir_ffi_inst(mut out, mut work, prog.target, ctx, inst)? { return }
-    if rust_bir_host_inst(mut out, prog.target, types, f, u, inst, mut orders, at, ctx, const_u8)? { return }
-    fail HostRefusal { text: "$site: unsupported BIR op ${compiler.bir_op_name(inst.op)}" }
+    let start = work.startup
+    if rust_bir_checked_host_inst(mut out, mut work, prog, ctx, inst, mut orders, at, const_u8, cells, false, start)? { return }
+    if rust_bir_ffi_inst(mut out, mut work, prog, ctx, inst)? { return }
+    fail HostRefusal { text: "${ctx.site}: unsupported BIR op ${compiler.bir_op_name(inst.op)}" }
 }
 
 priv fn rust_bir_emit_fn(mut out: str, mut work: RustBirWork, prog: blood.query.ClosedBundle,
@@ -120,9 +120,11 @@ priv fn rust_bir_emit_fn(mut out: str, mut work: RustBirWork, prog: blood.query.
     let f = rust_bir_read_target_fn(lu.unit, prog.target, site)?
     let types = lu.unit.unit.types
     if as_entry { rust_bir_entry_check(prog, f, types, site)? }
-    for gap in rust_bir_fn_gaps(f) { fail HostRefusal { text: "$site: unsupported BIR function: $gap" } }
-    if rust_bir_value_gap(work, lu.id, f) is .Some(gap) { fail HostRefusal { text: "$site: unsupported BIR budget: $gap" } }
-    let (counted, _) = rust_bir_value_budget(work, lu.id)
+    let arena_ready = work.startup is .Some(plan) && plan.arena_capacity != 0u64
+    for gap in rust_bir_fn_gaps(f, arena_ready, rust_bir_native_fork_mode(prog)) { fail HostRefusal { text: "$site: unsupported BIR function: $gap" } }
+    if rust_bir_runtime_budget_gap(prog, work, lu.id, f) is .Some(gap) { fail HostRefusal { text: "$site: unsupported BIR budget: $gap" } }
+    let (counted, allocates) = rust_bir_value_budget(work, lu.id)
+    let deadlines = rust_bir_allocation_deadlines(f, allocates)
     let ret = rust_bir_frame_type(work, u, types, f.return_type, site)?
     let name = rust_bir_name(row, u.label)
     let header = rust_bir_call_header(f)
@@ -143,10 +145,12 @@ priv fn rust_bir_emit_fn(mut out: str, mut work: RustBirWork, prog: blood.query.
     let layout = rust_bir_place_layout(work, row)
     let orders = compiler.RustBirAtomOrders.new()
     let const_u8 = rust_bir_host_state_refs(prog, work.index, lu.unit, f)
+    let cells = rust_bir_frame_host_cells(mut work, prog, u, f)
     let frame = RustBirPlaceCtx { f, types, site, u, origin: .None, layout }
     rust_bir_ownership_frame(mut out, frame)
     rust_bir_failure_frame(mut out, mut work, prog, f, u, layout)?
     if counted { rust_bir_step_enter(mut out, f) }
+    rust_bir_allocation_enter(mut out, deadlines)
     let dispatch = rust_bir_frame_shell(mut out, f)
     for bi in 0..f.blocks.len() {
         let b = f.blocks[bi]
@@ -156,22 +160,19 @@ priv fn rust_bir_emit_fn(mut out: str, mut work: RustBirWork, prog: blood.query.
             let inst = b.insts[i]
             rust_bir_emit_origin_run_note(mut out, u, b.insts, i, inst.origin)
             if counted { rust_bir_step_inst(mut out, u, inst) }
-            rust_bir_emit_inst(mut out, mut work, prog, f, u, inst, layout, const_u8, mut orders, compiler.InstPosition { block: b.id, index: i, origin: inst.origin })?
             let ctx = RustBirPlaceCtx { f, types, site: rust_bir_site(u, inst.origin), u, origin: inst.origin, layout }
+            rust_bir_emit_inst(mut out, mut work, prog, ctx, inst, const_u8, cells, mut orders, compiler.InstPosition { block: b.id, index: i, origin: inst.origin })?
             rust_bir_header_inst_done(mut out, mut work, prog, ctx, bi, i)?
         }
         if counted { rust_bir_step_term(mut out, u, b.term) }
         match b.term {
             .Jump { target } => out.push("            bb = $target;\n")
             .Branch { cond, then_bb, else_bb } => out.push("            bb = if ${rust_bir_reg(cond)} { $then_bb } else { $else_bb };\n")
-            .Switch { discr, discr_ty, cases, default_bb } => {
-                out.push("            bb = match ${rust_bir_reg(discr)} {\n")
-                for c in cases { out.push("                x if x == ${rust_bir_bits(discr_ty, c.case)} => ${c.block},\n") }
-                out.push("                _ => $default_bb,\n            };\n")
-            }
+            .Switch { discr, discr_ty, cases, default_bb } => rust_bir_switch_term(mut out, discr, discr_ty, cases, default_bb, site)?
             .Return { value, origin } => {
                 let ctx = RustBirPlaceCtx { f, types, site: rust_bir_site(u, origin), u, origin, layout }
                 out.push("            let result = ${rust_bir_reg(value)};\n")
+                rust_bir_allocation_leave(mut out, deadlines)
                 rust_bir_header_return(mut out, mut work, prog, ctx, .Some(bi))?
                 out.push("            return result;\n")
             }
@@ -191,13 +192,13 @@ priv fn rust_bir_read_fn(lu: blood.link.LinkUnit, site: str) -> compiler.BirFunc
     f
 }
 
-priv fn rust_bir_fn_gaps(f: compiler.BirFunction) -> Vec<str> {
+priv fn rust_bir_fn_gaps(f: compiler.BirFunction, arena_ready: bool, fork_ready: bool) -> Vec<str> {
     let out: Vec<str> = []
     if rust_bir_failure_gap(f) is .Some(gap) { out.push(move gap) }
-    if f.uses_arena { out.push("arena") }
+    if f.uses_arena && !arena_ready { out.push("arena") }
     if rust_bir_ffi_gap(f) is .Some(gap) { out.push(move gap) }
     if f.target_mask != 255u8 || f.target_features != 0u16 { out.push("target override") }
-    if !(f.fork_role is .Ordinary) { out.push("fork role") }
+    if f.fork_role is .Unknown || (!(f.fork_role is .Ordinary) && !fork_ready) { out.push("fork role") }
     out
 }
 
@@ -226,20 +227,21 @@ priv fn rust_bir_preamble(mut out: str, mut work: RustBirWork) fails { HostRefus
     }
 }
 
-fn rust_bir_program(prog: blood.query.ClosedBundle, sources: Map<blood.link.UnitId, compiler.UnitSource>) -> RustBirResult fails { HostRefusal } {
+fn rust_bir_program(prog: blood.query.ClosedBundle, sources: Map<blood.link.UnitId, compiler.UnitSource>, strict_entry: bool) -> RustBirResult fails { HostRefusal } {
     let .Main { name, entry_unit, .. } = prog.entry else { fail HostRefusal { text: "Rust BIR lowering requires a program entry" } }
     if entry_unit >= prog.units.len() { fail HostRefusal { text: "$name: BIR entry index $entry_unit is out of range" } }
     let out = ""
     let work = rust_bir_begin(prog, sources)?
+    let u = rust_bir_context(prog.units[entry_unit], entry_unit, sources)
+    let site = rust_bir_site(u, .None)
+    if strict_entry { rust_bir_enable_native_entry(mut work, prog, site)? }
     let modules = RustBirModules {}
     rust_bir_enqueue(mut work, entry_unit)
     let body = ""
     let ret = rust_bir_emit_fn(mut body, mut work, prog, sources, entry_unit, true)?
     rust_bir_module_add(mut modules, move body)
     for id in prog.native_roots { rust_bir_enqueue(mut work, rust_bir_c_root_row(prog, id, name)?) }
-    let main_name = rust_bir_name(entry_unit, rust_bir_label(prog.units[entry_unit].unit))
-    let call = "$main_name(${rust_bir_host_caller(work, entry_unit)})"
-    let entry = rust_bir_entry_plan(mut work, prog, call, ret, name)?
+    let entry = rust_bir_plan_checked_entry(mut work, prog, u, ret, site)?
     out.push(entry.attributes)
     rust_bir_preamble(mut out, mut work)?
     let i = 1u64
