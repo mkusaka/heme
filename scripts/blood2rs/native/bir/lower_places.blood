@@ -113,7 +113,7 @@ priv fn rust_bir_place_address(ctx: RustBirPlaceCtx, place: compiler.BirPlace, a
                 ty = elem_ty
             }
             .Field { field_idx, field_ty } | .UnionField { field_idx, field_ty } => {
-                let l = ctx.layout ?? fail HostRefusal { text: "${ctx.site}: missing physical field layout" }
+                let .Some(l) = ctx.layout else { fail HostRefusal { text: "${ctx.site}: missing physical field layout" } }
                 let shape: view RustBirPlaceShape = l.shapes[ty.to_u64()]
                 if field_idx >= shape.fields.len() { fail HostRefusal { text: "${ctx.site}: missing physical field $field_idx" } }
                 let offset = shape.fields[field_idx] ?? fail HostRefusal { text: "${ctx.site}: missing physical field offset $field_idx" }
@@ -121,7 +121,7 @@ priv fn rust_bir_place_address(ctx: RustBirPlaceCtx, place: compiler.BirPlace, a
                 ty = field_ty
             }
             .Variant { variant_idx, field_idx, field_ty } => {
-                let l = ctx.layout ?? fail HostRefusal { text: "${ctx.site}: missing physical variant layout" }
+                let .Some(l) = ctx.layout else { fail HostRefusal { text: "${ctx.site}: missing physical variant layout" } }
                 let result = rust_bir_relocated_place_type(l, field_ty, ctx.site)?
                 let vi = variant_idx.to_u64()
                 let shape = l.shapes[ty.to_u64()]
