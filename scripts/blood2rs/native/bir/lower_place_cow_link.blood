@@ -20,15 +20,17 @@ priv fn rust_bir_resolve_place_cow(mut work: RustBirWork, prog: blood.query.Clos
 /// request detach plans here; solved stores are handled by the owner hook.
 priv fn rust_bir_linked_places_inst(mut out: str, mut work: RustBirWork, prog: blood.query.ClosedBundle, ctx: RustBirPlaceCtx, op: compiler.BirOp) -> bool fails { HostRefusal } {
     let plans: Vec<RustBirPlaceCow> = []
+    let swap_bytes = false
     match op {
         .StorePlace { place, .. } => rust_bir_add_place_cow(mut work, prog, ctx, place, mut plans)?
         .SwapPlaces { a, b } => {
             rust_bir_add_place_cow(mut work, prog, ctx, a, mut plans)?
             rust_bir_add_place_cow(mut work, prog, ctx, b, mut plans)?
+            swap_bytes = rust_bir_sequence_swap_bytes(mut work, ctx, a, b)
         }
         _ => ()
     }
-    rust_bir_places_inst(mut out, ctx, op, plans)?
+    rust_bir_places_inst(mut out, ctx, op, plans, swap_bytes)?
 }
 
 priv fn rust_bir_linked_place_ownership(mut out: str, mut work: RustBirWork, prog: blood.query.ClosedBundle, ctx: RustBirPlaceCtx, op: compiler.OwnershipOp) fails { HostRefusal } {

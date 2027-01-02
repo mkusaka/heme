@@ -1,0 +1,19 @@
+namespace probe;
+
+struct Row {
+    label: str,
+    weights: [u64; 32],
+}
+
+@inline(never)
+fn compare_at(rows: Vec<Row>, i: u64, compare: (Row, Row) -> bool) -> bool {
+    compare(rows[i], rows[0])
+}
+
+pub fn main() -> u8 {
+    let rows: Vec<Row> = Vec.new()
+    rows.push(move Row { label: "a", weights: [0u64; 32] })
+    rows.push(move Row { label: "b", weights: [1u64; 32] })
+    if compare_at(rows, 1, |a: Row, b: Row| -> bool { a.label == b.label }) { return 1 }
+    if compare_at(rows, (2u64).black_box(), |a: Row, b: Row| -> bool { a.label == b.label }) { 2 } else { 3 }
+}

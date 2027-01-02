@@ -151,7 +151,7 @@ priv fn rust_bir_header_inst_done(mut out: str, mut work: RustBirWork, prog: blo
             if info.dead_uses.contains(r) && !own.regs[r.to_u64()].borrowed {
                 fail HostRefusal { text: "${c.site}: BIR managed result aliases an operand due for cleanup" }
             }
-            out.push("            r$r.set_present(true);\n")
+            if work.dead_sequence_read != .Some(r) { out.push("            r$r.set_present(true);\n") }
         }
     }
     if inst.ownership is .Some(.CopyReg { dst, src: .Acquire { reg } }) && dst != reg {

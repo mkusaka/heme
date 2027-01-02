@@ -1,0 +1,32 @@
+namespace probe;
+
+struct Row { label: str, cells: [u64; 77] }
+
+priv fn seed() -> buf<Row> {
+    let rows = std.buf.new<Row>()
+    rows.push(move Row { label: "short", cells: [3u64; 77] })
+    rows.push(move Row { label: "a-label-long-enough-for-shared-static-storage", cells: [7u64; 77] })
+    rows.push(move Row { label: "neighbor", cells: [4u64; 77] })
+    rows
+}
+
+priv const SHARED: buf<Row> = seed()
+
+@budget(max_buffer_copies: 1)
+@inline(never)
+fn exchange(mut rows: buf<Row>, i: u64, j: u64) {
+    std.buf.swap(mut rows, i, j)
+}
+
+pub fn main() -> u8 {
+    let before = std.perf.buffer_copies()
+    let changed = SHARED
+    let original = SHARED
+    if std.perf.buffer_copies() != before { return 5 }
+    exchange(mut changed, (0u64).black_box(), (1u64).black_box())
+    if std.perf.buffer_copies() - before != 1u64 { return 1 }
+    if changed[0].cells[76] != 7u64 || changed[1].label != "short" { return 2 }
+    if original[0].cells[76] != 3u64 || original[1].label != "a-label-long-enough-for-shared-static-storage" { return 3 }
+    if changed[2].label != "neighbor" || original[2].cells[76] != 4u64 { return 4 }
+    114
+}

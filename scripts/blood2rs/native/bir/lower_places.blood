@@ -226,7 +226,7 @@ priv fn rust_bir_plain(ctx: RustBirPlaceCtx, ty: u32, effect: str) fails { HostR
     }
 }
 
-priv fn rust_bir_places_inst(mut out: str, ctx: RustBirPlaceCtx, op: compiler.BirOp, plans: Vec<RustBirPlaceCow> = []) -> bool fails { HostRefusal } {
+priv fn rust_bir_places_inst(mut out: str, ctx: RustBirPlaceCtx, op: compiler.BirOp, plans: Vec<RustBirPlaceCow> = [], swap_bytes: bool = false) -> bool fails { HostRefusal } {
     let site = ctx.site
     let types = ctx.types
     let f = ctx.f
@@ -260,7 +260,7 @@ priv fn rust_bir_places_inst(mut out: str, ctx: RustBirPlaceCtx, op: compiler.Bi
         .SwapPlaces { a, b } => {
             let (left, ty) = rust_bir_place_with_cow(ctx, a, plans)?
             let (right, _) = rust_bir_place_with_cow(ctx, b, plans)?
-            let swap = if types[ty.to_u64()] is .Bool { "swap_bool" } else { "swap" }
+            let swap = if types[ty.to_u64()] is .Bool { "swap_bool" } else if swap_bytes { "swap_bytes" } else { "swap" }
             out.push("            $left.$swap($right);\n")
             return true
         }

@@ -1,0 +1,26 @@
+namespace probe;
+
+struct Row {
+    label: str,
+    weights: [u64; 76],
+    score: u64,
+}
+
+@inline(never)
+fn swap_rows(mut rows: buf<Row>, i: u64, j: u64) {
+    std.buf.swap(mut rows, i, j)
+    std.buf.swap(mut rows, i, i)
+}
+
+pub fn main() -> u8 {
+    let rows = std.buf.new<Row>()
+    let n = (37u64).black_box()
+    std.buf.push(mut rows, move Row { label: "short-$n", weights: [3u64; 76], score: 3 })
+    std.buf.push(mut rows, move Row { label: "a-heap-backed-label-for-entry-$n", weights: [7u64; 76], score: 7 })
+    std.buf.push(mut rows, move Row { label: "neighbor", weights: [4u64; 76], score: 4 })
+    swap_rows(mut rows, (0u64).black_box(), (1u64).black_box())
+    if rows[0].label != "a-heap-backed-label-for-entry-37" || rows[0].weights[75] != 7 { return 1 }
+    if rows[1].label != "short-37" || rows[1].score != 3 { return 2 }
+    if rows[2].label != "neighbor" || rows[2].weights[75] != 4 { return 3 }
+    112
+}

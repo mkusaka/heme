@@ -1,0 +1,16 @@
+namespace probe;
+
+struct Row { cells: [u64; 80] }
+
+@inline(never)
+fn swap_rows(mut rows: buf<Row>, i: u64, j: u64) {
+    std.buf.swap(mut rows, i, j)
+}
+
+pub fn main() -> u8 {
+    let rows = std.buf.new<Row>()
+    std.buf.push(mut rows, move Row { cells: [1u64; 80] })
+    std.buf.push(mut rows, move Row { cells: [2u64; 80] })
+    swap_rows(mut rows, (0u64).black_box(), (2u64).black_box())
+    1
+}

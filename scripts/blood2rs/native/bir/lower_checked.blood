@@ -20,6 +20,8 @@ priv struct RustBirWork {
     literal_grows: Map<u64, RustBirLiteralGrow> = Map.new()
     baked_sequence_loaded: Option<u32> = .None
     sequence_read_pairs: Map<u32, compiler.InstPosition> = Map.new()
+    unread_registers: Vec<bool> = []
+    dead_sequence_read: Option<u32> = .None
     literals: Map<str, u64> = Map.new()
     literal_defs: str = ""
     sites: RustBirSitePool = RustBirSitePool {}
@@ -119,6 +121,8 @@ priv fn rust_bir_emit_inst(mut out: str, mut work: RustBirWork, prog: blood.quer
     work.arena_init_receipt = .None
     work.try_push_receipt = .None
     work.baked_sequence_loaded = .None
+    work.dead_sequence_read = .None
+    if rust_bir_dead_sequence_read(mut out, mut work, ctx, inst)? { return }
     // Solved ownership takes precedence over the legacy opcode, as in native codegen.
     if rust_bir_ownership_inst(mut out, mut work, prog, ctx, inst, .Some(at))? {
         rust_bir_literal_grow_store(mut out, mut work, prog, ctx, inst, at)?
