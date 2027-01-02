@@ -15,6 +15,8 @@ priv struct RustBirRegions {
     groups: Vec<RustBirLoopRegion> = [],
     owner: Vec<u64> = [],
     next: Vec<Option<u32>> = [],
+    outer_groups: Vec<RustBirNestedRegion> = [],
+    outer: Vec<u64> = [],
 }
 
 priv fn rust_bir_region_successors(term: compiler.BirTerminator) -> Option<Vec<u32>> {
@@ -147,14 +149,16 @@ priv fn rust_bir_dispatch_regions(f: compiler.BirFunction) -> RustBirRegions {
             regions.groups.push(move span)
         }
     }
+    rust_bir_extend_nested_regions(mut regions, edges, pred, back)
     if regions.groups.len() == 0u64 { RustBirRegions {} } else { move regions }
 }
 
 priv fn rust_bir_in_region(regions: RustBirRegions, block: u64) -> bool {
-    block < regions.owner.len() && regions.owner[block] != RUST_BIR_REGION_NONE
+    (block < regions.owner.len() && regions.owner[block] != RUST_BIR_REGION_NONE) || rust_bir_outer_region(regions, block) is .Some
 }
 
 priv fn rust_bir_region_edge(regions: RustBirRegions, block: u64, plan: RustBirFramePlan, dispatch: bool) -> RustBirFrameEdge {
+    if rust_bir_outer_region(regions, block) is .Some(outer) { return rust_bir_nested_edge(regions, block, outer) }
     let span_id = regions.owner[block]
     let head = regions.groups[span_id].order[0].to_u32()
     let after = if dispatch { Option<u32>.None } else { rust_bir_frame_edges(plan, head).next }

@@ -1,0 +1,152 @@
+/// Nest already-proved disjoint loops inside a larger region's checked quotient.
+namespace blood.drive;
+
+priv const RUST_BIR_NESTED_LABEL_LIMIT: u64 = 64u64
+
+priv struct RustBirNestedRegion {
+    priv order: Vec<u64>
+    priv members: Vec<u64>
+}
+
+/// Reverse closure from the latches: every predecessor of a non-header
+/// member is included. Reaching the entry or another outer region rejects it.
+priv fn rust_bir_nested_members(pred: Vec<Vec<u64>>, head: u64, latches: Vec<u64>, outer: Vec<u64>) -> Option<Vec<u64>> {
+    let seen = Vec.filled(pred.len(), false)
+    let members: Vec<u64> = [head]
+    seen[head] = true
+    for b in latches {
+        if seen[b] { continue }
+        if members.len() == RUST_BIR_REGION_LIMIT { return .None }
+        seen[b] = true
+        members.push(b)
+    }
+    let pos = 1u64
+    while pos < members.len() {
+        let b = members[pos]
+        if b == 0u64 || outer[b] != RUST_BIR_REGION_NONE { return .None }
+        for p in pred[b] {
+            if seen[p] { continue }
+            if members.len() == RUST_BIR_REGION_LIMIT { return .None }
+            seen[p] = true
+            members.push(p)
+        }
+        pos += 1u64
+    }
+    .Some(move members)
+}
+
+priv fn rust_bir_nested_order(head: u64, members: Vec<u64>, edges: Vec<Vec<u32>>, regions: RustBirRegions) -> Option<Vec<u64>> {
+    let n = edges.len()
+    let reps = Vec.filled(n, RUST_BIR_REGION_NONE)
+    let vertices: Vec<u64> = []
+    let depth = 0u64
+    for b in members { reps[b] = b }
+    for b in members {
+        let group = regions.owner[b]
+        if group == RUST_BIR_REGION_NONE { vertices.push(b); continue }
+        let inner = regions.groups[group]
+        let child = inner.order[0]
+        if reps[child] == RUST_BIR_REGION_NONE { return .None }
+        reps[b] = child
+        if b != child { continue }
+        for m in inner.order { if reps[m] == RUST_BIR_REGION_NONE { return .None } }
+        let labels = 1u64
+        for label in inner.labels { if label { labels += 1u64 } }
+        depth = std.num.max<u64>(depth, labels)
+        vertices.push(child)
+    }
+    if depth == 0u64 || depth + vertices.len() > RUST_BIR_NESTED_LABEL_LIMIT { return .None }
+    let arcs = Vec.filled<Vec<u64>>(n, [])
+    let indegree = Vec.filled(n, 0u32)
+    for b in members {
+        let from = reps[b]
+        for t in edges[b] {
+            let target = t.to_u64()
+            let to = reps[target]
+            if to == RUST_BIR_REGION_NONE || target == head { continue }
+            if from == to && regions.owner[b] != RUST_BIR_REGION_NONE { continue }
+            // A child is entered through its header only. Recheck it at the
+            // quotient boundary, even though the simple-region proof implies it.
+            if to != target { return .None }
+            arcs[from].push(to)
+            indegree[to] += 1u32
+        }
+    }
+    let order: Vec<u64> = [head]
+    let pos = 0u64
+    while pos < order.len() {
+        for to in arcs[order[pos]] {
+            if indegree[to] == 0u32 { return .None }
+            indegree[to] -= 1u32
+            if indegree[to] == 0u32 { order.push(to) }
+        }
+        pos += 1u64
+    }
+    if order.len() != vertices.len() { return .None }
+    .Some(move order)
+}
+
+priv fn rust_bir_extend_nested_regions(mut regions: RustBirRegions, edges: Vec<Vec<u32>>, pred: Vec<Vec<u64>>, back: Vec<Vec<u64>>) {
+    if regions.groups.len() == 0u64 || edges.len() <= RUST_BIR_FORWARD_LIMIT { return }
+    let outer = Vec.filled(edges.len(), RUST_BIR_REGION_NONE)
+    let heads = 0u64
+    for head in 0..edges.len() {
+        if back[head].len() == 0u64 { continue }
+        if heads == RUST_BIR_REGION_HEAD_LIMIT { break }
+        heads += 1u64
+        if regions.owner[head] != RUST_BIR_REGION_NONE || outer[head] != RUST_BIR_REGION_NONE { continue }
+        let members = rust_bir_nested_members(pred, head, back[head], outer) ?? continue
+        let order = rust_bir_nested_order(head, members, edges, regions) ?? continue
+        let id = regions.outer_groups.len()
+        for b in members { outer[b] = id }
+        regions.outer_groups.push(RustBirNestedRegion { order: move order, members: move members })
+    }
+    if regions.outer_groups.len() != 0u64 { regions.outer = move outer }
+}
+
+priv fn rust_bir_outer_region(regions: RustBirRegions, block: u64) -> Option<u64> {
+    if block >= regions.outer.len() || regions.outer[block] == RUST_BIR_REGION_NONE { .None }
+    else { .Some(regions.outer[block]) }
+}
+
+priv fn rust_bir_nested_edge(regions: RustBirRegions, block: u64, outer: u64) -> RustBirFrameEdge {
+    let span = regions.outer_groups[outer]
+    // The child still uses its existing lexical edges internally. Other edges
+    // leave the child or the outer loop by an explicitly enclosing label.
+    let group = regions.owner[block]
+    let outer_head = Option<u32>.Some(span.order[0].to_u32())
+    let outer_members = span.members.clone()
+    if group == RUST_BIR_REGION_NONE {
+        return RustBirFrameEdge { dispatch: false, outer_head, outer_members: move outer_members }
+    }
+    RustBirFrameEdge {
+        dispatch: false, next: regions.next[block], back: .Some(regions.groups[group].order[0].to_u32()),
+        span_id: .Some(group), outer_head, outer_members: move outer_members,
+    }
+}
+
+priv fn rust_bir_nested_target(target: u32, edges: RustBirFrameEdge, owners: Vec<u64>) -> Option<str> {
+    let .Some(head) = edges.outer_head else { return .None }
+    if edges.span_id is .Some(id) && owners[target.to_u64()] == id { return .None }
+    if target == head { return .Some("continue 'blood_outer") }
+    if edges.outer_members.contains(target.to_u64()) { return .Some("break 'bb$target") }
+    .Some("{ bb = $target; break 'blood_outer; }")
+}
+
+priv fn rust_bir_nested_link(mut out: str, regions: RustBirRegions, span: RustBirNestedRegion, bodies: Vec<str>) {
+    let head = span.order[0]
+    out.push("        $head => {\n            'blood_outer: loop {\n")
+    let p = span.order.len()
+    while p > 1u64 {
+        p -= 1u64
+        out.push("    'bb${span.order[p]}: {\n")
+    }
+    for i in 0..span.order.len() {
+        let b = span.order[i]
+        let child = regions.owner[b]
+        if child == RUST_BIR_REGION_NONE { out.push(bodies[b]) }
+        else { rust_bir_region_link(mut out, regions.groups[child], bodies, false) }
+        if i + 1u64 < span.order.len() { out.push("    }\n") }
+    }
+    out.push("            }\n        }\n")
+}
