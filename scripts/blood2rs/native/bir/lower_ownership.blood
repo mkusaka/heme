@@ -139,7 +139,7 @@ priv fn rust_bir_header_inst_done(mut out: str, mut work: RustBirWork, prog: blo
         if reg is .Some(r) && rust_bir_owned_value(c, c.f.reg_types[r.to_u64()]) {
             let header = rust_bir_managed_header(c.types, c.f.reg_types[r.to_u64()])
             let cell_load = work.cell_receipt is .Some(.Load { dst }) && dst == r
-            let owns_result = inst.op is .MakeStruct | .MakeTuple | .MakeEnum | .MakeArrayRepeat | .ExtractField | .ExtractEnumField | .TakeSlot | .TakeRec | .ConstructRec | .Call | .CallFn | .BufGet | .BufPop
+            let owns_result = inst.op is .MakeStruct | .MakeTuple | .MakeEnum | .MakeArrayRepeat | .ExtractField | .ExtractEnumField | .TakeSlot | .TakeRec | .ConstructRec | .Call | .CallFn | .BufGet | .BufPop | .Fork
                 || marker_call || cell_load
                 || (inst.op is .LoadConstDef { dst, .. } && dst == r && work.baked_sequence_loaded == .Some(r))
                 || (header && inst.op is .StrConst | .BufNew | .LoadConstDef | .StrSlice | .StrConcat | .StrFromChar | .StrFromUtf8Unchecked | .RtStrFromParts | .RtBufFromParts | .BufFilled | .BufStrView | .BufIntoStr)
@@ -210,7 +210,7 @@ priv fn rust_bir_header_inst_done(mut out: str, mut work: RustBirWork, prog: blo
             // header move, marking that register absent before this ordinary kill.
             let cell_store = work.cell_receipt is .Some(.Store { val }) && val == reg
             if inst.ownership is .None && !marker_call && !cell_store && !(inst.op is .StrLen | .StrEq | .StrByte | .StrSlice | .SliceSub | .StrConcat | .StrFromUtf8Unchecked
-                | .StorePlace | .BufFilled | .BufPush | .BufSet | .BufPushWithinCap | .StrPush | .BufIntoStr | .BufCopyBytes | .LoadLe
+                | .StorePlace | .Fork | .BufFilled | .BufPush | .BufSet | .BufPushWithinCap | .StrPush | .BufIntoStr | .BufCopyBytes | .LoadLe
                 | .RtStrParts | .MakeStruct | .MakeTuple | .MakeEnum | .MakeArrayRepeat | .ConstructRec | .ExtractEnumTag | .ExtractField | .ExtractEnumField) {
                 fail HostRefusal { text: "${c.site}: BIR ${compiler.bir_op_name(inst.op)} lacks an owning use rule" }
             }
