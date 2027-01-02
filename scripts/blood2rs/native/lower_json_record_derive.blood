@@ -143,7 +143,7 @@ priv fn checked_plain_json_fields(mut s:State,d:heme_b2r_wire.Decl,nominal:Nomin
         let f=d.fields[i]
         let w=nominal.fields[i]
         let raw=w.ty
-        if !["str","bool","u8","u64","i32","i64","f64"].any(|t| t==raw) || f.has_attrs || f.name!=w.name || f.name=="" {return .None}
+        if !["str","bool","u8","u16","u32","u64","i8","i16","i32","i64","f64"].any(|t| t==raw) || f.has_attrs || f.name!=w.name || f.name=="" {return .None}
         for j in 0..f.name.len() {if !lexical_type_word(f.name.byte(j)) {return .None}}
         let providers=slots.filter(|a| a.name=="std.Json_for_$raw")
         if providers.len()!=1 || providers[0].kind!="impl" || providers[0].file!="std/json.blood" {return .None}

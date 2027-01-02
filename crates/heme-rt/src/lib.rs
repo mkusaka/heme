@@ -139,6 +139,7 @@ pub mod trap;
 pub mod vector_storage;
 pub use hot::{BoxClaim, BoxKey, BoxLease, BoxTicket};
 pub mod json;
+mod json_small_int;
 #[allow(
     clippy::style,
     clippy::complexity,

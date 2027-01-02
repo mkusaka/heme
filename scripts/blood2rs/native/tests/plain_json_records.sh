@@ -36,7 +36,7 @@ make_manifest() {
     ' "$ws" "$work" "$facts" "$syntax" "$1" "$rel" > "$2"
 }
 input=$work/plain_json_record_probe.blood.facts.json
-roots=(plain_json_record_probe.Entry plain_json_record_probe.Label plain_json_record_probe.AllOptional)
+roots=(plain_json_record_probe.Entry plain_json_record_probe.Label plain_json_record_probe.AllOptional plain_json_record_probe.Limits)
 make_manifest "$input" "$work/manifest.json"
 "$converter" --audit "$work/manifest.json" "$work/audit.json" "${roots[@]}"
 "$converter" --manifest "$work/manifest.json" "$work/generated.rs" "${roots[@]}"
@@ -44,7 +44,7 @@ mkdir "$work/project"
 printf '[package]\nname = "plain-json-record"\nversion = "0.1.0"\nedition = "2024"\n[lib]\npath = "../generated.rs"\n[[bin]]\nname = "check-json"\npath = "check.rs"\n[dependencies]\nheme-rt = { path = "%s" }\n' "$runtime" > "$work/project/Cargo.toml"
 cat > "$work/project/check.rs" <<'EOF'
 use heme_rt::{Json, json::{Token, decode, encode}};
-use plain_json_record::{AllOptional, Entry, Label};
+use plain_json_record::{AllOptional, Entry, Label, Limits};
 
 fn main() {
     let a = decode::<Entry>(r#"{"title":"one","serial":7}"#).ok().unwrap();
@@ -66,6 +66,13 @@ fn main() {
     assert_eq!((optional.flag, optional.label.as_str()), (true, "default"));
     let opt_text = decode::<AllOptional>(r#"{"label":"present"}"#).ok().unwrap();
     assert_eq!((opt_text.flag, opt_text.label.as_str()), (true, "present"));
+    let wire = r#"{"count":4294967295,"port":65535,"low":-128,"high":32767}"#;
+    let limits = decode::<Limits>(wire).ok().unwrap();
+    assert_eq!((limits.count, limits.port, limits.low, limits.high), (u32::MAX, u16::MAX, i8::MIN, i16::MAX));
+    assert_eq!(&*encode(&limits), wire);
+    let outside = decode::<Limits>(r#"{"count":4294967296}"#).err().unwrap();
+    assert_eq!((outside.at, &*outside.expected, outside.found), (9, "u32", Token::Number));
+    assert_eq!(outside.field.as_deref(), Some("count"));
     let absent = Label::absent().ok().unwrap();
     assert!(absent.text.is_empty());
     let absent_entry = Entry::absent().ok().unwrap();
@@ -80,14 +87,14 @@ fn main() {
 EOF
 "$heavy" cargo run --offline --manifest-path "$work/project/Cargo.toml" --bin check-json
 refuse() {
-    local label=$1 edit=$2 reason=${3:-Json record requires all four matching typed and Access-solved derive methods}
+    local label=$1 edit=$2 reason=${3:-Json record requires all four matching typed and Access-solved derive methods} root=${4:-Entry}
     jq -c "$edit" "$input" > "$work/$label.facts.json"
     make_manifest "$work/$label.facts.json" "$work/$label.manifest.json"
-    if "$converter" --manifest "$work/$label.manifest.json" "$work/$label.rs" plain_json_record_probe.Entry 2> "$work/$label.stderr"; then
+    if "$converter" --manifest "$work/$label.manifest.json" "$work/$label.rs" "plain_json_record_probe.$root" 2> "$work/$label.stderr"; then
         echo "accepted contradictory Json derive facts: $label" >&2
         exit 1
     fi
-    grep -E "plain_json_record_probe.Entry:$rel:[0-9]+-[0-9]+: $reason" "$work/$label.stderr"
+    grep -E "plain_json_record_probe.$root:$rel:[0-9]+-[0-9]+: $reason" "$work/$label.stderr"
     test ! -e "$work/$label.rs"
 }
 refuse missing_method 'del(.derived_methods[] | select(.caller=="plain_json_record_probe.Json_for_Entry" and .member==2 and .phase=="checked"))'
@@ -96,6 +103,7 @@ refuse wrong_target '(.derived_methods[] | select(.caller=="plain_json_record_pr
 refuse duplicate_method '.derived_methods += [.derived_methods[] | select(.caller=="plain_json_record_probe.Json_for_Entry" and .member==0 and .phase=="checked")]'
 refuse wrong_cursor '(.derived_methods[] | select(.caller=="plain_json_record_probe.Json_for_Entry" and .member==2) | .params[1].mode) = "view"'
 refuse wrong_default '(.contracts[] | select(.caller=="plain_json_record_probe.Entry") | .values[] | select(.kind=="bool") | .bool_value) = false' 'Json record requires one to five exact standard scalar fields'
+refuse missing_narrow_impl 'del(.references[] | select(.caller=="plain_json_record_probe.Json_for_Limits" and .name=="std.Json_for_u32" and .provenance=="typed_slot"))' 'Json record requires one to five exact standard scalar fields' Limits
 if "$converter" --manifest "$work/manifest.json" "$work/renamed.rs" plain_json_record_probe.Renamed 2> "$work/renamed.stderr"; then
     echo 'accepted an unsupported Json field policy' >&2
     exit 1

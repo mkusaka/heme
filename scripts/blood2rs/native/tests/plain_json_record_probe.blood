@@ -15,6 +15,9 @@ pub struct Label { text: str }
 pub struct AllOptional { flag: bool = true, label: str = "default" }
 
 @derive(std.Json)
+pub struct Limits { count: u32, port: u16, low: i8, high: i16 }
+
+@derive(std.Json)
 pub struct Renamed { @std.Json(rename: "external") text: str }
 
 test "Plain derived Json records preserve cursor, defaults, and failures" {
@@ -38,6 +41,12 @@ test "Plain derived Json records preserve cursor, defaults, and failures" {
     assert optional.flag && optional.label == "default"
     let opt_text=std.json.decode<AllOptional>("{\"label\":\"present\"}")?
     assert opt_text.flag && opt_text.label == "present"
+    let limits=std.json.decode<Limits>("{\"count\":4294967295,\"port\":65535,\"low\":-128,\"high\":32767}")?
+    assert limits.count == std.u32.MAX && limits.port == std.u16.MAX && limits.low == std.i8.MIN && limits.high == std.i16.MAX
+    assert std.json.encode(limits) == "{\"count\":4294967295,\"port\":65535,\"low\":-128,\"high\":32767}"
+    let outside=try { let _ = std.json.decode<Limits>("{\"count\":4294967296}")?; assert false; std.json.Bad { at: 0, expected: "", found: .Other } } catch { e => e }
+    assert outside.at == 9u64 && outside.expected == "u32" && outside.found is .Number
+    assert outside.field is .Some { value: "count" }
     let absent: Label=std.Json.absent()?
     assert absent.text == ""
     let absent_entry: Entry=std.Json.absent()?
