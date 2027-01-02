@@ -23,6 +23,7 @@ priv struct RustBirWork {
     glue_live: Set<u64> = Set.new()
     glue_text: str = ""
     glue_trace: Vec<u64> = []
+    test_check_scan: Option<RustBirTestCheckScan> = .None
 }
 
 priv fn rust_bir_enqueue(mut work: RustBirWork, row: u64) {
@@ -108,6 +109,7 @@ priv fn rust_bir_emit_inst(mut out: str, mut work: RustBirWork, prog: blood.quer
     if rust_bir_linked_places_inst(mut out, mut work, prog, ctx, inst.op)? { return }
     if rust_bir_sequences_inst(mut out, mut work, prog, ctx, inst.op, .Some(at))? { return }
     if rust_bir_calls_inst(mut out, mut work, prog, ctx, inst.op)? { return }
+    if rust_bir_test_check_inst(mut out, mut work, prog, ctx, inst, at)? { return }
     if rust_bir_failure_inst(mut out, mut work, prog, ctx, inst, .Some(at))? { return }
     if rust_bir_values_inst(mut out, mut work, prog, ctx, inst)? { return }
     let start = work.startup
