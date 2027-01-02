@@ -123,6 +123,7 @@ priv fn rust_bir_lane_binary(mut data: RustBirLayouts, u: RustBirUnit, f: compil
     let b = if scalar_rhs { "right" } else { rust_bir_lane_read(p, "right", "i") }
     let node: compiler.BirTypeNode = if p.mask { .Bool } else { .Scalar { scalar: p.lane } }
     let value = rust_bir_numeric_binary(u, origin, op, a, b, node)?
+    if rust_bir_lane_byte_eq(mut data, v, result_ty, p, q, op, lhs, rhs, scalar_rhs, site)? is .Some(bytes) { return bytes }
     let code = rust_bir_blank_aggregate(mut data, result_ty, false, site)?
     code.push("let left = ${rust_bir_reg(lhs)}; let right = ${rust_bir_reg(rhs)}; ")
     // LLVM checks every divisor for zero before considering any MIN / -1 overflow.

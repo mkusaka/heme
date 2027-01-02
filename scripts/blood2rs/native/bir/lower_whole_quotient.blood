@@ -80,8 +80,15 @@ priv fn rust_bir_whole_quotient(f: compiler.BirFunction, regions: RustBirRegions
     }
     if indegree[0] != 0u32 { return RustBirFramePlan {} }
     if uncontracted {
-        let order = rust_bir_acyclic_ready_order(succ, mut indegree)
-        return rust_bir_acyclic_scopes(order, pred, vertices)
+        let counts = indegree.clone()
+        let order = rust_bir_acyclic_ready_order(succ, mut counts, false)
+        if order.len() != vertices { return RustBirFramePlan {} }
+        let plan = rust_bir_acyclic_scopes(order, pred, vertices)
+        if plan.order.len() != 0u64 { return plan }
+        // Stable block IDs sometimes put each decision beside its short arm,
+        // where the stack order would postpone many arms until the same join.
+        let stable = rust_bir_acyclic_ready_order(succ, mut indegree, true)
+        return rust_bir_acyclic_scopes(stable, pred, vertices)
     }
     let order: Vec<u64> = [0u64]
     let i = 0u64
