@@ -1,0 +1,10 @@
+/// A proved static literal has no retaining or dropping effect. This admits
+/// only the native cap-zero case that ordinary register cleanup also proves
+/// immortal, never a heap owner or a runtime-borrowed text view.
+namespace blood.drive;
+
+priv fn rust_bir_indirect_static_move(c: RustBirPlaceCtx, own: compiler.FnOwnership, reg: u32) -> bool {
+    if !rust_bir_static_header(c.f, reg) { return false }
+    let module = compiler.BirModule { types: c.types.to_owned(), ..compiler.empty_module() }
+    compiler.reg_is_static_str(module, c.f, own, reg)
+}

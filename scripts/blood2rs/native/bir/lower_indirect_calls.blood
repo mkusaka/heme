@@ -48,7 +48,7 @@ priv fn rust_bir_indirect_move(c: RustBirPlaceCtx, at: Option<compiler.InstPosit
         fail HostRefusal { text: "${c.site}: missing or contradictory indirect call ownership rows" }
     }
     let info = own.blocks[bi].insts[pos.index]
-    if !compiler.can_move_reg(own, info, reg) {
+    if !compiler.can_move_reg(own, info, reg) && !rust_bir_indirect_static_move(c, own, reg) {
         fail HostRefusal { text: "${c.site}: indirect managed move requires an unsupported retained argument home" }
     }
 }
