@@ -4,8 +4,6 @@ shareable extern service Native {
     fn value(x: i32) -> i32 = "front_native_value";
 }
 
-priv fn offset() -> i32 { 24i32 }
-
 pub fn main() -> u8 {
     let value = provide { Native } { Native.value(offset()) }
     if value == 47i32 { 47u8 } else { 1u8 }
