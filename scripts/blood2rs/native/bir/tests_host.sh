@@ -32,6 +32,7 @@ run_case() {
         host_atomic_cells) want=36;;
         host_job_run) want=38;;
         host_cell_io) want=39;;
+        host_cell_owned) want=41;;
         host_guarded_free) want=40;;
         host_clock) want=45;;
         host_state) want=refusal;;
