@@ -4,12 +4,13 @@
 set -euo pipefail
 here=$(cd "$(dirname "$0")" && pwd)
 source "$here/steps.sh"
-if (( $# < 4 || $# > 5 )); then echo 'usage: tests_runtime_closures.sh OFFICIAL_BLOOD BLOOD_BIR PINNED_STD_SOURCE NEW_SCRATCH [jobs|mask|run]' >&2; exit 2; fi
+if (( $# < 4 || $# > 5 )); then echo 'usage: tests_runtime_closures.sh OFFICIAL_BLOOD BLOOD_BIR PINNED_STD_SOURCE NEW_SCRATCH [jobs|mask|run|text]' >&2; exit 2; fi
 mode=${5:-jobs}
 case $mode in
     jobs) fixture=job_parts; entry=bir_job_probe; status=21;;
     mask) fixture=unwind_mask; entry=bir_unwind_mask_probe; status=2;;
     run) fixture=job_run; entry=bir_job_run_probe; status=11;;
+    text) fixture=job_text_capture; entry=bir_job_text_probe; status=114;;
     *) echo "unknown runtime closure probe: $mode" >&2; exit 2;;
 esac
 blood=$(realpath "$1")

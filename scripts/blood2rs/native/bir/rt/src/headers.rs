@@ -80,6 +80,17 @@ impl Str {
         }
     }
 
+    /// A scheduler can transport these words through integer atomics. Only an
+    /// external data pointer is exposed; inline bytes are kept as raw bits.
+    pub fn task_words(self, sso_ceil: u64) -> [u64; 3] {
+        let data = if (self.cap as i64) < (sso_ceil as i64) {
+            self.data.as_raw().addr() as u64
+        } else {
+            self.data.expose_address()
+        };
+        [data, self.len_word, self.cap]
+    }
+
     pub fn from_view(view: Slice<u8>, borrowed_cap: u64) -> Self {
         Self {
             data: view.data,
@@ -120,7 +131,9 @@ impl P<Str> {
         } else {
             let s = self.read();
             Slice {
-                data: s.data,
+                // A job slot may have transported this pointer word as an
+                // integer. Its packet producer exposed the pointer before copying.
+                data: P::from_address(s.data.expose_address()),
                 len: s.len_word,
             }
         };
@@ -187,6 +200,23 @@ mod tests {
         assert_eq!(tag, cap);
         assert_eq!(view.len, 2);
         assert_eq!(view.data.read(), b'x');
+        assert_eq!(view.data.element(1).read(), b'y');
+    }
+
+    #[test]
+    fn scheduler_string_words_preserve_external_provenance_and_inline_storage() {
+        let external = Str::literal(b"remote\0");
+        let transported = Slot::with(external.task_words(CEIL));
+        let view = transported.ptr().project::<Str>(0).text_parts(CEIL, SHIFT, MASK);
+        assert_eq!(view.len, 6);
+        assert_eq!(view.data.read(), b'r');
+
+        let bytes = u64::from_ne_bytes([b'x', b'y', 0, 0, 0, 0, 0, 0]);
+        let inline = Str::from_words(bytes, 0, 0x8200_0000_0000_0000, CEIL);
+        let transported = Slot::with(inline.task_words(CEIL));
+        let view = transported.ptr().project::<Str>(0).text_parts(CEIL, SHIFT, MASK);
+        assert_eq!(view.len, 2);
+        assert_eq!(view.data.as_raw(), transported.ptr().project::<u8>(0).as_raw());
         assert_eq!(view.data.element(1).read(), b'y');
     }
 
