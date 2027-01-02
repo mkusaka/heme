@@ -81,6 +81,8 @@ priv fn rust_bir_ffi_inst(mut out: str, mut work: RustBirWork, target: str, plac
     let fixed = match sig.variadic_from { .Some(i) => i.to_u64(), .None => args.len() }
     for i in first..args.len() {
         if rust_bir_c_slice_param(mut setup, mut decl, mut values, mut work, places, on, sig.params[i], args[i], i, i < fixed)? { continue }
+        if rust_bir_c_struct_ptr_param(mut setup, mut decl, mut values, mut work, places, on, sig.params[i], args[i], i, i < fixed)? { continue }
+        if rust_bir_c_target_integer_param(mut setup, mut decl, mut values, mut writeback, mut work, places, on, sig.params[i], args[i], i, i < fixed)? { continue }
         if sig.params[i] is .StructVal { def } {
             if i >= fixed { fail HostRefusal { text: "$site: variadic C by-value record requires a target-specific call plan" } }
             let (value, ty) = rust_bir_c_record_value(args[i], places)?
@@ -126,16 +128,12 @@ priv fn rust_bir_ffi_inst(mut out: str, mut work: RustBirWork, target: str, plac
         }
         let sc = match sig.params[i] {
             .Int { scalar } | .Float { scalar } => scalar
-            .TargetInt { kind, signed } => compiler.c_target_int_scalar(on, kind, signed)
             _ => fail HostRefusal { text: "$site: CCall '${sig.symbol}' requires non-scalar ABI marshalling for parameter $i" }
         }
         let (v, ty) = rust_bir_c_value(args[i], places)?
         if !(types[ty.to_u64()] is .Scalar || types[ty.to_u64()] is .Bool) { fail HostRefusal { text: "$site: CCall '${sig.symbol}' requires scalar ABI marshalling from an aggregate for parameter $i" } }
         let raw = rust_bir_c_scalar(sc, site)?
-        let word = if sig.params[i] is .TargetInt && compiler.bit_width(sc) < 64 {
-            "<$raw>::try_from($v).unwrap_or_else(|_| ${rust_bir_trap(u, inst.origin, .AssertionFailed)})"
-        } else { "($v as $raw)" }
-        setup.push("let c_value_$i = $word;\n")
+        setup.push("let c_value_$i = $v as $raw;\n")
         if i < fixed { decl.push("a$i:$raw,"); values.push("c_value_$i,") }
         else {
             let rt = if compiler.is_float(sc) && compiler.bit_width(sc) < 64 { "f64" }
@@ -162,6 +160,7 @@ priv fn rust_bir_ffi_inst(mut out: str, mut work: RustBirWork, target: str, plac
     let dst_ty = types[dst_id.to_u64()]
     let result = if record_result is .Some(gid) { "rt::read_field::<_, B2T$gid>(&value, 0)" }
     else if sig.ret is .Handle { nullable } { rust_bir_c_handle_reg(mut work, places, dst, nullable, "value.expose_provenance() as u64")? }
+    else if sig.ret is .TargetInt { kind, signed } { rust_bir_c_target_integer_result(mut work, places, dst_id, kind, signed)? }
     else { match dst_ty {
         .Unit if sig.ret is .Void => "()"
         .Bool if sig.ret is .Int => "value != 0"

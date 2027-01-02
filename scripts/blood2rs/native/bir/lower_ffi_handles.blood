@@ -19,18 +19,24 @@ priv fn rust_bir_c_handle_offset(mut data: RustBirLayouts, ty: u32, site: str) -
     compiler.rust_bir_variant_field_offset(m, mut data.memo, ty, 0u32, 0u64) ?? fail HostRefusal { text: "$site: C handle has no physical address offset" }
 }
 
-priv fn rust_bir_c_handle_layout(mut data: RustBirLayouts, ty: u32, nullable: bool, site: str) -> RustBirCHandle fails { HostRefusal } {
-    if !nullable { return RustBirCHandle { offset: rust_bir_c_handle_offset(mut data, ty, site)? } }
+/// C nullable handles and record pointers share the native tagged absent/present convention.
+priv fn rust_bir_c_tagged_payload(mut data: RustBirLayouts, ty: u32, role: str, site: str) -> (u32, u64, compiler.BirScalar) fails { HostRefusal } {
     let m = data.tables.module
     let (def, layout) = rust_bir_enum_layout(mut data, ty, site)?
-    let row = compiler.enum_at(m, def) ?? fail HostRefusal { text: "$site: nullable C handle enum definition is missing" }
+    let row = compiler.enum_at(m, def) ?? fail HostRefusal { text: "$site: nullable C $role enum definition is missing" }
     let e = m.enums[row.to_u64()]
     if !(layout.encoding is .Tagged) || e.variants.len() != 2 || e.variants[0].fields.len() != 0 || e.variants[1].fields.len() != 1 {
-        fail HostRefusal { text: "$site: nullable C handle requires a tagged absent/present layout" }
+        fail HostRefusal { text: "$site: nullable C $role requires a tagged absent/present layout" }
     }
-    let payload = compiler.rust_bir_variant_field_offset(m, mut data.memo, ty, 1u32, 0u64) ?? fail HostRefusal { text: "$site: C handle option has no physical payload offset" }
-    let addr = rust_bir_c_handle_offset(mut data, e.variants[1].fields[0].ty, site)?
-    RustBirCHandle { offset: payload + addr, tag: .Some(layout.tag) }
+    let payload = compiler.rust_bir_variant_field_offset(m, mut data.memo, ty, 1u32, 0u64) ?? fail HostRefusal { text: "$site: nullable C $role has no physical payload offset" }
+    (e.variants[1].fields[0].ty, payload, layout.tag)
+}
+
+priv fn rust_bir_c_handle_layout(mut data: RustBirLayouts, ty: u32, nullable: bool, site: str) -> RustBirCHandle fails { HostRefusal } {
+    if !nullable { return RustBirCHandle { offset: rust_bir_c_handle_offset(mut data, ty, site)? } }
+    let (payload_ty, payload, tag) = rust_bir_c_tagged_payload(mut data, ty, "handle", site)?
+    let addr = rust_bir_c_handle_offset(mut data, payload_ty, site)?
+    RustBirCHandle { offset: payload + addr, tag: .Some(tag) }
 }
 
 priv fn rust_bir_c_handle_reg(mut work: RustBirWork, ctx: RustBirPlaceCtx, dst: u32, nullable: bool, word: str) -> str fails { HostRefusal } {

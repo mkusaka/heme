@@ -1,0 +1,20 @@
+namespace probe;
+
+@repr(C, nopad) @derive(Copy)
+priv struct Pair { a: u32, b: u32 }
+
+shareable extern service Native {
+    fn pair(mut out: Pair, src: Pair, maybe: Option<Pair>) -> u64 = "native_pair";
+    fn word(n: std.ffi.CLong, count: std.ffi.CSize, mut out: std.ffi.CLong) -> std.ffi.CLong = "native_word";
+}
+
+pub fn main() -> u8 {
+    let out = Pair { a: 2u32, b: 3u32 }
+    let src = Pair { a: 4u32, b: 5u32 }
+    let other = Pair { a: 7u32, b: 19u32 }
+    let a = provide { Native } { Native.pair(mut out, src, .None) }
+    let b = provide { Native } { Native.pair(mut out, src, .Some(other)) }
+    let word = std.ffi.CLong.from_i64(67i64)
+    let res = provide { Native } { Native.word(std.ffi.CLong.from_i64(-7i64), std.ffi.CSize.from_u64(17u64), mut word) }
+    if a == 14u64 && b == 37u64 && out.a == 10u32 && out.b == 27u32 && word.to_i64() == 60i64 && res.to_i64() == 47i64 { 47u8 } else { 1u8 }
+}
