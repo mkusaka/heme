@@ -34,3 +34,4 @@ paired() {
 paired 47 marker
 paired 19
 paired 1 other
+paired 1 "$(printf '\377')"

@@ -39,5 +39,6 @@ priv fn rust_bir_ffi_marker(mut out: str, mut work: RustBirWork, prog: blood.que
     rust_bir_enqueue(mut work, row)
     let symbol = rust_bir_name(row, rust_bir_label(target))
     rust_bir_host_set(mut out, dst, "$symbol($arg)")
+    work.ffi_marker_emitted = true
     true
 }

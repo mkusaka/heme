@@ -9,6 +9,7 @@ priv struct RustBirWork {
     pending: Vec<u64> = []
     seen: Set<u64> = Set.new()
     call_headers: Map<u64, RustBirCallHeader> = Map.new()
+    ffi_marker_emitted: bool = false
     literals: Map<str, u64> = Map.new()
     literal_defs: str = ""
     sites: RustBirSitePool = RustBirSitePool {}
@@ -95,6 +96,7 @@ priv fn rust_bir_emit_inst(mut out: str, mut work: RustBirWork, prog: blood.quer
     f: compiler.BirFunction, u: RustBirUnit, inst: compiler.BirInst,
     layout: Option<RustBirPlaceLayout>, const_u8: [(u32, u8)], mut orders: compiler.RustBirAtomOrders, at: compiler.InstPosition,
 ) fails { HostRefusal } {
+    work.ffi_marker_emitted = false
     let site = rust_bir_site(u, inst.origin)
     let lu = prog.units[u.row].unit
     let types = lu.unit.types
