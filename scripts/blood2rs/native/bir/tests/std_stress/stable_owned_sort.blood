@@ -1,0 +1,31 @@
+namespace probe;
+
+pub struct Row {
+    rank: u64,
+    orig: u64,
+    label: str,
+}
+
+pub fn main() -> u8 {
+    let n = (513u64).black_box()
+    let rows: Vec<Row> = Vec.with_capacity(n)
+    for i in 0u64..n {
+        rows.push(Row { rank: (i * 13u64 + i / 7u64) % 17u64, orig: i, label: "stable-sort owning row label: $i" })
+    }
+    let calls = 0u64
+    rows.sort_by_key(|row: Row| -> u64 { calls += 1u64; row.rank })
+    if rows.len() != n || calls != n { return 1u8 }
+    let prior_rank = 0u64
+    let prior_orig = 0u64
+    let total = 0u64
+    for i in 0u64..n {
+        let row = rows[i]
+        if i != 0u64 && (row.rank < prior_rank || (row.rank == prior_rank && row.orig <= prior_orig)) { return 2u8 }
+        let orig = row.orig
+        if row.label != "stable-sort owning row label: $orig" { return 3u8 }
+        prior_rank = row.rank
+        prior_orig = orig
+        total += orig
+    }
+    if total == n * (n - 1u64) / 2u64 { 58u8 } else { 4u8 }
+}

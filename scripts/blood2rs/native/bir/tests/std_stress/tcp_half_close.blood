@@ -1,0 +1,27 @@
+namespace probe;
+
+fn exchange() -> u8 needs { std.sys.Net } fails { std.sys.IoError } {
+    let listener = std.sys.Net.listen(std.sys.SocketAddr.localhost(0u16), std.sys.ListenOptions { backlog: 2 })?
+    defer std.sys.Net.close_quiet(move listener)
+    let port = std.sys.Net.local_port(listener)?
+    let client = std.sys.Net.connect(std.sys.SocketAddr.localhost(port), Option.None)?
+    defer std.sys.Net.close_quiet(move client)
+    let server = std.sys.Net.accept(listener)?
+    defer std.sys.Net.close_quiet(move server)
+
+    std.sys.Net.send(client, b"request\x00tail")?
+    std.sys.Net.shutdown_write(client)?
+    let request = std.bytes.Bytes.with_capacity(8)
+    while std.sys.Net.recv(server, mut request)? != 0u64 {}
+    if request.len() != 12u64 || request.byte(7u64) != 0u8 || request.byte(11u64) != 108u8 { return 2u8 }
+
+    std.sys.Net.send(server, b"reply")?
+    std.sys.Net.shutdown_write(server)?
+    let reply = std.bytes.Bytes.with_capacity(8)
+    while std.sys.Net.recv(client, mut reply)? != 0u64 {}
+    if reply.len() == 5u64 && reply.byte(0u64) == 114u8 && reply.byte(4u64) == 121u8 { 51u8 } else { 3u8 }
+}
+
+pub fn main() -> u8 needs { std.sys.Net } {
+    exchange() ?? return 1u8
+}

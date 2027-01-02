@@ -1,0 +1,22 @@
+namespace probe;
+
+pub fn main() -> u8 needs { std.sys.Process, std.sys.Stdio } {
+    let cmd = std.sys.command("/bin/sh")
+    std.sys.arg(mut cmd, "-c")
+    std.sys.arg(mut cmd, "/usr/bin/awk 'BEGIN { for (i=0;i<98304;i++) printf (i%2 ? \"b\" : \"A\"); for (i=0;i<114688;i++) printf (i%2 ? \"Y\" : \"x\") > \"/dev/stderr\" }'; exit 11")
+    let result = std.sys.Process.run_status(cmd) ?? return 1u8
+    if result.stdout.len() != 98_304u64 || result.stderr.len() != 114_688u64 { return 2u8 }
+    for i in 0u64..result.stdout.len() {
+        let expected = if i % 2u64 == 0u64 { 65u8 } else { 98u8 }
+        if result.stdout.byte(i) != expected { return 3u8 }
+    }
+    for i in 0u64..result.stderr.len() {
+        let expected = if i % 2u64 == 0u64 { 120u8 } else { 89u8 }
+        if result.stderr.byte(i) != expected { return 4u8 }
+    }
+    std.sys.Stdio.write_out("stdout=${result.stdout.len()} stderr=${result.stderr.len()}\n") ?? return 5u8
+    match result.status {
+        .Code { code: 11u8 } => 56u8,
+        _ => 6u8,
+    }
+}
