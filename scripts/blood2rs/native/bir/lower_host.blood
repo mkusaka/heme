@@ -9,6 +9,33 @@ priv fn rust_bir_host_set(mut out: str, reg: u32, value: str) {
     out.push("            r$reg.ptr().write($value);\n")
 }
 
+/// Single checked host dispatch; the facts were prepared once from the body's
+/// relocated layouts. Both the program emitter and inventory pass this same plan.
+priv fn rust_bir_checked_host_inst(mut out: str, mut work: RustBirWork, prog: blood.query.ClosedBundle, c: RustBirPlaceCtx, inst: compiler.BirInst, mut orders: compiler.RustBirAtomOrders, at: compiler.InstPosition, const_u8: [(u32, u8)], cells: RustBirHostCells, args_ready: bool = false) -> bool fails { HostRefusal } {
+    if inst.op is .SiteHere { dst } {
+        let word = rust_bir_site_word(mut work.sites, prog, c.u, c.origin)?
+        rust_bir_host_set(mut out, dst, word)
+        return true
+    }
+    if rust_bir_host_parts(mut out, c, inst.op)? { return true }
+    if inst.op is .RtSliceFromParts { elem_ty, .. } {
+        let empty = rust_bir_empty_data(mut work, c, elem_ty)?
+        return rust_bir_raw_slice_inst(mut out, inst.op, empty)
+    }
+    if rust_bir_host_cell_inst(mut out, mut work, prog, cells, inst.op, c.site)? { return true }
+    if rust_bir_host_atomic_record(c.f, c.types, inst.op) is .Some(ty) {
+        let sentinel = cells.record_loads.get_cloned(ty) ?? fail HostRefusal { text: "${c.site}: AtomicLoad of a whole record needs its checked TLS sentinel layout" }
+        if sentinel {
+            if inst.op is .AtomicLoad { dst, .. } { rust_bir_host_set(mut out, dst, "rt::thread::current_id()") }
+        } else {
+            let (order, _) = orders.resolve(c.f, at, inst.op)
+            rust_bir_atomic(mut out, inst, order, c.types, c.f, c.site, c, true)?
+        }
+        return true
+    }
+    rust_bir_host_inst(mut out, prog.target, c.types, c.f, c.u, inst, mut orders, at, c, const_u8, args_ready)?
+}
+
 priv fn rust_bir_host_inst(mut out: str, target: str, types: Vec<compiler.BirTypeNode>, f: compiler.BirFunction, u: RustBirUnit, inst: compiler.BirInst, mut orders: compiler.RustBirAtomOrders, at: compiler.InstPosition, places: RustBirPlaceCtx, const_u8: [(u32, u8)] = [], args_ready: bool = false) -> bool fails { HostRefusal } {
     let site = rust_bir_site(u, inst.origin)
     let op = inst.op

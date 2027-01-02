@@ -3,8 +3,32 @@ namespace blood.drive;
 
 priv struct RustBirHostCells {
     sizes: Map<u32, compiler.TypeLayout> = Map.new()
+    record_loads: Map<u32, bool> = Map.new()
     tls_addresses: Set<u32> = Set.new()
     words: Map<u32, u64> = Map.new()
+}
+
+priv fn rust_bir_host_atomic_record(f: compiler.BirFunction, types: Vec<compiler.BirTypeNode>, op: compiler.BirOp) -> Option<u32> {
+    if op is .AtomicLoad { target: .Place { place }, .. } && place.projections.len() == 0 {
+        let ty = f.slots[place.root.to_u64()].ty
+        if types[ty.to_u64()] is .Struct { return .Some(ty) }
+    }
+    .None
+}
+
+/// The host layout plan is built once for a body and shared by emission and survey.
+priv fn rust_bir_frame_host_cells(mut work: RustBirWork, prog: blood.query.ClosedBundle, u: RustBirUnit, f: compiler.BirFunction) -> RustBirHostCells {
+    let types = prog.units[u.row].unit.unit.types
+    let needs = for b in f.blocks {
+        if (for i in b.insts {
+            if i.op is .RtCellAddr || rust_bir_host_atomic_record(f, types, i.op) is .Some { break true }
+        } else { false }) { break true }
+    } else { false }
+    if !needs { return RustBirHostCells {} }
+    let data = std.mem.take(mut work.physical) ?? return RustBirHostCells {}
+    let facts = rust_bir_host_cell_plan(data.tables.module, mut data.memo, data.units[u.row].types.view_of(), f, prog, work.index, prog.units[u.row].unit)
+    work.physical = .Some(move data)
+    facts
 }
 
 /// Native codegen propagates TLS addresses through physical register copies and
@@ -21,6 +45,12 @@ priv fn rust_bir_host_cell_plan(module: compiler.BirModule, mut memo: compiler.A
                     if compiler.type_layout(module, mut memo, ids[ty.to_u64()]) is .Some(shape) {
                         facts.sizes.insert(ty, shape)
                     }
+                }
+            }
+            if rust_bir_host_atomic_record(f, lu.unit.types, i.op) is .Some(ty) && !facts.record_loads.contains(ty) {
+                let id = ids[ty.to_u64()]
+                if id.to_u64() < module.types.len() && module.types[id.to_u64()] is .Struct {
+                    facts.record_loads.insert(ty, compiler.is_sentinel_struct(module, memo, id, compiler.TLS_TID_FIELD))
                 }
             }
         }
