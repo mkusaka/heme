@@ -24,7 +24,10 @@ expect_refusal() {
 }
 
 awk '1' "$work/artifact.json" "$work/finished.json" > "$receipt"
-[[ $(bash "$here/cargo-artifact.sh" "$out") == "$exe" ]]
+if ! selected=$(bash "$here/cargo-artifact.sh" "$out") || [[ $selected != "$exe" ]]; then
+    printf 'Cargo receipt did not resolve the unique expected executable\n' >&2
+    exit 1
+fi
 for invalid in null '""' '7'; do
     "$jq" -c --argjson bad "$invalid" '.executable = $bad' "$work/artifact.json" > "$work/invalid.json"
     awk '1' "$work/artifact.json" "$work/invalid.json" "$work/finished.json" > "$receipt"
@@ -34,4 +37,19 @@ awk '1' "$work/artifact.json" "$work/artifact.json" "$work/finished.json" > "$re
 expect_refusal 'duplicate target'
 awk '1' "$work/artifact.json" > "$receipt"
 expect_refusal 'missing build completion'
-printf '%s\n' 'Cargo receipt oracle: one selected executable and five refusal controls passed'
+printf '%s\n' '{"reason":"build-finished","success":false}' > "$work/failed.json"
+awk '1' "$work/artifact.json" "$work/failed.json" > "$receipt"
+expect_refusal 'failed build completion'
+awk '1' "$work/artifact.json" "$work/failed.json" "$work/finished.json" > "$receipt"
+expect_refusal 'contradictory build completions'
+
+outside="$out/other-executable"
+cp -p "$exe" "$outside"
+alias="$out/target/custom/alias"
+ln -s "$exe" "$alias"
+for invalid_path in "$outside" "$alias"; do
+    "$jq" -c --arg exe "$invalid_path" '.executable = $exe' "$work/artifact.json" > "$work/invalid.json"
+    awk '1' "$work/invalid.json" "$work/finished.json" > "$receipt"
+    expect_refusal "path outside Cargo's canonical target artifacts ($invalid_path)"
+done
+printf '%s\n' 'Cargo receipt oracle: one selected executable and nine refusal controls passed'
