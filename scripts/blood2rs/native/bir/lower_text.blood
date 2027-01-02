@@ -109,8 +109,7 @@ priv fn rust_bir_sequences_inst(mut out: str, mut work: RustBirWork, prog: blood
         .StrSlice { dst, src, start, end, bounds } => (dst, rust_bir_str_view_slice(c, dst, src, start, end, bounds)?)
         .StrFromUtf8Unchecked { dst, src } => (dst, rust_bir_utf8_unchecked(mut work, prog, c, src)?)
         .StrPush { place, src } => {
-            let position = at ?? fail HostRefusal { text: "${c.site}: BIR StrPush requires its counted instruction position" }
-            out.push("            ${rust_bir_str_push(mut work, prog, c, place, src, position)?}\n")
+            out.push("            ${rust_bir_str_push(mut work, prog, c, place, src, at)?}\n")
             return true
         }
         .BufIntoStr { dst, src, len, bounds } => {

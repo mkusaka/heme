@@ -26,7 +26,8 @@ priv fn rust_bir_buf_str_view(mut work: RustBirWork, prog: blood.query.ClosedBun
     let result = match c.types[ty.to_u64()] {
         .View { elem: referent } if c.types[referent.to_u64()] is .Str => "seq"
         .Str => {
-            let own = c.f.counted ?? fail HostRefusal { text: "${c.site}: missing solved buffer string view ownership" }
+            let .Some(own) = c.f.counted else { fail HostRefusal { text: "${c.site}: missing solved buffer string view ownership" } }
+            if dst.to_u64() >= own.regs.len() { fail HostRefusal { text: "${c.site}: missing buffer string view result ownership row" } }
             if own.regs[dst.to_u64()].borrowed { "rt::Str::from_view(seq, ${std.rt.STR_CAP_BORROWED}u64)" }
             else {
                 let copy = rust_bir_text_copy_product(mut work, prog, c)?

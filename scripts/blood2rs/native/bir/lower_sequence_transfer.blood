@@ -14,7 +14,7 @@ priv fn rust_bir_sequence_last_use(c: RustBirPlaceCtx, own: compiler.FnOwnership
     own.blocks[b].insts[at.index].single_use_dead.contains(reg)
 }
 
-priv fn rust_bir_str_push(mut work: RustBirWork, prog: blood.query.ClosedBundle, c: RustBirPlaceCtx, place: compiler.BirPlace, src: u32, at: compiler.InstPosition) -> str fails { HostRefusal } {
+priv fn rust_bir_str_push(mut work: RustBirWork, prog: blood.query.ClosedBundle, c: RustBirPlaceCtx, place: compiler.BirPlace, src: u32, at: Option<compiler.InstPosition>) -> str fails { HostRefusal } {
     let (ptr, ty) = rust_bir_place(c, place)?
     if !(c.types[ty.to_u64()] is .Str) { fail HostRefusal { text: "${c.site}: checked BIR string append needs a writable string header" } }
     let push = rust_bir_text_product(mut work, prog, c, "std.rt.str_push_bytes", [.Word, .Word, .Word, .Word])?
@@ -25,7 +25,11 @@ priv fn rust_bir_str_push(mut work: RustBirWork, prog: blood.query.ClosedBundle,
     let simple = "{ let home = $ptr; $append }"
     if !(c.types[sty.to_u64()] is .Str) || rust_bir_static_header(c.f, src) { return simple }
     let .Some(own) = c.f.counted else { fail HostRefusal { text: "${c.site}: missing solved string append ownership" } }
-    if !rust_bir_sequence_last_use(c, own, at, src)? || own.regs[src.to_u64()].borrowed { return simple }
+    if src.to_u64() >= own.regs.len() { fail HostRefusal { text: "${c.site}: missing string append ownership row" } }
+    // The native last-use path cannot take a view, literal, or borrowed handle.
+    if own.regs[src.to_u64()].borrowed { return simple }
+    let position = at ?? fail HostRefusal { text: "${c.site}: owning BIR StrPush requires its counted instruction position" }
+    if !rust_bir_sequence_last_use(c, own, position, src)? { return simple }
     let drop = rust_bir_drop_header(prog, mut work, c, sty, "r$src.ptr()", c.site)?
     let moved = rust_bir_clear_header_reg(c, own, src)
     let empty_tag = compiler.SSO_TAG_BASE << compiler.SSO_TAG_SHIFT
