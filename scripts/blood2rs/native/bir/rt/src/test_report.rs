@@ -1,6 +1,6 @@
 //! Process boundary for the native test runner's single-dispatch protocol.
 
-use crate::P;
+use crate::{P, Slice};
 use core::ffi::{CStr, c_char, c_int};
 use std::ffi::OsStr;
 use std::fs::OpenOptions;
@@ -9,6 +9,8 @@ use std::os::unix::ffi::OsStrExt;
 use std::os::unix::fs::OpenOptionsExt;
 use std::os::unix::io::IntoRawFd;
 use std::path::{Path, PathBuf};
+use std::sync::OnceLock;
+use std::sync::atomic::{AtomicBool, Ordering};
 
 unsafe extern "C" {
     fn unsetenv(name: *const c_char) -> c_int;
@@ -17,10 +19,30 @@ unsafe extern "C" {
     fn _exit(status: c_int) -> !;
 }
 
-pub struct ReportEntry {
-    pub index: u64,
-    done: Option<PathBuf>,
+struct ReportMarker {
+    path: PathBuf,
     owner_pid: u32,
+}
+
+struct SkipFormat {
+    magic: &'static [u8; 16],
+    max_reason: usize,
+    status: u8,
+}
+
+static REPORT_MARKER: OnceLock<ReportMarker> = OnceLock::new();
+static SKIP_FORMAT: OnceLock<SkipFormat> = OnceLock::new();
+static SKIP_ARMED: AtomicBool = AtomicBool::new(false);
+
+pub struct ReportEntry<'a> {
+    pub index: u64,
+    marker: Option<&'a ReportMarker>,
+}
+
+impl ReportMarker {
+    fn write(&self, parts: &[&[u8]]) -> bool {
+        self.owner_pid == std::process::id() && write_marker(&self.path, parts).is_ok()
+    }
 }
 
 fn scalar(bytes: &[u8]) -> Option<u64> {
@@ -45,7 +67,7 @@ fn argument_error(reason: &'static CStr) -> ! {
 
 /// Read the ordinary report invocation before any generated test body runs.
 /// BIR admits only single-dispatch plans at this entry for now.
-pub fn begin(argc: u64, argv: u64, done_env: &'static CStr) -> Result<ReportEntry, c_int> {
+pub fn begin(argc: u64, argv: u64, done_env: &'static CStr) -> Result<ReportEntry<'static>, c_int> {
     if argc != 2 {
         argument_error(c"wrong CLI argument count");
     }
@@ -66,19 +88,70 @@ pub fn begin(argc: u64, argv: u64, done_env: &'static CStr) -> Result<ReportEntr
             return Err(2);
         }
     }
-    let done = raw_done
+    let marker = if let Some(path) = raw_done
         .map(PathBuf::from)
-        .filter(|path| path.is_absolute());
-    Ok(ReportEntry {
-        index,
-        done,
-        owner_pid: std::process::id(),
-    })
+        .filter(|path| path.is_absolute())
+    {
+        REPORT_MARKER
+            .set(ReportMarker {
+                path,
+                owner_pid: std::process::id(),
+            })
+            .map_err(|_| 2)?;
+        REPORT_MARKER.get()
+    } else {
+        None
+    };
+    Ok(ReportEntry { index, marker })
+}
+
+/// After the check has flushed C stdio, attempt the native out-of-band skip record.
+/// Return without changing control flow when no trusted marker can be written.
+pub fn try_skip(reason: Slice<u8>) {
+    if reason.len == 0 || reason.data.as_raw().is_null() || !SKIP_ARMED.load(Ordering::Acquire) {
+        return;
+    }
+    let (Some(marker), Some(format)) = (REPORT_MARKER.get(), SKIP_FORMAT.get()) else {
+        return;
+    };
+    if marker.owner_pid != std::process::id() {
+        return;
+    }
+    let count = reason.len.min(format.max_reason as u64) as usize;
+    // SAFETY: The checked full text comparison lends the live bytes for this call.
+    // The length is capped before forming a shared reference into that extent.
+    let bytes = unsafe { std::slice::from_raw_parts(reason.data.as_raw(), count) };
+    // The report runs one invocation. Its ordinal is zero, independently of
+    // the dispatch slot in a cohort executable.
+    let ordinal = 0u64.to_le_bytes();
+    let length = reason.len.to_le_bytes();
+    if marker.write(&[format.magic, &ordinal, &length, bytes]) {
+        // SAFETY: The original test process committed and closed the native skip
+        // record. Early skip never runs the normal cleanup or C exit callbacks.
+        unsafe { _exit(c_int::from(format.status)) }
+    }
 }
 
 /// Called after the logical report dispatcher and normal native cleanup return.
 /// A failed/aborted test, a fork child, or an existing file cannot claim success.
-impl ReportEntry {
+impl ReportEntry<'_> {
+    /// Install the pinned native skip format before calling the checked test dispatch.
+    pub fn enable_skip(&self, magic: &'static [u8; 16], max_reason: usize, status: u8) {
+        if self.marker.is_some()
+            && max_reason != 0
+            && max_reason <= isize::MAX as usize
+            && SKIP_FORMAT
+                .set(SkipFormat {
+                    magic,
+                    max_reason,
+                    status,
+                })
+                .is_ok()
+        {
+            SKIP_ARMED.store(true, Ordering::Release);
+        }
+    }
+
     /// A failed ordinary test exits before the successful entry's cleanup and marker.
     #[cold]
     pub fn fail(self, name: &str, errors: &[&str], tag: u64) -> ! {
@@ -105,9 +178,10 @@ impl ReportEntry {
 
     pub fn finish(self, result: u64, magic: &'static [u8]) -> c_int {
         let status = c_int::from(result != 0);
-        if status == 0 && self.owner_pid == std::process::id() {
-            if let Some(path) = self.done {
-                let _ = write_done(&path, magic);
+        if let Some(marker) = self.marker {
+            SKIP_ARMED.store(false, Ordering::Release);
+            if status == 0 {
+                let _ = marker.write(&[magic]);
             }
         }
         status
@@ -133,13 +207,15 @@ fn error_at<'a>(errors: &[&'a str], tag: u64) -> &'a str {
         .unwrap_or("")
 }
 
-fn write_done(path: &Path, magic: &[u8]) -> std::io::Result<()> {
+fn write_marker(path: &Path, parts: &[&[u8]]) -> std::io::Result<()> {
     let mut file = OpenOptions::new()
         .write(true)
         .create_new(true)
         .mode(0o600)
         .open(path)?;
-    file.write_all(magic)?;
+    for part in parts {
+        file.write_all(part)?;
+    }
     let fd = file.into_raw_fd();
     // SAFETY: into_raw_fd transfers the exclusively held live descriptor.
     if unsafe { close(fd) } != 0 {
@@ -158,21 +234,32 @@ mod tests {
         let dir = std::env::temp_dir().join(format!("blood-bir-report-test-{pid}"));
         std::fs::create_dir(&dir).unwrap();
         let path = dir.join("done");
-        let report = |owner_pid| ReportEntry {
-            index: 0,
-            done: Some(path.clone()),
-            owner_pid,
+        let own = ReportMarker {
+            path: path.clone(),
+            owner_pid: pid,
         };
-        assert_eq!(report(pid).finish(7, b"BLOOD_TEST_DONE1"), 1);
-        assert_eq!(report(pid).finish(256, b"BLOOD_TEST_DONE1"), 1);
+        let foreign = ReportMarker {
+            path: path.clone(),
+            owner_pid: pid.wrapping_add(1),
+        };
+        let report = || ReportEntry {
+            index: 0,
+            marker: Some(&own),
+        };
+        assert_eq!(report().finish(7, b"BLOOD_TEST_DONE1"), 1);
+        assert_eq!(report().finish(256, b"BLOOD_TEST_DONE1"), 1);
         assert_eq!(
-            report(pid.wrapping_add(1)).finish(0, b"BLOOD_TEST_DONE1"),
+            ReportEntry {
+                index: 0,
+                marker: Some(&foreign)
+            }
+            .finish(0, b"BLOOD_TEST_DONE1"),
             0
         );
         assert!(!path.exists());
-        assert_eq!(report(pid).finish(0, b"BLOOD_TEST_DONE1"), 0);
+        assert_eq!(report().finish(0, b"BLOOD_TEST_DONE1"), 0);
         assert_eq!(std::fs::read(&path).unwrap(), b"BLOOD_TEST_DONE1");
-        assert_eq!(report(pid).finish(0, b"replacement"), 0);
+        assert_eq!(report().finish(0, b"replacement"), 0);
         assert_eq!(std::fs::read(&path).unwrap(), b"BLOOD_TEST_DONE1");
         std::fs::remove_dir_all(dir).unwrap();
     }
@@ -191,10 +278,13 @@ mod tests {
     fn test_failure_exits_with_exact_c_diagnostic_and_no_marker() {
         const CHILD: &str = "BLOOD_BIR_REPORT_FAILURE_CHILD";
         if let Some(path) = std::env::var_os(CHILD) {
+            let marker = ReportMarker {
+                path: PathBuf::from(path),
+                owner_pid: std::process::id(),
+            };
             ReportEntry {
                 index: 0,
-                done: Some(PathBuf::from(path)),
-                owner_pid: std::process::id(),
+                marker: Some(&marker),
             }
             .fail("pkg.test\0ignored", &["pkg.Other", "pkg.Rejected"], 2);
         }
@@ -260,6 +350,75 @@ mod tests {
                 format!("blood argument error: {diagnostic}\n").as_bytes()
             );
         }
+    }
+
+    #[test]
+    fn single_dispatch_skip_records_raw_reason_and_invocation_ordinal() {
+        const CHILD: &str = "BLOOD_BIR_REPORT_SKIP_CHILD";
+        const KEY: &str = "BLOOD_TEST_DONE";
+        if let Some(mode) = std::env::var_os(CHILD) {
+            let args = [c"report".as_ptr(), c"7".as_ptr()];
+            let report = begin(
+                2,
+                args.as_ptr().expose_provenance() as u64,
+                c"BLOOD_TEST_DONE",
+            )
+            .unwrap();
+            assert_eq!(report.index, 7);
+            assert!(std::env::var_os(KEY).is_none());
+            if mode != "unarmed" {
+                report.enable_skip(b"BLOOD_TEST_SKIP1", 3, 77);
+            }
+            if mode == "disarmed" {
+                assert_eq!(report.finish(1, b"BLOOD_TEST_DONE1"), 1);
+            }
+            let reason: &[u8] = if mode == "empty" { b"" } else { b"a\0\xffxy" };
+            try_skip(Slice {
+                data: P::from_raw(reason.as_ptr().cast_mut()),
+                len: reason.len() as u64,
+            });
+            std::process::exit(1);
+        }
+        let pid = std::process::id();
+        let dir = std::env::temp_dir().join(format!("blood-bir-report-skip-{pid}"));
+        std::fs::create_dir(&dir).unwrap();
+        let path = dir.join("done");
+        let run = |mode: &str, sentinel: &Path| {
+            std::process::Command::new(std::env::current_exe().unwrap())
+                .args([
+                    "--exact",
+                    "test_report::tests::single_dispatch_skip_records_raw_reason_and_invocation_ordinal",
+                ])
+                .current_dir(&dir)
+                .env(CHILD, mode)
+                .env(KEY, sentinel)
+                .output()
+                .unwrap()
+        };
+        for (mode, sentinel) in [
+            ("empty", path.as_path()),
+            ("unarmed", path.as_path()),
+            ("disarmed", path.as_path()),
+            ("valid", Path::new("done")),
+        ] {
+            let output = run(mode, sentinel);
+            assert_eq!(output.status.code(), Some(1));
+            assert!(output.stderr.is_empty());
+            assert!(!path.exists());
+        }
+        std::fs::write(&path, b"existing").unwrap();
+        assert_eq!(run("valid", &path).status.code(), Some(1));
+        assert_eq!(std::fs::read(&path).unwrap(), b"existing");
+        std::fs::remove_file(&path).unwrap();
+        let output = run("valid", &path);
+        assert_eq!(output.status.code(), Some(77));
+        assert!(output.stderr.is_empty());
+        let mut expected = b"BLOOD_TEST_SKIP1".to_vec();
+        expected.extend_from_slice(&0u64.to_le_bytes());
+        expected.extend_from_slice(&5u64.to_le_bytes());
+        expected.extend_from_slice(b"a\0\xff");
+        assert_eq!(std::fs::read(&path).unwrap(), expected);
+        std::fs::remove_dir_all(&dir).unwrap();
     }
 
     #[test]
