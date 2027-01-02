@@ -1,0 +1,39 @@
+namespace probe;
+
+struct Pair { head: str, tail: str }
+struct Stop { kept: Pair, count: u64 }
+
+@inline(never)
+fn pair(prefix: str) -> Pair {
+    Pair {
+        head: std.text.concat(prefix, "-owned-head-past-inline-limit"),
+        tail: std.text.concat(prefix, "-owned-tail-past-inline-limit"),
+    }
+}
+
+@inline(never)
+fn run(limit: u64, stop: u64) -> Pair fails { Stop } {
+    let state = pair("initial")
+    let i = 0u64
+    while i < limit {
+        let scratch = pair("scratch")
+        i = i + 1u64
+        if i == stop { fail Stop { kept: move state, count: scratch.head.len() } }
+        if i % 2u64 == 0u64 {
+            state = pair("even")
+            continue
+        }
+        if scratch.tail.len() <= 23u64 { return move scratch }
+    }
+    move state
+}
+
+pub fn main() -> u8 {
+    let .Ok(good) = (try { run((4u64).black_box(), 0u64)? }) else { return 1u8 }
+    let .Err(bad) = (try { run((5u64).black_box(), (3u64).black_box())? }) else { return 2u8 }
+    if good.head != "even-owned-head-past-inline-limit" { return 3u8 }
+    if good.tail != "even-owned-tail-past-inline-limit" { return 4u8 }
+    if bad.kept.head != good.head || bad.kept.tail != good.tail { return 5u8 }
+    if bad.count != "scratch-owned-head-past-inline-limit".len() { return 6u8 }
+    137u8
+}

@@ -1,0 +1,26 @@
+/// Fork.Seal is the native result transfer; other Fork opcodes are not
+/// generic constructors of owned values.
+namespace blood.drive;
+
+priv fn rust_bir_fork_seal_receipt(c: RustBirPlaceCtx, step: compiler.BirForkOp) -> Option<RustBirCellReceipt> fails { HostRefusal } {
+    let .Seal { dst, raw_task, ticket, .. } = step else { return .None }
+    let .Some(own) = c.f.counted else { fail HostRefusal { text: "${c.site}: Fork.Seal lacks solved BIR ownership" } }
+    for r in [dst, raw_task, ticket] {
+        if r.to_u64() >= own.regs.len() || r.to_u64() >= c.f.reg_types.len() {
+            fail HostRefusal { text: "${c.site}: Fork.Seal register $r lacks a checked type or ownership row" }
+        }
+    }
+    if dst == raw_task || dst == ticket || raw_task == ticket {
+        fail HostRefusal { text: "${c.site}: contradictory BIR Fork.Seal registers" }
+    }
+    .Some(.ForkSeal { dst, raw_task, ticket })
+}
+
+priv fn rust_bir_fork_owning_result(c: RustBirPlaceCtx, inst: compiler.BirInst, receipt: Option<RustBirCellReceipt>) -> Option<u32> fails { HostRefusal } {
+    let .Some(.ForkSeal { dst, raw_task, ticket }) = receipt else { return .None }
+    if inst.ownership is .None && inst.op is .Fork { step: .Seal { dst: actual_dst, raw_task: actual_raw, ticket: actual_ticket, .. } }
+        && dst == actual_dst && raw_task == actual_raw && ticket == actual_ticket {
+        return .Some(dst)
+    }
+    fail HostRefusal { text: "${c.site}: contradictory checked BIR Fork.Seal result receipt" }
+}

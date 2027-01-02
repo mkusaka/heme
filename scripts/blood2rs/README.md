@@ -163,7 +163,7 @@ The full macOS job in the [upstream comparison workflow](../../.github/workflows
 
 ### Compiler facts experiment (opt-in)
 
-A [pinned compiler-facts prototype](experimental/compiler-facts/README.md) exports typed call and ownership evidence from an isolated Blood v0.0.28 compiler. The optional [emitter experiment](experimental/compiler-facts/emitter.md) applies the reviewed patch only in a historical scratch Heme checkout and compares hbench generation against the original. The previous experiment reduced eight Rational call diagnostics to zero without changing the patched crate; it did not establish general ownership translation. It is not integrated into normal generation, release updates, or builds, and the limits above still apply.
+The [archived compiler-facts prototype](experimental/compiler-facts/README.md) used an isolated Blood v0.0.28 compiler to export typed call and ownership evidence. The [historical hbench comparison](experimental/compiler-facts/emitter.md) reduced eight Rational call diagnostics to zero without changing the patched crate; it did not establish general ownership translation. It was not integrated into generation, release updates, or builds.
 
 ## Checked external targets and the native translator
 
@@ -189,26 +189,8 @@ generated Rust or silently fall back to a pre-existing port.
   drives that native emitter, Cargo and both original named test suites.
   It is not a second Python code generator.
 
-For sequential regression runs, use the acceptance driver, which
-preserves every target's receipt and continues after a failed slice:
-
-    python3 scripts/blood2rs/acceptance.py --source "$SWITCHBLADE" --blood "$BLOOD_SRC" --compiler "$BLOOD_BIN" --out /new/result
-
-The target documentation explains the required pinned inputs, and the
-optional --exporter, --stage-only, and --workspace-check arguments.
-
-The app entry and host symbols are separately inventoried from the exact
-source revision by host_inventory.py. abi_layout.py compares concrete ABI
-data layouts to tracked headers without linking or executing host code.
-abi_contract.py additionally checks reviewed C prototypes and generates
-raw Rust FFI declarations for metadata-only typechecking; these are not
-safe host call adapters. package_graph.py stages a pure
-declared multi-package graph, preserves its package manifests, checks it
-with Blood, and attempts to generate dependency Rust crates in order.
-A dependency's failed generation/Cargo check blocks the dependent crate;
-this driver deliberately refuses entry-bearing, capability, FFI, native
-or locked external package boundaries. It is not a desktop application
-runner. See [the external-target instructions](targets/README.md).
+The [native regression suite](native/tests/regression/README.md) covers
+four pinned scopes, the refusal controls, and the native fixture corpus.
 
 The finish line for Switchblade is a reproducible checkout-to-Rust build
 and its applicable tests without editing either the input Blood or the

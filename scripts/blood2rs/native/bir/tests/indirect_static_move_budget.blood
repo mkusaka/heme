@@ -1,0 +1,20 @@
+namespace probe;
+
+@inline(never)
+fn consume(mut first: u8, move text: str) -> u8 {
+    first = text.byte(0u64)
+    text.len().to_u8()
+}
+
+@inline(never)
+@budget(max_heap_allocs: 0)
+fn invoke(body: fn(mut u8, move str) -> u8, index: u64) -> u8 {
+    let slots = [0u8, 0u8]
+    let length = body(mut slots[index], "a static string used as a move operand")
+    length + slots[1u64]
+}
+
+pub fn main() -> u8 needs { std.sys.Env } {
+    let bad = std.sys.Env.arg(0u64) is .Some
+    invoke(consume, std.u64.black_box(if bad { 2u64 } else { 1u64 }))
+}

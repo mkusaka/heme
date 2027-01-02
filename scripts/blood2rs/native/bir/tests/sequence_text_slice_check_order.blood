@@ -1,0 +1,12 @@
+namespace probe;
+
+@inline(never)
+fn slice_len(s: view str, lo: u64, hi: u64) -> u8 {
+    let part: view str = s[lo..hi]
+    part.len().to_u8()
+}
+
+pub fn main() -> u8 {
+    // Byte 1 is a continuation byte. The out-of-range end must win.
+    slice_len("éclair", (1u64).black_box(), (8u64).black_box())
+}

@@ -1,0 +1,64 @@
+namespace probe;
+
+struct Entry { key: str, value: str }
+struct Stopped { entry: Entry, checksum: u64 }
+
+@inline(never)
+fn indexed(key: str) -> Entry {
+    Entry {
+        key: std.text.concat(key, "-an-owned-key-past-inline-capacity"),
+        value: std.text.concat(key, "-an-owned-value-past-inline-capacity"),
+    }
+}
+
+@inline(never)
+fn collect(stop: u64, limit: u64) -> (Entry, u64) fails { Stopped } {
+    let live = indexed("initial")
+    let checksum = 0u64
+    let i = 0u64
+    while i < limit {
+        let candidate = indexed("candidate")
+        i = i + 1u64
+        let kind = i % 4u64
+        if i == stop { fail Stopped { entry: move live, checksum } }
+        if kind == 0u64 {
+            live = indexed("retained")
+            checksum = checksum + live.key.len()
+            continue
+        }
+        if kind == 1u64 {
+            checksum = checksum + candidate.key.len()
+            if candidate.value.len() < candidate.key.len() { break }
+        } else {
+            let cap = std.num.min(candidate.value.len(), 3u64)
+            let j = 0u64
+            while j < cap {
+                let transient = indexed("inner")
+                if transient.key.len() < 24u64 { break }
+                let b = candidate.value.byte(j)
+                if b == 'c' { checksum = checksum + 2u64 }
+                else if b == 'a' {
+                    checksum = checksum + 3u64
+                    j = j + 1u64
+                    continue
+                }
+                else if b == 'n' { checksum = checksum + 5u64 }
+                else { break }
+                j = j + 1u64
+            }
+            if kind == 3u64 { checksum = checksum + live.value.len() }
+        }
+        if i == 6u64 && checksum > candidate.value.len() { break }
+    }
+    (move live, checksum)
+}
+
+pub fn main() -> u8 {
+    let .Ok((entry, ok)) = (try { collect(0u64, (10u64).black_box())? }) else { return 1u8 }
+    let .Err(bad) = (try { collect((5u64).black_box(), 10u64)? }) else { return 2u8 }
+    if entry.key != "retained-an-owned-key-past-inline-capacity" { return 3u8 }
+    if entry.key != bad.entry.key || entry.value != bad.entry.value { return 4u8 }
+    let extra = "candidate-an-owned-key-past-inline-capacity".len() + 10u64
+    if ok != bad.checksum + extra { return 5u8 }
+    141u8
+}

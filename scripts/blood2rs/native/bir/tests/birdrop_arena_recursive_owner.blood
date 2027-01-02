@@ -1,0 +1,46 @@
+namespace probe;
+
+enum Chain { End, Next { text: str, tail: Chain } }
+
+struct Stop { code: u64 }
+
+@inline(never)
+fn make(n: u64) -> Chain {
+    if n == 0u64 { return .End }
+    let text = std.text.concat("arena-recursive-owner-", "keeps-a-heap-payload")
+    let tail = make(n - 1u64)
+    .Next { text: move text, tail: move tail }
+}
+
+@inline(never)
+fn size(chain: view Chain) -> u64 {
+    match chain {
+        .End => 0u64,
+        .Next { text, tail } => text.len() + size(tail),
+    }
+}
+
+@inline(never)
+fn inner(source: Chain, fail_now: bool) -> u64 fails { Stop } {
+    provide { Arena } {
+        let items = std.slice.new<Chain>(2u64, source)
+        let sum = size(items[0u64]) + size(items[1u64])
+        if fail_now { fail Stop { code: sum } }
+        sum
+    }
+}
+
+pub fn main() -> u8 {
+    let source = make((3u64).black_box())
+    let original = size(source)
+    let observed = provide { Arena } {
+        let outer = std.slice.new<Chain>(3u64, source)
+        let good: Result<u64, Stop> = try { inner(source, false.black_box())? }
+        let bad: Result<u64, Stop> = try { inner(source, true.black_box())? }
+        let .Ok(ok) = good else { return 1u8 }
+        let .Err(stop) = bad else { return 2u8 }
+        ok + stop.code + size(outer[2u64])
+    }
+    if original == 0u64 || observed != original * 5u64 || size(source) != original { return 3u8 }
+    136u8
+}

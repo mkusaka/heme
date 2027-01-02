@@ -1,0 +1,36 @@
+/// The native comparison scan exposes operands read only by the diagnostic
+/// edge of TestCheck, beyond the instruction's explicit condition and site.
+namespace blood.drive;
+
+priv struct RustBirTestCheckScan { row: u64, scan: compiler.CheckScan }
+
+priv fn rust_bir_check_scan(mut work: RustBirWork, f: compiler.BirFunction, row: u64,
+    at: compiler.InstPosition, site: str,
+) -> compiler.CheckState fails { HostRefusal } {
+    if !(work.test_check_scan is .Some(cache) && cache.row == row) {
+        let blocks = Set.new<u32>()
+        for b in f.blocks {
+            if !blocks.insert(b.id) { fail HostRefusal { text: "$site: duplicate BIR test check block ${b.id}" } }
+        }
+        let rows = compiler.body_ops(f)
+        work.test_check_scan = .Some(RustBirTestCheckScan { row, scan: compiler.scan_checks_rows(f, rows) })
+    }
+    let .Some(cache) = work.test_check_scan else { fail HostRefusal { text: "$site: missing BIR test check scan" } }
+    cache.scan.lookup_at(at.block, at.index) ?? fail HostRefusal { text: "$site: unclassified BIR test check" }
+}
+
+/// Mark the actual captured comparison operands as reads of TestCheck. The
+/// frame planner keeps them in slots because the diagnostic renderer reads a
+/// slot even when the definition and comparison share a lexical Rust block.
+priv fn rust_bir_test_check_reads(mut reads: Vec<u32>, mut work: RustBirWork, f: compiler.BirFunction,
+    u: RustBirUnit, at: compiler.InstPosition,
+) fails { HostRefusal } {
+    let site = rust_bir_site(u, at.origin)
+    if rust_bir_check_scan(mut work, f, u.row, at, site)? is .Full { arm } {
+        if arm.l.to_u64() >= f.reg_types.len() || arm.r.to_u64() >= f.reg_types.len() {
+            fail HostRefusal { text: "$site: missing BIR test check comparison register" }
+        }
+        reads.push(arm.l)
+        reads.push(arm.r)
+    }
+}
