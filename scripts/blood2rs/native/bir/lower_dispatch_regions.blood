@@ -114,7 +114,7 @@ priv fn rust_bir_region_loop(edges: Vec<Vec<u32>>, pred: Vec<Vec<u64>>, head: u6
 
 priv fn rust_bir_dispatch_regions(f: compiler.BirFunction) -> RustBirRegions {
     let n = f.blocks.len()
-    if n <= RUST_BIR_FORWARD_LIMIT || n > RUST_BIR_REGION_FRAME_LIMIT { return RustBirRegions {} }
+    if n == 0u64 || n > RUST_BIR_REGION_FRAME_LIMIT { return RustBirRegions {} }
     let edges: Vec<Vec<u32>> = []
     let pred = Vec.filled<Vec<u64>>(n, [])
     let count = 0u64
@@ -154,15 +154,17 @@ priv fn rust_bir_in_region(regions: RustBirRegions, block: u64) -> bool {
     block < regions.owner.len() && regions.owner[block] != RUST_BIR_REGION_NONE
 }
 
-priv fn rust_bir_region_edge(regions: RustBirRegions, block: u64) -> RustBirFrameEdge {
+priv fn rust_bir_region_edge(regions: RustBirRegions, block: u64, plan: RustBirFramePlan, dispatch: bool) -> RustBirFrameEdge {
     let span_id = regions.owner[block]
     let head = regions.groups[span_id].order[0].to_u32()
-    RustBirFrameEdge { dispatch: false, next: regions.next[block], back: .Some(head), span_id: .Some(span_id) }
+    let after = if dispatch { Option<u32>.None } else { rust_bir_frame_edges(plan, head).next }
+    RustBirFrameEdge { dispatch: false, next: regions.next[block], back: .Some(head), span_id: .Some(span_id), dispatch_exit: dispatch, span_exit: after }
 }
 
-priv fn rust_bir_region_link(mut out: str, span: RustBirLoopRegion, bodies: Vec<str>) {
+priv fn rust_bir_region_link(mut out: str, span: RustBirLoopRegion, bodies: Vec<str>, as_arm: bool = true) {
     let head = span.order[0]
-    out.push("        $head => {\n            'blood_loop: loop {\n")
+    if as_arm { out.push("        $head => {\n") }
+    out.push("            'blood_loop: loop {\n")
     let next = span.order.len()
     while next > 1u64 {
         next -= 1u64
@@ -172,5 +174,6 @@ priv fn rust_bir_region_link(mut out: str, span: RustBirLoopRegion, bodies: Vec<
         out.push(bodies[span.order[i]])
         if i + 1u64 < span.order.len() && span.labels[i + 1u64] { out.push("    }\n") }
     }
-    out.push("            }\n        }\n")
+    out.push("            }\n")
+    if as_arm { out.push("        }\n") }
 }

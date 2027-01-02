@@ -91,6 +91,8 @@ priv struct RustBirFrameEdge {
     next: Option<u32> = .None,
     back: Option<u32> = .None,
     span_id: Option<u64> = .None,
+    dispatch_exit: bool = false,
+    span_exit: Option<u32> = .None,
 }
 
 priv fn rust_bir_frame_edges(plan: RustBirFramePlan, from: u32) -> RustBirFrameEdge {

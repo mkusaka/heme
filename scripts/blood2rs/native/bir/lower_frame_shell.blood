@@ -45,7 +45,11 @@ priv fn rust_bir_frame_block_end(mut out: str, dispatch: bool, many: bool) {
 priv fn rust_bir_frame_target(target: u32, edges: RustBirFrameEdge, owners: Vec<u64>) -> str {
     if edges.dispatch { "$target" }
     else if edges.back is .Some(head) && target == head { "continue 'blood_loop" }
-    else if edges.span_id is .Some(id) && (target.to_u64() >= owners.len() || owners[target.to_u64()] != id) { "{ bb = $target; break 'blood_loop; }" }
+    else if edges.span_id is .Some(id) && (target.to_u64() >= owners.len() || owners[target.to_u64()] != id) {
+        if edges.dispatch_exit { "{ bb = $target; break 'blood_loop; }" }
+        else if edges.span_exit == .Some(target) { "break 'blood_loop" }
+        else { "break 'bb$target" }
+    }
     else if edges.next is .Some(next) && target == next { "()" }
     else { "break 'bb$target" }
 }
