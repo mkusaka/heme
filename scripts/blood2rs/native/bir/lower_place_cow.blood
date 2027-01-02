@@ -1,0 +1,44 @@
+/// Mutable indexed projections use the same linked detach plan as sequence
+/// updates, but the place renderer itself neither resolves nor enqueues callees.
+namespace blood.drive;
+
+priv struct RustBirPlaceCow {
+    elem: u32
+    /// Checked sequence detach statement over `home` and `header`.
+    detach: str
+}
+
+/// Collect only buffers traversed by an index projection, not buffers that
+/// happen to be the final referent. Types here are local to the checked frame.
+priv fn rust_bir_place_cow_types(ctx: RustBirPlaceCtx, place: compiler.BirPlace) -> Vec<u32> {
+    let out: Vec<u32> = []
+    let ty = ctx.f.slots[place.root.to_u64()].ty
+    for proj in place.projections {
+        ty = match proj {
+            .Field { field_ty, .. } | .UnionField { field_ty, .. } | .Variant { field_ty, .. } => field_ty
+            .Deref { elem_ty, .. } => elem_ty
+            .Index { elem_ty, .. } => {
+                if ctx.types[ty.to_u64()] is .Buf && !out.contains(elem_ty) { out.push(elem_ty) }
+                elem_ty
+            }
+        }
+    }
+    out
+}
+
+/// Native checks bounds before detaching. A failing index and a read-only
+/// projection must not allocate even when the buffer points to static storage.
+priv fn rust_bir_mut_buffer_index(ctx: RustBirPlaceCtx, ptr: str, index: str, elem: u32, bounds: compiler.Bounds, plans: Vec<RustBirPlaceCow>) -> str fails { HostRefusal } {
+    let detach: Option<str> = for plan in plans {
+        if plan.elem == elem { break Option.Some(plan.detach.clone()) }
+    } else { Option.None }
+    let copy = detach ?? fail HostRefusal { text: "${ctx.site}: a mutable BIR buffer element address requires copy-on-write" }
+    let guard = if bounds is .Proved { "" } else { rust_bir_index_guard(rust_bir_bounds_message(ctx), "idx", "header.len") }
+    "{ let home = $ptr; let mut header = home.read(); let idx = $index; $guard $copy header.data.element(idx as usize) }"
+}
+
+/// Entry for mutable callers that have already resolved the sequence detach
+/// products for this exact place. Empty plans preserve all existing refusals.
+priv fn rust_bir_place_with_cow(ctx: RustBirPlaceCtx, place: compiler.BirPlace, plans: Vec<RustBirPlaceCow>) -> (str, u32) fails { HostRefusal } {
+    rust_bir_place_address(ctx, place, .Write, plans)?
+}

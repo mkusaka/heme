@@ -55,7 +55,15 @@ priv fn rust_bir_word_span(c: RustBirPlaceCtx, bounds: compiler.Bounds, bytes: u
 
 priv fn rust_bir_load_le(c: RustBirPlaceCtx, src: u32, index: u32, is_u64: bool, bounds: compiler.Bounds) -> str fails { HostRefusal } {
     let ty = c.f.reg_types[src.to_u64()]
-    let seq = if c.types[ty.to_u64()] is .Slice { rust_bir_reg(src) } else { rust_bir_text_reg(c, src)? }
+    let base = match c.types[ty.to_u64()] {
+        .View { elem } | .Mut { elem } => elem
+        _ => ty
+    }
+    let seq = match c.types[base.to_u64()] {
+        .Slice { elem } if c.types[elem.to_u64()] is .Scalar { scalar: .U8 } => rust_bir_reg(src)
+        .Slice => fail HostRefusal { text: "${c.site}: BIR little-endian load requires byte elements" }
+        _ => rust_bir_text_reg(c, src)?
+    }
     let word = if is_u64 { "u64" } else { "u32" }
     let guard = rust_bir_word_span(c, bounds, if is_u64 { 8u64 } else { 4u64 })
     "{ let seq = $seq; let idx = ${rust_bir_reg(index)}; $guard ${word}::from_le(seq.data.element(idx as usize).project::<$word>(0).read()) }"
@@ -70,7 +78,7 @@ priv fn rust_bir_store_le(mut work: RustBirWork, prog: blood.query.ClosedBundle,
     match c.types[ty.to_u64()] {
         .Slice { elem } if c.types[elem.to_u64()] is .Scalar { scalar: .U8 } => "{ let seq = $ptr.read(); let idx = ${rust_bir_reg(index)}; $guard $store }"
         .Buf { elem } if c.types[elem.to_u64()] is .Scalar { scalar: .U8 } => {
-            let detach = rust_bir_buf_detach_plain(mut work, prog, c, elem)?
+            let detach = rust_bir_buf_detach(mut work, prog, c, elem, "header.len")?
             "{ let home = $ptr; let mut header = home.read(); let seq = header; let idx = ${rust_bir_reg(index)}; $guard $detach let seq = header; $store }"
         }
         _ => fail HostRefusal { text: "${c.site}: BIR little-endian store requires a byte buffer or byte slice" }
@@ -87,8 +95,8 @@ priv fn rust_bir_literal(mut work: RustBirWork, value: str) -> str {
     "rt::Str::literal(BIR_TEXT_$row.as_bytes())"
 }
 
-priv fn rust_bir_sequences_inst(mut out: str, mut work: RustBirWork, prog: blood.query.ClosedBundle, c: RustBirPlaceCtx, op: compiler.BirOp) -> bool fails { HostRefusal } {
-    if rust_bir_sequence_growth_inst(mut out, mut work, prog, c, op)? { return true }
+priv fn rust_bir_sequences_inst(mut out: str, mut work: RustBirWork, prog: blood.query.ClosedBundle, c: RustBirPlaceCtx, op: compiler.BirOp, at: Option<compiler.InstPosition> = .None) -> bool fails { HostRefusal } {
+    if rust_bir_sequence_growth_inst(mut out, mut work, prog, c, op, at)? { return true }
     if rust_bir_sequence_text_value(mut work, prog, c, op)? is .Some((dst, code)) {
         out.push("            r$dst.ptr().write($code);\n")
         return true
@@ -100,6 +108,15 @@ priv fn rust_bir_sequences_inst(mut out: str, mut work: RustBirWork, prog: blood
         .StrByte { dst, src, index, bounds } => (dst, rust_bir_str_byte(c, src, index, bounds)?)
         .StrSlice { dst, src, start, end, bounds } => (dst, rust_bir_str_view_slice(c, dst, src, start, end, bounds)?)
         .StrFromUtf8Unchecked { dst, src } => (dst, rust_bir_utf8_unchecked(mut work, prog, c, src)?)
+        .StrPush { place, src } => {
+            let position = at ?? fail HostRefusal { text: "${c.site}: BIR StrPush requires its counted instruction position" }
+            out.push("            ${rust_bir_str_push(mut work, prog, c, place, src, position)?}\n")
+            return true
+        }
+        .BufIntoStr { dst, src, len, bounds } => {
+            let position = at ?? fail HostRefusal { text: "${c.site}: BIR BufIntoStr requires its counted instruction position" }
+            (dst, rust_bir_buf_into_str(mut work, prog, c, src, len, bounds, position)?)
+        }
         .LoadLe { dst, src, index, is_u64, bounds } => (dst, rust_bir_load_le(c, src, index, is_u64, bounds)?)
         .StoreLe { place, width, value, index, bounds } => {
             out.push("            ${rust_bir_store_le(mut work, prog, c, place, width, value, index, bounds)?}\n")
@@ -112,20 +129,22 @@ priv fn rust_bir_sequences_inst(mut out: str, mut work: RustBirWork, prog: blood
             let (ptr, _) = rust_bir_buf_read(c, source)?
             (dst, "$ptr.read().len")
         }
-        .BufGet { dst, source, index, bounds, .. } => (dst, rust_bir_buf_get(c, source, index, bounds)?)
+        .BufGet { dst, source: .Const { def, fields }, index, bounds, .. } => (dst, rust_bir_baked_buf_get(mut work, prog, c, dst, def, fields, index, bounds)?)
+        .BufGet { dst, source, index, bounds, take } => (dst, rust_bir_sequence_get(mut work, prog, c, dst, source, index, bounds, take)?)
         .BufStrView { dst, place, from, to, bounds } => (dst, rust_bir_buf_str_view(mut work, prog, c, dst, place, from, to, bounds)?)
         .BufSlice { dst, elem_ty, place, start, end, writable, bounds } => (dst, rust_bir_sequence_slice(mut work, prog, c, place, elem_ty, start, end, writable, bounds)?)
-        .BufSet { place, index, elem, bounds, .. } => {
-            out.push("            ${rust_bir_buf_set(mut work, prog, c, place, index, elem, bounds)?}\n")
+        .BufSet { place, index, elem, bounds, taken } => {
+            out.push("            ${rust_bir_buf_set(mut work, prog, c, place, index, elem, bounds, taken, at)?}\n")
             return true
         }
         .BufCopyBytes { place, at, src, from, count, bounds } => {
             out.push("            ${rust_bir_buf_copy_bytes(mut work, prog, c, place, at, src, from, count, bounds)?}\n")
             return true
         }
-        .BufPop { dst, place, bounds } => (dst, rust_bir_buf_pop(c, place, bounds)?)
-        .BufTruncate { place, len } => { out.push("            ${rust_bir_buf_truncate(c, place, len)?}\n"); return true }
-        .BufDropFrom { place, .. } => { out.push("            ${rust_bir_buf_drop_from(c, place)?}\n"); return true }
+        .BufPushWithinCap { dst, enum_hash, place, elem } => (dst, rust_bir_buf_try_push(mut work, c, dst, enum_hash, place, elem, at)?)
+        .BufPop { dst, place, bounds } => (dst, rust_bir_sequence_pop(mut work, prog, c, place, bounds)?)
+        .BufTruncate { place, len } => { out.push("            ${rust_bir_sequence_truncate(mut work, prog, c, place, len)?}\n"); return true }
+        .BufDropFrom { place, start } => { out.push("            ${rust_bir_sequence_drop_from(mut work, prog, c, place, start)?}\n"); return true }
         _ => return false
     }
     out.push("            r$dst.ptr().write($code);\n")

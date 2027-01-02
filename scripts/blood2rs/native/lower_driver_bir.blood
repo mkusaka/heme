@@ -3,7 +3,7 @@
 namespace heme_b2r_native
 
 @derive(std.Json)
-priv struct ConvertBirReceipt {path:str,entry:str,emitted:u64,closed:u64,mode:str}
+priv struct ConvertBirReceipt {path:str,entry:str,emitted:u64,closed:u64,mode:str,view_clones:u64}
 @derive(std.Json)
 priv struct ConvertBirNative {linker:str,args:Vec<str>}
 
@@ -42,14 +42,22 @@ priv fn convert_bir_bundle_path(bundle:str,name:str) -> Option<str> needs {std.s
     if std.sys.Fs.exists(path) ?? fail convert_fault("cannot inspect BIR toolchain input: $path") {.Some(path)}else{.None}
 }
 
-priv fn convert_bir_std(stage:str,bundle:str) -> Option<str> needs {std.sys.Fs,std.sys.Env} fails {ConvertFault} {
+priv fn convert_bir_outside(out:str,source:str,label:str) fails {ConvertFault} {
+    if source=="/" || out==source || out.starts_with("$source/") {fail convert_fault("output must be outside the $label: $source")}
+}
+
+priv fn convert_bir_std_input(bundle:str) -> Option<str> needs {std.sys.Fs,std.sys.Env} fails {ConvertFault} {
     let configured=std.sys.Env.var_non_empty("BLOOD2RS_STD_STORE") ?? convert_bir_bundle_path(bundle,"std-store")? ?? std.sys.Env.var_non_empty("BLOOD_STD_STORE") ?? return .None
     if configured=="0" {return .Some(configured.clone())}
-    let source=std.sys.Fs.resolve(configured) ?? fail convert_fault("cannot resolve sealed std store: $configured")
+    .Some(std.sys.Fs.resolve(configured) ?? fail convert_fault("cannot resolve sealed std store: $configured"))
+}
+
+priv fn convert_bir_std(stage:str,input:Option<str>) -> Option<str> needs {std.sys.Fs} fails {ConvertFault} {
+    let source=input ?? return .None
+    if source=="0" {return .Some(source.clone())}
     let dest="$stage/std-store"
-    if dest==source || dest.starts_with("$source/") {fail convert_fault("output must be outside the sealed std store")}
     convert_bir_dir(dest)?
-    convert_copy_tree(source,dest,0u64)?
+    convert_copy_tree(source,dest,0u64,true)?
     .Some(dest)
 }
 
@@ -79,6 +87,7 @@ priv fn convert_bir_native_cargo(out:str,workspace:str,manifest:ConvertBirNative
         else if arg.starts_with("-L$out/") {arguments.push("search\t${arg[out.len()+3u64..arg.len()]}\n")}
         else {arguments.push("arg\t$arg\n")}
     }
+    let cargo_linker=""
     if manifest.linker!="" {
         let requested=manifest.linker.clone()
         let linker=if requested.starts_with("/") {requested.clone()}else if requested.contains("/") {std.path.join(workspace,requested)}else{
@@ -91,11 +100,19 @@ priv fn convert_bir_native_cargo(out:str,workspace:str,manifest:ConvertBirNative
         }
         convert_bir_dir("$out/.cargo")?
         convert_bir_write("$out/.cargo/config.toml","[target.'cfg(all())']\nlinker = ${std.json.encode(linker)}\n")?
+        cargo_linker=linker.clone()
     }
+    convert_bir_write("$out/native-linker.txt",cargo_linker)?
     convert_bir_write("$out/native-link.txt",arguments)?
     let build="#![forbid(unsafe_code)]
 fn main() {
     println!(\"cargo::rerun-if-changed=native-link.txt\");
+    println!(\"cargo::rerun-if-changed=native-linker.txt\");
+    println!(\"cargo::rerun-if-env-changed=RUSTC_LINKER\");
+    let linker = include_str!(\"native-linker.txt\");
+    if !linker.is_empty() {
+        assert_eq!(std::env::var(\"RUSTC_LINKER\").as_deref(), Ok(linker), \"Cargo must use the compiler-selected native linker; build from the export directory without a linker override\");
+    }
     let root = std::env::var(\"CARGO_MANIFEST_DIR\").expect(\"Cargo project directory\");
     assert!(!root.contains(['\\r', '\\n']), \"Cargo cannot transport this project path to the linker\");
     for line in include_str!(\"native-link.txt\").lines() {
@@ -122,12 +139,23 @@ priv fn convert_bir_project(options:ConvertOptions) -> u8 needs {std.sys.Fs,std.
     if options.entry.starts_with("-") {fail convert_fault("entry cannot be a compiler option")}
     let project=std.sys.Fs.resolve(options.project) ?? fail convert_fault("cannot resolve PROJECT")
     let out=convert_bir_output_path(options.out)?
-    if project=="/" || out==project || out.starts_with("$project/") {fail convert_fault("output must be outside the source workspace")}
+    convert_bir_outside(out,project,"source workspace")?
     let compiler=convert_tool("BLOOD2RS_BIR","blood-bir")?
     let bundle=std.path.parent(compiler.image) ?? fail convert_fault("cannot locate the patched compiler bundle")
     let rt_path=std.sys.Env.var_non_empty("BLOOD2RS_BIR_RT") ?? convert_bir_bundle_path(bundle,"rt")? ?? fail convert_fault("set BLOOD2RS_BIR_RT to the matching native/bir/rt directory")
     let rt=std.sys.Fs.resolve(rt_path) ?? fail convert_fault("cannot resolve the BIR runtime crate")
-    if out==rt || out.starts_with("$rt/") {fail convert_fault("output must be outside the BIR runtime crate")}
+    convert_bir_outside(out,rt,"BIR runtime crate")?
+    let runtime_manifest="$rt/Cargo.toml"
+    let runtime_meta=std.sys.Fs.lstat(runtime_manifest) ?? fail convert_fault("missing runtime Cargo manifest: $runtime_manifest")
+    let runtime_src=std.sys.Fs.lstat("$rt/src") ?? fail convert_fault("missing runtime source directory: $rt/src")
+    if !(runtime_meta.kind is .File) || !(runtime_src.kind is .Dir) {fail convert_fault("invalid BIR runtime crate inputs: $rt")}
+    let std_input=convert_bir_std_input(bundle)?
+    if std_input is .Some(path) && path!="0" {convert_bir_outside(out,path,"sealed std store")?}
+    let cache_input:Option<str>=if std.sys.Fs.exists("$project/package.lock") ?? fail convert_fault("cannot inspect the package lock") {
+        let cache=std.sys.Fs.resolve(convert_package_cache()?) ?? fail convert_fault("cannot resolve package cache")
+        convert_bir_outside(out,cache,"package cache")?
+        .Some(cache)
+    }else{.None}
     // Do not run a compiler process in the original checkout.
     let version=convert_child(compiler,bundle,["--version"])?
     if !(version=="blood 0.0.28\n" || version.starts_with("blood 0.0.28 ")) {fail convert_fault("patched Blood 0.0.28 is required")}
@@ -137,19 +165,19 @@ priv fn convert_bir_project(options:ConvertOptions) -> u8 needs {std.sys.Fs,std.
     convert_bir_dir(stage)?
     convert_bir_dir(root)?
     convert_bir_dir("$stage/tmp")?
-    let before=workspace_digest(project) ?? fail convert_fault("cannot hash source workspace: $project")
-    convert_copy_tree(project,root,0u64)?
-    if workspace_digest(project)!=.Some(before.clone()) || workspace_digest(root)!=.Some(before.clone()) {fail convert_fault("source workspace changed during stage")}
+    let before=workspace_digest(project,false,true) ?? fail convert_fault("cannot hash source workspace: $project")
+    convert_copy_tree(project,root,0u64,true)?
+    if workspace_digest(project,false,true)!=.Some(before.clone()) || workspace_digest(root,false,true)!=.Some(before.clone()) {fail convert_fault("source workspace changed during stage")}
     convert_checkout_boundary(root)?
-    let store=convert_bir_std(stage,bundle)?
-    let cache=convert_locked_packages(compiler,root,stage,true)?
+    let store=convert_bir_std(stage,std_input)?
+    let cache=convert_locked_packages(compiler,root,stage,true,cache_input)?
     let env=convert_bir_process_env(stage,cache,store)
     convert_bir_dir("$out/src")?
     let main_path="$out/src/main.rs"
     let response=convert_bir_step(compiler,root,["build","--offline","--emit-ir","--json","--db","$stage/db","-o",main_path.clone(),options.entry.clone()],.Some(env))?
-    if workspace_digest(root)!=.Some(before) {fail convert_fault("compiler changed staged Blood sources or the package lock")}
+    if workspace_digest(root,false,true)!=.Some(before) {fail convert_fault("compiler changed staged Blood sources or the package lock")}
     let report=(try std.json.decode<ConvertBirReceipt>(response)).ok() ?? fail convert_fault("missing Rust emission receipt; use the patched Blood compiler")
-    if report.path!=main_path || report.entry=="" || report.mode!="1" || report.emitted==0u64 || report.emitted>report.closed {
+    if report.path!=main_path || report.entry=="" || report.mode!="1" || report.emitted==0u64 || report.emitted>report.closed || report.view_clones!=0u64 {
         fail convert_fault("contradictory Rust emission receipt: $response")
     }
     let emitted=std.sys.Fs.lstat(main_path) ?? fail convert_fault("missing emitted Rust crate root: $main_path")
@@ -159,9 +187,10 @@ priv fn convert_bir_project(options:ConvertOptions) -> u8 needs {std.sys.Fs,std.
     convert_bir_native_cargo(out,root,native)?
     convert_bir_dir("$out/rt")?
     // Copy only Cargo's published inputs, not a local runtime target directory.
-    let _=std.sys.Fs.copy_file("$rt/Cargo.toml","$out/rt/Cargo.toml") ?? fail convert_fault("cannot stage runtime Cargo manifest")
+    let copied=std.sys.Fs.copy_file(runtime_manifest,"$out/rt/Cargo.toml") ?? fail convert_fault("cannot stage runtime Cargo manifest")
+    if copied!=runtime_meta.len || (try std.sys.Fs.lstat(runtime_manifest)).ok()!=.Some(runtime_meta) {fail convert_fault("runtime manifest changed during conversion: $runtime_manifest")}
     convert_bir_dir("$out/rt/src")?
-    convert_copy_tree("$rt/src","$out/rt/src",0u64)?
+    convert_copy_tree("$rt/src","$out/rt/src",0u64,true)?
     let manifest="[package]\nname = \"blood2rs-output\"\nversion = \"0.0.0\"\nedition = \"2024\"\npublish = false\n\n[workspace]\nexclude = [\"rt\"]\n\n[dependencies]\nrt = { package = \"blood-bir-rt\", path = \"rt\" }\n\n[lints.rust]\nunsafe_code = \"forbid\"\n"
     convert_bir_write("$out/bir-audit.json",response)?
     convert_bir_write("$out/Cargo.toml",manifest)?
@@ -173,6 +202,6 @@ priv fn convert_bir_project(options:ConvertOptions) -> u8 needs {std.sys.Fs,std.
         if !(stat.kind is .File) || stat.len==0u64 || (stat.mode & 73u16)==0u16 {fail convert_fault("invalid Cargo host executable: $binary")}
         std.sys.Stdio.eprintln("built $binary")
     }
-    std.sys.Stdio.eprintln("converted ${report.entry} (${report.emitted}/${report.closed} emitted/closed units; 0 view clones) to $out")
+    std.sys.Stdio.eprintln("converted ${report.entry} (${report.emitted}/${report.closed} emitted/closed units; ${report.view_clones} view clones) to $out")
     0u8
 }

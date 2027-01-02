@@ -14,6 +14,10 @@ priv struct RustBirWork {
     sites: RustBirSitePool = RustBirSitePool {}
     baked: Map<u64, RustBakedSymbol> = Map.new()
     baked_text: str = ""
+    glue_defs: Map<u64, RustBirGlueDef> = Map.new()
+    glue_live: Set<u64> = Set.new()
+    glue_text: str = ""
+    glue_trace: Vec<u64> = []
 }
 
 priv fn rust_bir_enqueue(mut work: RustBirWork, row: u64) {
@@ -119,7 +123,6 @@ priv fn rust_bir_emit_fn(mut out: str, mut work: RustBirWork, prog: blood.query.
     for gap in rust_bir_fn_gaps(f) { fail HostRefusal { text: "$site: unsupported BIR function: $gap" } }
     if rust_bir_value_gap(work, lu.id, f) is .Some(gap) { fail HostRefusal { text: "$site: unsupported BIR budget: $gap" } }
     let (counted, _) = rust_bir_value_budget(work, lu.id)
-    if rust_bir_ownership_gap(work, u, f) is .Some(gap) { fail HostRefusal { text: "$site: $gap" } }
     let ret = rust_bir_frame_type(work, u, types, f.return_type, site)?
     let name = rust_bir_name(row, u.label)
     let header = rust_bir_call_header(f)
@@ -151,7 +154,7 @@ priv fn rust_bir_emit_fn(mut out: str, mut work: RustBirWork, prog: blood.query.
         rust_bir_header_block_entry(mut out, mut work, prog, frame, bi)?
         for i in 0..b.insts.len() {
             let inst = b.insts[i]
-            rust_bir_emit_origin_note(mut out, u, inst.origin)
+            rust_bir_emit_origin_run_note(mut out, u, b.insts, i, inst.origin)
             if counted { rust_bir_step_inst(mut out, u, inst) }
             rust_bir_emit_inst(mut out, mut work, prog, f, u, inst, layout, const_u8, mut orders, compiler.InstPosition { block: b.id, index: i, origin: inst.origin })?
             let ctx = RustBirPlaceCtx { f, types, site: rust_bir_site(u, inst.origin), u, origin: inst.origin, layout }
@@ -169,7 +172,7 @@ priv fn rust_bir_emit_fn(mut out: str, mut work: RustBirWork, prog: blood.query.
             .Return { value, origin } => {
                 let ctx = RustBirPlaceCtx { f, types, site: rust_bir_site(u, origin), u, origin, layout }
                 out.push("            let result = ${rust_bir_reg(value)};\n")
-                rust_bir_header_return(mut out, mut work, prog, ctx)?
+                rust_bir_header_return(mut out, mut work, prog, ctx, .Some(bi))?
                 out.push("            return result;\n")
             }
             .Trap { kind, origin } => rust_bir_trap_term(mut out, u, origin, kind)
@@ -178,7 +181,7 @@ priv fn rust_bir_emit_fn(mut out: str, mut work: RustBirWork, prog: blood.query.
         rust_bir_frame_block_end(mut out, dispatch)
     }
     rust_bir_frame_shell_end(mut out, dispatch)
-    rust_bir_emit_c_export(mut out, name, u, f, types, prog.target)?
+    rust_bir_emit_c_export(mut out, mut work, name, u, f, prog.target)?
     ret
 }
 
@@ -251,5 +254,6 @@ fn rust_bir_program(prog: blood.query.ClosedBundle, sources: Map<blood.link.Unit
     out.push(work.literal_defs)
     out.push(work.sites.defs)
     out.push(work.baked_text)
+    out.push(work.glue_text)
     rust_bir_module_finish(move modules, move out, work.pending.len())
 }

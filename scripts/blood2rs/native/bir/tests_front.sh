@@ -19,7 +19,12 @@ export BLOOD2RS_BIR_RT="${BLOOD2RS_BIR_RT:-$bundle/rt}"
 fixture="$here/tests/front_native"
 cp -R "$fixture" "$work/project with spaces"
 project="$work/project with spaces"
-mkdir "$work/clean"
+mkdir "$work/clean" "$work/no-facts-tools"
+for tool in jq python python3 blood-facts blood-syntax; do
+    printf '%s\n' '#!/bin/sh' 'printf "unexpected conversion helper: %s\n" "$0" >&2' 'exit 88' > "$work/no-facts-tools/$tool"
+    chmod +x "$work/no-facts-tools/$tool"
+done
+export PATH="$work/no-facts-tools:$PATH"
 export BLOOD2RS_PKG_CACHE="$work/absent-pkg-cache"
 cp -R "$project" "$work/reference-src"
 git -C "$work/reference-src" init -q
@@ -54,6 +59,23 @@ diff -u "$work/ref.out" "$work/rebuild.out"
 diff -u "$work/ref.err" "$work/rebuild.err"
 [[ $rebuild_rc == "$ref_rc" ]]
 
+cargo=${CARGO:-cargo}
+linker=$(<"$work/relocated cargo/native-linker.txt")
+[[ -n $linker ]]
+mkdir "$work/other-linker"
+# Keep the basename: multicall system linker shims dispatch by argv[0].
+alias="$work/other-linker/${linker##*/}"
+ln -s "$linker" "$alias"
+host=$("$cargo" -vV | awk '/^host: / {print $2}' | tr '[:lower:]-' '[:upper:]_')
+if (
+    cd "$work/relocated cargo"
+    bir_step env "CARGO_TARGET_${host}_LINKER=$alias" "$cargo" build --offline --target-dir "$work/override-target"
+) > "$work/override.log" 2>&1; then
+    echo 'expected refusal: native linker differs from compiler receipt' >&2
+    exit 1
+fi
+grep -F 'Cargo must use the compiler-selected native linker' "$work/override.log"
+
 if "$front" convert "$project" --entry no_such_entry.main --out "$work/unknown" --build > "$work/unknown.log" 2>&1; then
     echo 'expected refusal: nonexistent compiler entry' >&2
     exit 1
@@ -77,6 +99,19 @@ if "$front" convert "$project" --entry probe.main --out "$project/invalid" > "$w
 fi
 grep -F 'output must be outside the source workspace' "$work/nested.log"
 [[ ! -e $project/invalid ]]
+
+mkdir "$work/protected-store" "$work/protected-cache"
+if BLOOD2RS_STD_STORE="$work/protected-store" "$front" convert "$project" --entry probe.main --out "$work/protected-store/invalid" > "$work/nested-store.log" 2>&1; then
+    echo 'expected refusal: output nested in the input std store' >&2
+    exit 1
+fi
+grep -F 'output must be outside the sealed std store' "$work/nested-store.log"
+if BLOOD2RS_PKG_CACHE="$work/protected-cache" "$front" convert "$project" --entry probe.main --out "$work/protected-cache/invalid" > "$work/nested-cache.log" 2>&1; then
+    echo 'expected refusal: output nested in the input package cache' >&2
+    exit 1
+fi
+grep -F 'output must be outside the package cache' "$work/nested-cache.log"
+[[ ! -e $work/protected-store/invalid && ! -e $work/protected-cache/invalid ]]
 
 ln -s "$work/never-created" "$work/dangling"
 if "$front" convert "$project" --entry probe.main --out "$work/dangling" > "$work/dangling.log" 2>&1; then
