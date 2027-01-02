@@ -79,7 +79,8 @@ readers and runs both positive layouts and contradictory-Contract controls.
 ## Convert a Blood project
 
 Build the Blood driver as described below. Then build the patched compiler bundle
-once (the pinned compiler, its matching sealed std store, and the Rust runtime):
+once (the pinned compiler, its matching sealed std store, and the Rust runtime).
+Setup keeps only that bundle; its temporary compiler checkout and build cache are removed:
 
 ```sh
 ./bir/build.sh "$(command -v blood)" "$BLOOD_SRC" /absolute/new-bir-toolchain
