@@ -1,0 +1,18 @@
+/// Runtime borrow operations whose physical representation is already decided by checked BIR.
+namespace blood.drive;
+
+priv fn rust_bir_host_borrow(mut out: str, op: compiler.BirOp) -> bool {
+    match op {
+        .RtBindBorrow { dst, src, .. } => {
+            // The owner place is a proof edge. Native emission copies the checked value
+            // without acquiring ownership and does not evaluate the owner projection.
+            if dst != src { rust_bir_host_set(mut out, dst, rust_bir_reg(src)) }
+        }
+        .ArenaEmptySlice { dst } => {
+            // Native arena empty slices use null, unlike validated raw-parts slices.
+            rust_bir_host_set(mut out, dst, "rt::Slice { data: rt::P::from_address(0), len: 0 }")
+        }
+        _ => return false
+    }
+    true
+}

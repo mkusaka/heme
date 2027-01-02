@@ -1,0 +1,13 @@
+namespace probe;
+
+fn elements(x: u8) -> ([(u8, u32); 3], [(); 2]) {
+    ([(x, 3u32), (x + 2u8, 5u32), (x + 4u8, 7u32)], [(), ()])
+}
+
+pub fn main() -> u8 {
+    let (items, units) = elements(std.u8.black_box(20u8))
+    let idx = std.u64.black_box(1u64)
+    let pair = items[idx]
+    let _ = units[idx]
+    pair.0 + pair.1.to_u8()
+}

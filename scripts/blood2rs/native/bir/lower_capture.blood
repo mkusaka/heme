@@ -1,0 +1,104 @@
+/// A synchronous `MakeStackFn` environment is a table of addresses. By-place
+/// captures remain live aliases; adapting their value early is not a copy of
+/// what the thunk would otherwise read later.
+namespace blood.drive;
+
+priv fn rust_bir_capture_name(at: compiler.InstPosition) -> str { "cap_${at.block}_${at.index}" }
+
+priv struct RustBirCaptureCell { decls: str = "", setup: str = "", addr: str }
+
+priv fn rust_bir_capture_cell(mut data: RustBirLayouts, c: RustBirPlaceCtx, row: u64, target_types: Vec<compiler.BirTypeNode>, formal: compiler.BirParam, cap: compiler.BirCallArg, name: str) -> RustBirCaptureCell fails { HostRefusal } {
+    let m = data.tables.module
+    let site = c.site
+    let ty = rust_bir_global_type(data, row, formal.ty)
+    let formal_ty = "B2T$ty"
+    let (ptr, actual, convention, reg) = match cap {
+        .ByPlace { place, convention } => {
+            let (ptr, pty) = rust_bir_place(c, place)?
+            (ptr, pty, convention, Option<u32>.None)
+        }
+        .ByValue { reg, convention } => ("r$reg.ptr()", c.f.reg_types[reg.to_u64()], convention, Option<u32>.Some(reg))
+    }
+    if convention != formal.convention { fail HostRefusal { text: "$site: contradictory stack capture convention" } }
+    if convention is .Move && data.own[ty.to_u64()] { fail HostRefusal { text: "$site: repeated closure calls cannot move one owning capture" } }
+    let actual_ty = rust_bir_global_type(data, c.u.row, actual)
+    if convention is .Inout && compiler.ty_contains_union(m, data.memo, actual_ty, 0) {
+        fail HostRefusal { text: "$site: mutable union capture needs its native padding-freeze path" }
+    }
+    let at = actual
+    let have = rust_bir_thin_depth(c.types, actual, site)?
+    let want = rust_bir_thin_depth(target_types, formal.ty, site)?
+    let decls = ""
+    let setup = ""
+    if reg is .Some(r) {
+        let counted = c.f.counted ?? fail HostRefusal { text: "$site: missing solved capture ownership" }
+        if data.own[actual_ty.to_u64()] && !counted.regs[r.to_u64()].borrowed {
+            fail HostRefusal { text: "$site: by-value owning capture needs native staging, retain and frame cleanup" }
+        }
+        if !compiler.uses_reg_cell(m, mut data.memo, actual_ty) && have <= want {
+            decls.push("    let ${name}_value = rt::Slot::<B2T$actual_ty>::uninit();\n")
+            setup.push("${name}_value.ptr().write($ptr.read()); ")
+            ptr = "${name}_value.ptr()"
+        }
+    }
+    if want > have + 1 { fail HostRefusal { text: "$site: stack capture cannot reach the formal view depth" } }
+    let formal_node = target_types[formal.ty.to_u64()]
+    let adapted: Option<str> = if want == have + 1 {
+        .Some(ptr.clone())
+    } else {
+        for _ in want..have {
+            let .View { elem } = c.types[at.to_u64()] else { fail HostRefusal { text: "$site: invalid checked capture view chain" } }
+            at = elem
+            ptr.push(".read()")
+        }
+        if c.types[at.to_u64()] is .Str && formal_node is .View { elem } && target_types[elem.to_u64()] is .Str {
+            .Some(rust_bir_text_parts(ptr, c.types, at, site)?)
+        } else if formal_node is .Str && c.types[at.to_u64()] is .View { elem } && c.types[elem.to_u64()] is .Str {
+            .Some("rt::Str::from_view($ptr.read(), ${std.rt.STR_CAP_BORROWED}u64)")
+        } else { .None }
+    }
+    if adapted is .Some(value) {
+        decls.push("    let ${name}_adapted = rt::Slot::<$formal_ty>::uninit();\n")
+        setup.push("${name}_adapted.ptr().write($value); ")
+        ptr = "${name}_adapted.ptr()"
+    }
+    setup.push("let $name: rt::P<$formal_ty> = $ptr; ")
+    RustBirCaptureCell { decls: move decls, setup: move setup, addr: "$name" }
+}
+
+priv struct RustBirStackEnv { decls: str = "", setup: str = "", thunk_setup: str = "", args: str = "", raw: str = "core::ptr::null_mut()" }
+
+priv fn rust_bir_stack_env(mut work: RustBirWork, c: RustBirPlaceCtx, row: u64, target: blood.link.LinkUnit, formals: Vec<compiler.BirParam>, first: u64, dst: u32, caps: Vec<compiler.BirCallArg>, name: str) -> RustBirStackEnv fails { HostRefusal } {
+    if caps.len() == 0 { return RustBirStackEnv {} }
+    let data = std.mem.take(mut work.physical) ?? fail HostRefusal { text: "${c.site}: missing linked stack capture layouts" }
+    let result: Result<RustBirStackEnv, HostRefusal> = try {
+        let ty = rust_bir_global_type(data, c.u.row, c.f.reg_types[dst.to_u64()])
+        if compiler.is_task_packet_dst(data.tables.module, ty, caps.len()) {
+            rust_bir_task_env(mut data, c, row, target, first, caps, name)?
+        } else { rust_bir_addr_table(mut data, c, row, target.unit.types, formals, first, caps, name)? }
+    }
+    work.physical = .Some(move data)
+    match move result { .Ok(env) => move env, .Err(reason) => fail reason }
+}
+
+priv fn rust_bir_addr_table(mut data: RustBirLayouts, c: RustBirPlaceCtx, row: u64, target: Vec<compiler.BirTypeNode>, formals: Vec<compiler.BirParam>, first: u64, caps: Vec<compiler.BirCallArg>, name: str) -> RustBirStackEnv fails { HostRefusal } {
+    if caps.len() > compiler.MAX_STACK_FRAME_BYTES / 8u64 {
+        fail HostRefusal { text: "${c.site}: stack callable capture table exceeds the native frame limit" }
+    }
+    let decls = "    let ${name}_env = rt::Slot::<[rt::P<()>; ${caps.len()}]>::uninit();\n"
+    let setup = ""
+    let addresses = ""
+    let args = ""
+    for i in 0..caps.len() {
+        let p = formals[first + i]
+        let ty = rust_bir_global_type(data, row, p.ty)
+        let cell = rust_bir_capture_cell(mut data, c, row, target, p, caps[i], "${name}_$i")?
+        decls.push(cell.decls)
+        setup.push(cell.setup)
+        addresses.push("${cell.addr}.project::<()>(0), ")
+        let address = "rt::P::from_raw(_env.cast::<rt::P<()>>()).element($i).read().project::<B2T$ty>(0)"
+        args.push(if rust_bir_indirect(target[p.ty.to_u64()], p.convention) { "$address, " } else { "$address.read(), " })
+    }
+    setup.push("${name}_env.ptr().write([$addresses]); ")
+    RustBirStackEnv { decls: move decls, setup: move setup, args: move args, raw: "${name}_env.ptr().as_raw().cast::<()>()" }
+}

@@ -1,0 +1,62 @@
+/// Address projections for relocated, compiler-laid-out aggregates.
+namespace blood.drive;
+
+priv struct RustBirCellVariant {
+    pointer_offset: Option<u64>
+    fields: Vec<Option<u64>>
+}
+
+/// Recursive variants store a payload pointer, rather than an inline record.
+/// Cache the pointer offset separately from the cell-relative record offsets.
+priv fn rust_bir_cell_variant(m: compiler.BirModule, mut memo: compiler.AbiMemo, def: u32, variant: u32) -> Option<RustBirCellVariant> {
+    let row = compiler.memo_enum_row(memo, def) ?? return .None
+    let e = m.enums[row.to_u64()]
+    if !compiler.is_cell(e, m, variant) { return .None }
+    let pointer_offset = compiler.enum_variant_payload_offset(m, mut memo, def, variant)
+    let fields: Vec<Option<u64>> = [compiler.variant_field_byte_offset(m, mut memo, def, variant, i) for i in 0..e.variants[variant.to_u64()].fields.len()]
+    .Some(RustBirCellVariant { pointer_offset, fields: move fields })
+}
+
+priv fn rust_bir_cell_address(cell: RustBirCellVariant, field: u64, ptr: str, result: str, site: str) -> str fails { HostRefusal } {
+    if field >= cell.fields.len() { fail HostRefusal { text: "$site: missing checked recursive variant field $field" } }
+    let pointer_offset = cell.pointer_offset ?? fail HostRefusal { text: "$site: missing checked recursive variant pointer offset" }
+    let off = cell.fields[field] ?? fail HostRefusal { text: "$site: missing checked recursive variant field offset $field" }
+    "$ptr.project::<rt::P<u8>>($pointer_offset).read().project::<$result>($off)"
+}
+
+priv fn rust_bir_member_offset(m: compiler.BirModule, mut memo: compiler.AbiMemo, ty: u32, field: u64, site: str) -> u64 fails { HostRefusal } {
+    let plan = match m.types[ty.to_u64()] {
+        .Struct { def } => compiler.struct_plan(m, mut memo, def)
+        .Tuple => compiler.tuple_plan(m, mut memo, ty)
+        _ => fail HostRefusal { text: "$site: BIR field projection does not name a record" }
+    } ?? fail HostRefusal { text: "$site: missing checked BIR field layout" }
+    if field >= plan.offsets.len() { fail HostRefusal { text: "$site: missing checked BIR field offset $field" } }
+    plan.offsets[field]
+}
+
+priv fn rust_bir_variant_projection(m: compiler.BirModule, mut memo: compiler.AbiMemo, ty: u32, variant: u32, field: u64, ptr: str, result: str, site: str) -> str fails { HostRefusal } {
+    let .Enum { def } = m.types[ty.to_u64()] else { fail HostRefusal { text: "$site: BIR variant projection does not name an enum" } }
+    let layout = compiler.enum_layout(m, mut memo, def) ?? fail HostRefusal { text: "$site: missing checked BIR variant layout" }
+    if compiler.layout_is_niche(layout) && !compiler.is_cell_niche(m, memo, def, layout) {
+        // A direct scalar/handle niche overlays the dataful field at byte zero.
+        return "$ptr.project::<$result>(0)"
+    }
+    let _ = compiler.memo_enum_row(memo, def) ?? fail HostRefusal { text: "$site: missing checked BIR enum row" }
+    if rust_bir_cell_variant(m, mut memo, def, variant) is .Some(cell) {
+        return rust_bir_cell_address(cell, field, ptr, result, site)?
+    }
+    let payload = compiler.enum_variant_payload_offset(m, mut memo, def, variant) ?? fail HostRefusal { text: "$site: missing checked BIR variant payload offset" }
+    let inner = compiler.variant_field_byte_offset(m, mut memo, def, variant, field) ?? fail HostRefusal { text: "$site: missing checked BIR variant field offset" }
+    "$ptr.project::<$result>(${payload + inner})"
+}
+
+/// `ty` is the base type's relocated id in the layout module, not a unit-local id.
+/// `result` is the Rust carrier for the checked projected type.
+priv fn rust_bir_aggregate_projection(m: compiler.BirModule, mut memo: compiler.AbiMemo, ty: u32, step: compiler.BirProj, ptr: str, result: str, site: str) -> str fails { HostRefusal } {
+    match step {
+        .Field { field_idx, .. } => "$ptr.project::<$result>(${rust_bir_member_offset(m, mut memo, ty, field_idx, site)?})"
+        .UnionField => "$ptr.project::<$result>(0)"
+        .Variant { variant_idx, field_idx, .. } => rust_bir_variant_projection(m, mut memo, ty, variant_idx, field_idx, ptr, result, site)?
+        _ => fail HostRefusal { text: "$site: non-aggregate BIR projection sent to the layout emitter" }
+    }
+}

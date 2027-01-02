@@ -1,0 +1,11 @@
+namespace probe;
+
+shareable extern service Native {
+    fn bool_sink(mut output: [bool]) -> u64 = "native_bool_sink";
+}
+
+pub fn main() -> u8 {
+    let output = [false; 2]
+    let n = provide { Native } { Native.bool_sink(mut output[0..2]) }
+    if n == 2u64 && output[1] { 47u8 } else { 1u8 }
+}

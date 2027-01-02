@@ -1,0 +1,11 @@
+namespace probe;
+
+const DATA: buf<u8> = std.buf.filled<u8>(3u64, 42u8)
+
+@inline(never)
+fn read_byte(byte: view u8) -> u8 { byte }
+
+@inline(never)
+fn inspect(bytes: buf<u8>, at: u64) -> u8 { read_byte(bytes[at]) }
+
+pub fn main() -> u8 { inspect(DATA, (2u64).black_box()) }

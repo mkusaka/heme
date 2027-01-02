@@ -11,7 +11,17 @@ mod headers;
 mod places;
 mod sequences;
 mod static_data;
+pub mod atomic;
+pub mod budget;
+pub mod calls;
+pub mod ffi;
+pub mod memory;
+pub mod numeric;
+pub mod ownership;
+pub mod park;
+pub mod process;
 pub mod thread;
+pub mod unwind;
 pub mod volatile;
 
 pub use aggregate::{read_field, write_field};

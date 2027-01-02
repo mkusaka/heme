@@ -1,0 +1,14 @@
+namespace probe;
+
+@inline(never)
+fn run_twice(f: || -> ()) {
+    f()
+    f()
+}
+
+pub fn main() -> u8 {
+    let count = std.u8.black_box(3u8)
+    let step = std.u8.black_box(7u8)
+    run_twice(|| -> () { count += step })
+    count
+}
