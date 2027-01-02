@@ -1,0 +1,10 @@
+namespace probe;
+
+pub fn main() -> u8 needs { std.sys.Stdio } {
+    let values: Vec<f64> = [-0.0, 0.1, -1.25, 1.0e-12, 100000000000000000000.0, 2.2250738585072014e-308]
+    for i in 0..values.len() {
+        let value = values[i]
+        std.sys.Stdio.write_out("f64[$i]=$value\n") ?? return 1u8
+    }
+    43u8
+}
