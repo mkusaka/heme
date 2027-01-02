@@ -40,5 +40,5 @@ Two `repo_tests.blood` integration tests require parts of Git outside the port:
 ### Earlier checks (v0.0.25)
 
 - Upstream tests: 59 of 59 on macOS ARM64, Linux ARM64 and Linux x86-64.
-- `hfd` uses all of it: see the comparisons with `bfd` in [hfd](hfd.md#checks).
+- `hfd` uses all of it: see the comparisons with `bfd` in [hfd](hfd.md#checks-v0028).
 - Clippy without a warning on macOS ARM64 and Linux x86-64.
