@@ -163,7 +163,7 @@ The full macOS job in the [upstream comparison workflow](../../.github/workflows
 
 ### Compiler facts experiment (opt-in)
 
-A [pinned compiler-facts prototype](experimental/compiler-facts/README.md) exports typed call and ownership evidence from an isolated Blood v0.0.28 compiler. The optional [emitter experiment](experimental/compiler-facts/emitter.md) applies the reviewed patch only in a historical scratch Heme checkout and compares hbench generation against the original. The previous experiment reduced eight Rational call diagnostics to zero without changing the patched crate; it did not establish general ownership translation. It is not integrated into normal generation, release updates, or builds, and the limits above still apply.
+The [archived compiler-facts prototype](experimental/compiler-facts/README.md) used an isolated Blood v0.0.28 compiler to export typed call and ownership evidence. The [historical hbench comparison](experimental/compiler-facts/emitter.md) reduced eight Rational call diagnostics to zero without changing the patched crate; it did not establish general ownership translation. It was not integrated into generation, release updates, or builds.
 
 ## Checked external targets and the native translator
 
