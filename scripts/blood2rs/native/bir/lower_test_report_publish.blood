@@ -22,4 +22,12 @@ priv fn rust_bir_publish_test_report(mut disk: blood.drive_core.Disk, prog: bloo
         let diagnostic = std.text.from_utf8_lossy(result.stderr.view_of())
         fail HostRefusal { text: "$site: Rust report build failed: $diagnostic" }
     }
+    // Use the runner's host executable-file predicate before publishing a build.
+    // A successful helper exit alone does not admit a cohort for observation.
+    if !k2_cc_exec_follow(bin) {
+        let diagnostic = std.text.from_utf8_lossy(result.stderr.view_of())
+        let message = "$site: Rust report build helper returned success without an executable"
+        if diagnostic == "" { fail HostRefusal { text: message } }
+        fail HostRefusal { text: "$message: $diagnostic" }
+    }
 }

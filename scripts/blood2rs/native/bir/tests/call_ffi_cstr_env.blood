@@ -1,0 +1,15 @@
+namespace probe;
+
+shareable extern service Environment {
+    fn setenv(key: std.ffi.CStr, value: std.ffi.CStr, overwrite: i32) -> i32 = "setenv";
+    fn unsetenv(key: std.ffi.CStr) -> i32 = "unsetenv";
+}
+
+pub fn main() -> u8 {
+    provide { Environment } {
+        let first = Environment.setenv(c"BLOOD_BIR_FFI_TEST", c"value", 1i32)
+        let invalid = Environment.setenv(c"BLOOD_BIR_FFI_TEST=invalid", c"value", 1i32)
+        let last = Environment.unsetenv(c"BLOOD_BIR_FFI_TEST")
+        if first == 0i32 && invalid == -1i32 && last == 0i32 { 26u8 } else { 91u8 }
+    }
+}

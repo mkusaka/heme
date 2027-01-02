@@ -1,0 +1,14 @@
+namespace probe;
+
+pub fn main() -> u8 needs { std.sys.Env } {
+    let pool = std.ffi.StringPool.new()
+    let valid = pool.push("éx")
+    let mode = std.sys.Env.arg(0u64)
+    let span = if mode is .Some("ok") { valid } else if mode is .Some("past") {
+        std.ffi.TextSpan { off: 4u32, len: 0u32 }
+    } else {
+        std.ffi.TextSpan { off: 1u32, len: 1u32 }
+    }
+    let value = pool.get(span)
+    if value == "éx" { 26u8 } else { 91u8 }
+}

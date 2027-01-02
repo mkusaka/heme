@@ -3,6 +3,16 @@
 # The calling blood test process owns the shared heavy slot.
 set -euo pipefail
 if (( $# != 2 )); then echo 'usage: build-test-report.sh EMITTED_MAIN_RS RESULT_BINARY' >&2; exit 2; fi
+# This changes Rust code generation, not Blood's selected test plan or deadline.
+opt_flags=()
+if [[ ${BLOOD_BIR_REPORT_OPT_LEVEL+x} ]]; then
+    case $BLOOD_BIR_REPORT_OPT_LEVEL in
+        0|1|2|3|s|z)
+            # Keep rustc's unoptimized debug and overflow checks under optimization.
+            opt_flags=(-C "opt-level=$BLOOD_BIR_REPORT_OPT_LEVEL" -C debug-assertions=yes -C overflow-checks=yes);;
+        *) echo 'BLOOD_BIR_REPORT_OPT_LEVEL must be 0, 1, 2, 3, s, or z' >&2; exit 2;;
+    esac
+fi
 here=$(cd "$(dirname "$0")" && pwd)
 root=$1
 bin=$2
@@ -26,8 +36,9 @@ flags=()
 } < "$root.link-args"
 if [[ -n $deployment ]]; then export MACOSX_DEPLOYMENT_TARGET="$deployment"; fi
 if [[ -n $sdk ]]; then export SDKROOT="$sdk"; fi
-"${RUSTC:-rustc}" --crate-name rt --crate-type rlib --edition=2024 "$here/rt/src/lib.rs" -o "$runtime"
+"${RUSTC:-rustc}" --crate-name rt --crate-type rlib --edition=2024 \
+    ${opt_flags[@]+"${opt_flags[@]}"} "$here/rt/src/lib.rs" -o "$runtime"
 "${RUSTC:-rustc}" --crate-name blood_test_report --edition=2024 -D unsafe-code --extern "rt=$runtime" \
-    ${flags[@]+"${flags[@]}"} "$root" -o "$pending"
+    ${opt_flags[@]+"${opt_flags[@]}"} ${flags[@]+"${flags[@]}"} "$root" -o "$pending"
 test -x "$pending"
 mv "$pending" "$bin"
