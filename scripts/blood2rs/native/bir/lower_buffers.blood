@@ -1,15 +1,18 @@
 /// Buffer header operations. Element drops and copy-on-write are never erased.
 namespace blood.drive;
 
-priv fn rust_bir_buf_place(ctx: RustBirPlaceCtx, place: compiler.BirPlace, read: bool) -> (str, u32) fails { HostRefusal } {
-    let (ptr, ty) = if read { rust_bir_read_place(ctx, place)? } else { rust_bir_place(ctx, place)? }
-    if read {
-        // Read operations may see a thin view of a buffer without a leading Deref.
-        while ctx.types[ty.to_u64()] is .View { elem } && !rust_bir_wide_view(ctx.types, elem) {
-            ptr.push(".read()")
-            ty = elem
-        }
+/// Read operations may see a thin view without a leading Deref projection.
+priv fn rust_bir_read_sequence_place(ctx: RustBirPlaceCtx, place: compiler.BirPlace) -> (str, u32) fails { HostRefusal } {
+    let (ptr, ty) = rust_bir_read_place(ctx, place)?
+    while ctx.types[ty.to_u64()] is .View { elem } && !rust_bir_wide_view(ctx.types, elem) {
+        ptr.push(".read()")
+        ty = elem
     }
+    (ptr, ty)
+}
+
+priv fn rust_bir_buf_place(ctx: RustBirPlaceCtx, place: compiler.BirPlace, read: bool) -> (str, u32) fails { HostRefusal } {
+    let (ptr, ty) = if read { rust_bir_read_sequence_place(ctx, place)? } else { rust_bir_place(ctx, place)? }
     let .Buf { elem } = ctx.types[ty.to_u64()] else { fail HostRefusal { text: "${ctx.site}: BIR operation requires a buffer place" } }
     (ptr, elem)
 }
@@ -61,14 +64,7 @@ priv fn rust_bir_buf_truncate(ctx: RustBirPlaceCtx, place: compiler.BirPlace, le
 
 /// A slice borrow of a fixed array or immutable buffer. `empty` is the shared
 /// sentinel for the compiler's element alignment, including over-aligned types.
-priv fn rust_bir_buf_slice(ctx: RustBirPlaceCtx, place: compiler.BirPlace, elem_rust: str, empty: str, start: u32, end: u32, writable: bool, bounds: compiler.Bounds) -> str fails { HostRefusal } {
-    let (ptr, ty) = if writable { rust_bir_place(ctx, place)? } else { rust_bir_read_place(ctx, place)? }
-    if !writable {
-        while ctx.types[ty.to_u64()] is .View { elem } && !rust_bir_wide_view(ctx.types, elem) {
-            ptr.push(".read()")
-            ty = elem
-        }
-    }
+priv fn rust_bir_buf_slice(ctx: RustBirPlaceCtx, ptr: str, ty: u32, elem_rust: str, empty: str, start: u32, end: u32, writable: bool, bounds: compiler.Bounds) -> str fails { HostRefusal } {
     let setup = match ctx.types[ty.to_u64()] {
         .Array { len, .. } => {
             let data = if len == 0 { empty.clone() } else { "base.project::<$elem_rust>(0)" }

@@ -70,7 +70,7 @@ priv fn rust_bir_load_le(c: RustBirPlaceCtx, src: u32, index: u32, is_u64: bool,
 }
 
 priv fn rust_bir_store_le(mut work: RustBirWork, prog: blood.query.ClosedBundle, c: RustBirPlaceCtx, place: compiler.BirPlace, width: compiler.WordWidth, value: u32, index: u32, bounds: compiler.Bounds) -> str fails { HostRefusal } {
-    let (ptr, ty) = rust_bir_place(c, place)?
+    let (ptr, ty) = rust_bir_mut_place(mut work, prog, c, place)?
     let scalar = compiler.word_scalar(width)
     let word = compiler.scalar_spelling(scalar)
     let guard = rust_bir_word_span(c, bounds, compiler.scalar_layout(scalar).size)

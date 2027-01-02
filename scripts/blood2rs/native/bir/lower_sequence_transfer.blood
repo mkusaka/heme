@@ -15,7 +15,7 @@ priv fn rust_bir_sequence_last_use(c: RustBirPlaceCtx, own: compiler.FnOwnership
 }
 
 priv fn rust_bir_str_push(mut work: RustBirWork, prog: blood.query.ClosedBundle, c: RustBirPlaceCtx, place: compiler.BirPlace, src: u32, at: Option<compiler.InstPosition>) -> str fails { HostRefusal } {
-    let (ptr, ty) = rust_bir_place(c, place)?
+    let (ptr, ty) = rust_bir_mut_place(mut work, prog, c, place)?
     if !(c.types[ty.to_u64()] is .Str) { fail HostRefusal { text: "${c.site}: checked BIR string append needs a writable string header" } }
     let push = rust_bir_text_product(mut work, prog, c, "std.rt.str_push_bytes", [.Word, .Word, .Word, .Word])?
     let parts = rust_bir_text_reg(c, src)?
