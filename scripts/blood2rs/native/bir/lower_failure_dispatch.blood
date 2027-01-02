@@ -23,11 +23,12 @@ priv fn rust_bir_failure_frame(mut out: str, mut work: RustBirWork, prog: blood.
     }
 }
 
-priv fn rust_bir_failure_inst(mut out: str, mut work: RustBirWork, prog: blood.query.ClosedBundle, c: RustBirPlaceCtx, inst: compiler.BirInst, at: Option<compiler.InstPosition> = .None) -> bool fails { HostRefusal } {
+priv fn rust_bir_failure_inst(mut out: str, mut work: RustBirWork, prog: blood.query.ClosedBundle, c: RustBirPlaceCtx, inst: compiler.BirInst, at: Option<compiler.InstPosition> = .None, arena_runtime: bool = false) -> bool fails { HostRefusal } {
     // Native LLVM erases this marker; it neither changes the failure value
     // nor performs observable tracing.
     if inst.op is .TraceFail { return true }
     if rust_bir_unwind_program_inst(mut out, prog.rt_mode, c, inst.op)? { return true }
     if rust_bir_job_parts_inst(mut out, mut work, c, inst.op)? { return true }
+    if rust_bir_job_run_inst(mut out, prog, c, inst.op, arena_runtime)? { return true }
     rust_bir_callable_inst(mut out, mut work, prog, c, inst.op, at)?
 }

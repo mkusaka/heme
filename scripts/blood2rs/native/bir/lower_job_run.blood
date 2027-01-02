@@ -1,0 +1,34 @@
+/// The scheduler's job ABI is a native backend bridge, not a libc/C input.
+/// Invoke the matching Rust unit thunk and restore the same arena state.
+namespace blood.drive;
+
+priv fn rust_bir_job_run_inst(mut out: str, prog: blood.query.ClosedBundle, c: RustBirPlaceCtx, op: compiler.BirOp, arena_runtime: bool) -> bool fails { HostRefusal } {
+    let .CCall { dst, errno, sig, args } = op else { return false }
+    if sig.symbol != "blood_rt_run_job" { return false }
+    let site = c.site
+    if !(prog.rt_mode is .Program) {
+        fail HostRefusal { text: "$site: scheduler job invocation requires the native library/export trap firewall" }
+    }
+    if !arena_runtime { fail HostRefusal { text: "$site: scheduler job invocation needs the integrated program arena runtime" } }
+    let target = compiler.target_from_triple(prog.target) ?? fail HostRefusal { text: "$site: missing native scheduler target" }
+    let profile = compiler.target_profile(target)
+    let bit = 1u64 << compiler.target_os_tag(target).to_u64()
+    if !(profile.ptr_width is .B64 && profile.os is .MacOs | .Linux | .Android) || (sig.target_mask.to_u64() & bit) == 0u64 {
+        fail HostRefusal { text: "$site: scheduler job invocation has no shared program arena on this target" }
+    }
+    if !(sig.kind is .Plain && sig.ret is .Void && sig.variadic_from is .None && errno is .None)
+        || sig.errno || sig.params.len() != 2 || args.len() != 2 || sig.callbacks.len() != 0 || sig.ctx_params.len() != 0 {
+        fail HostRefusal { text: "$site: contradictory native scheduler job signature" }
+    }
+    if !(sig.params[0] is .Int { scalar: .U64 } && sig.params[1] is .Int { scalar: .U64 })
+        || !(c.types[c.f.reg_types[dst.to_u64()].to_u64()] is .Unit) {
+        fail HostRefusal { text: "$site: native scheduler jobs take code/environment words and return unit" }
+    }
+    let (code, code_ty) = rust_bir_c_value(args[0], c)?
+    let (env, env_ty) = rust_bir_c_value(args[1], c)?
+    if !(c.types[code_ty.to_u64()] is .Scalar { scalar: .U64 } && c.types[env_ty.to_u64()] is .Scalar { scalar: .U64 }) {
+        fail HostRefusal { text: "$site: contradictory BIR scheduler job operands" }
+    }
+    out.push("            r$dst.ptr().write({ let code = $code; let env = $env; let mark = rt::memory::state::TlsWord::ArenaWatermark.get(); rt::calls::invoke_packet(code, env); rt::memory::arena::drops::restore(mark); });\n")
+    true
+}
