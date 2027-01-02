@@ -1,5 +1,6 @@
 //! Per-thread scalar and address-word cells shared by the checked runtime and budget operations.
 use core::cell::Cell;
+use core::sync::atomic::{AtomicU32, AtomicU64, Ordering};
 
 macro_rules! cells {
     ($($cell:ident = $initial:expr),+ $(,)?) => {
@@ -53,6 +54,63 @@ impl TlsWord {
     }
 }
 
+/// Two program-entry cells. Unlike `environ`, Blood's setters update these private
+/// copies, not the C runtime's argument table. Native stores truncate argc to i32.
+struct Args {
+    argc: AtomicU32,
+    argv: AtomicU64,
+}
+
+impl Args {
+    const fn new() -> Self {
+        Self {
+            argc: AtomicU32::new(0),
+            argv: AtomicU64::new(0),
+        }
+    }
+}
+
+static ARGS: Args = Args::new();
+
+#[derive(Clone, Copy)]
+pub enum ArgWord {
+    Count,
+    Vector,
+}
+
+impl ArgWord {
+    #[inline]
+    pub fn get(self) -> u64 {
+        self.read(&ARGS)
+    }
+
+    #[inline]
+    pub fn set(self, value: u64) {
+        self.write(&ARGS, value);
+    }
+
+    fn read(self, state: &Args) -> u64 {
+        match self {
+            Self::Count => u64::from(state.argc.load(Ordering::Relaxed)),
+            Self::Vector => state.argv.load(Ordering::Relaxed),
+        }
+    }
+
+    fn write(self, state: &Args, value: u64) {
+        match self {
+            Self::Count => state.argc.store(value as u32, Ordering::Relaxed),
+            Self::Vector => state.argv.store(value, Ordering::Relaxed),
+        }
+    }
+}
+
+/// Seed the checked program's private argument cells from the actual C entry frame,
+/// before starting the program or spawning any managed worker.
+pub fn init_args(argc: u64, argv: u64) {
+    ArgWord::Count.set(argc);
+    ArgWord::Vector.set(argv);
+}
+
 #[cfg(target_os = "macos")]
 unsafe extern "C" {
     fn _NSGetEnviron() -> *mut *mut *mut core::ffi::c_char;
@@ -79,7 +137,18 @@ pub fn environment_address() -> u64 {
 
 #[cfg(test)]
 mod tests {
-    use super::TlsWord;
+    use super::{ArgWord, Args, TlsWord};
+
+    #[test]
+    fn process_args_start_zero_and_use_the_native_word_widths() {
+        let state = Args::new();
+        assert_eq!(ArgWord::Count.read(&state), 0);
+        assert_eq!(ArgWord::Vector.read(&state), 0);
+        ArgWord::Count.write(&state, 0x1111_1111_ffff_ffff);
+        ArgWord::Vector.write(&state, 0x1234_5678_9abc_def0);
+        assert_eq!(ArgWord::Count.read(&state), u64::from(u32::MAX));
+        assert_eq!(ArgWord::Vector.read(&state), 0x1234_5678_9abc_def0);
+    }
 
     #[test]
     fn each_thread_gets_native_defaults_and_independent_state() {
