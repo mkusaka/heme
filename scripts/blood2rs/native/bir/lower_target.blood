@@ -1,0 +1,19 @@
+/// Use the same target folding and ownership-row trimming as the native backend.
+namespace compiler;
+
+pub fn rust_bir_prune_target(mut f: BirFunction, types: Vec<BirTypeNode>, on: LlvmTarget) {
+    // Keep actual foreign-symbol admission at emission so the diagnostic uses
+    // the surviving instruction's source location, not only the function's.
+    if prune_fold_core(mut f, types, on, true) is .Some(live) { prune_cut_blocks(mut f, live) }
+}
+
+namespace blood.drive;
+
+priv fn rust_bir_read_target_fn(lu: blood.link.LinkUnit, target: str, site: str) -> compiler.BirFunction fails { HostRefusal } {
+    let f = rust_bir_read_fn(lu, site)?
+    if compiler.needs_target_prune(f) {
+        let on = compiler.target_from_triple(target) ?? fail HostRefusal { text: "$site: unrecognized closed target $target" }
+        compiler.rust_bir_prune_target(mut f, lu.unit.types, on)
+    }
+    f
+}

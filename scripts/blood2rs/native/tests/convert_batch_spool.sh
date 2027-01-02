@@ -22,7 +22,7 @@ chmod +x "$work/trailing-reader"
 export BLOOD2RS_TEST_TRAILING_BATCH="$work/trailing.jsonl"
 export BLOOD2RS_PKG_CACHE="$fixture/empty-package-cache"
 rc=0
-BLOOD2RS_FACTS="$work/trailing-reader" "$converter" convert "$workspace" --entry example.main --out "$work/refused" 2> "$work/stderr" || rc=$?
+BLOOD2RS_FACTS="$work/trailing-reader" "$converter" convert "$workspace" --route source --entry example.main --out "$work/refused" 2> "$work/stderr" || rc=$?
 test "$rc" = 2
 test ! -e "$work/refused/src/main.rs"
 test ! -e "$work/refused/Cargo.toml"

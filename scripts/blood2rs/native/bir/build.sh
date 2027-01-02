@@ -19,4 +19,10 @@ cp "$here"/lower_*.blood "$out/src/compiler/drive/qv2/"
 export BLOOD_CACHE_DIR="$out/cache" TMPDIR="$out/tmp"
 mkdir "$TMPDIR"
 cd "$out/src"
-exec "$blood" build --offline --dev --db "$out/db" blood.drive.main -o "$out/blood-bir"
+"$blood" build --offline --dev --db "$out/db" blood.drive.main -o "$out/blood-bir"
+# Sealed stores are compiler-specific. Do not point the patched binary at
+# the bootstrap toolchain's store, or modify the store installed with it.
+BLOOD_STD_STORE=0 BLOOD_OFFLINE=1 "$out/blood-bir" build --std-store "$out/std-store" --db "$out/store-db"
+mkdir "$out/rt"
+cp "$here/rt/Cargo.toml" "$out/rt/"
+cp -R "$here/rt/src" "$out/rt/"

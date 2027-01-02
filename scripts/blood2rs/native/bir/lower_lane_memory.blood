@@ -1,0 +1,51 @@
+/// SIMD memory operations have byte offsets for raw forms and lane offsets for typed slices.
+namespace blood.drive;
+
+priv fn rust_bir_lane_rust_type(p: RustBirLanes) -> str {
+    if p.mask { "bool" } else if p.lane is .F16 { "u16" } else { compiler.scalar_spelling(p.lane) }
+}
+
+priv fn rust_bir_lane_mem_check(c: RustBirPlaceCtx, p: RustBirLanes, elem: u32, raw: bool, index: u32, bounds: compiler.Bounds) -> str fails { HostRefusal } {
+    let item = c.types[elem.to_u64()]
+    let index_ty = c.types[c.f.reg_types[index.to_u64()].to_u64()]
+    if !compiler.node_has_scalar(index_ty, .U64) || !(if raw { compiler.node_has_scalar(item, .U8) } else { rust_bir_lane_matches(p, item) }) {
+        fail HostRefusal { text: "${c.site}: SIMD memory offset or slice element type contradicts the operation" }
+    }
+    if bounds is .Proved { return "" }
+    let n = p.count.to_u64() * (if raw { rust_bir_lane_stride(p) } else { 1u64 })
+    "if at > seq.len || ${n}u64 > seq.len - at { ${rust_bir_trap(c.u, c.origin, .BoundsCheck)}; } "
+}
+
+priv fn rust_bir_lane_load(mut data: RustBirLayouts, c: RustBirPlaceCtx, d: u32, ty: u32,
+    args: Vec<u32>, raw: bool, bounds: compiler.Bounds,
+) -> str fails { HostRefusal } {
+    if args.len() != 2 || c.f.reg_types[d.to_u64()] != ty { fail HostRefusal { text: "${c.site}: invalid SIMD load operands or destination" } }
+    let v = rust_bir_global_type(data, c.u.row, ty)
+    let p = rust_bir_lanes(data.tables.module.types, v, c.site)?
+    let .Slice { elem } = c.types[c.f.reg_types[args[0].to_u64()].to_u64()] else { fail HostRefusal { text: "${c.site}: SIMD load does not have a slice operand" } }
+    let check = rust_bir_lane_mem_check(c, p, elem, raw, args[1], bounds)?
+    let code = rust_bir_blank_aggregate(mut data, v, false, c.site)?
+    let step = rust_bir_lane_stride(p)
+    let ty_text = rust_bir_lane_rust_type(p)
+    let load = if raw && p.mask { "seq.data.element(at as usize + i).read() != 0" }
+        else if raw { "seq.data.project::<$ty_text>(at as usize + i * $step).read()" }
+        else { "seq.data.element(at as usize + i).read()" }
+    code.push("let seq = ${rust_bir_reg(args[0])}; let at = ${rust_bir_reg(args[1])}; $check for i in 0..${p.count}usize { rt::write_field(&mut result, i * $step, $load); } result }")
+    code
+}
+
+priv fn rust_bir_lane_store(mut out: str, c: RustBirPlaceCtx, ty: u32, args: Vec<u32>, place: Option<compiler.BirPlace>, raw: bool, bounds: compiler.Bounds) fails { HostRefusal } {
+    if args.len() != 2 || c.f.reg_types[args[0].to_u64()] != ty { fail HostRefusal { text: "${c.site}: invalid SIMD store operands" } }
+    let target = place ?? fail HostRefusal { text: "${c.site}: SIMD store has no destination place" }
+    let (ptr, pt) = rust_bir_place(c, target)?
+    let .Slice { elem } = c.types[pt.to_u64()] else { fail HostRefusal { text: "${c.site}: SIMD store does not target a slice place" } }
+    let p = rust_bir_lanes(c.types, ty, c.site)?
+    let check = rust_bir_lane_mem_check(c, p, elem, raw, args[1], bounds)?
+    let step = rust_bir_lane_stride(p)
+    let ty_text = rust_bir_lane_rust_type(p)
+    let lane = rust_bir_lane_read(p, "src", "i")
+    let write = if raw && p.mask { "seq.data.element(at as usize + i).write($lane as u8)" }
+        else if raw { "seq.data.project::<$ty_text>(at as usize + i * $step).write($lane)" }
+        else { "seq.data.element(at as usize + i).write($lane)" }
+    out.push("            { let seq = $ptr.read(); let at = ${rust_bir_reg(args[1])}; $check let src = ${rust_bir_reg(args[0])}; for i in 0..${p.count}usize { $write; } }\n")
+}
