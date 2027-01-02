@@ -1,0 +1,6 @@
+namespace probe;
+
+pub fn main() -> u8 {
+    let boxed = std.Box.new(std.u8.black_box(9u8))
+    std.Box.into_inner(move boxed)
+}

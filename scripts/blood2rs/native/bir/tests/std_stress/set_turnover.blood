@@ -1,0 +1,11 @@
+namespace probe;
+
+pub fn main() -> u8 {
+    let set: Set<u64> = Set.new()
+    for i in 0..(2048u64).black_box() { let _ = set.insert(i * 13) }
+    for i in 0..2048u64 { if i % 2 == 1 { let _ = set.remove(i * 13) } }
+    for i in 0..2048u64 {
+        if set.contains(i * 13) != (i % 2 == 0) { return 1u8 }
+    }
+    if set.len() == 1024u64 { 33u8 } else { 2u8 }
+}

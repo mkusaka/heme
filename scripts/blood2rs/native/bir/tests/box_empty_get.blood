@@ -1,0 +1,7 @@
+namespace probe;
+
+pub fn main() -> u8 {
+    let boxed = std.Box.new((21u8).black_box())
+    let _ = std.Box.take(mut boxed)
+    boxed.get()
+}

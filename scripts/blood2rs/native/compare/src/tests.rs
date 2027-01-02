@@ -103,6 +103,33 @@ fn render_only_normalizes_metal_durations() -> Result<()> {
 }
 
 #[test]
+fn render_stderr_only_normalizes_catalog_durations() {
+    let a = b"prefix\nswitchblade: catalog 3 apps, indexed 6 files in 1ms (apps 1ms, files 0ms)\nsuffix\n";
+    let b = b"prefix\nswitchblade: catalog 3 apps, indexed 6 files in 9ms (apps 5ms, files 4ms)\nsuffix\n";
+    assert_eq!(normalize_catalog_timing(a), normalize_catalog_timing(b));
+    assert_eq!(
+        normalize_catalog_timing(a),
+        b"prefix\nswitchblade: catalog 3 apps, indexed 6 files in <time>ms (apps <time>ms, files <time>ms)\nsuffix\n"
+    );
+    for other in [
+        &b"prefix\nswitchblade: catalog 4 apps, indexed 6 files in 1ms (apps 1ms, files 0ms)\nsuffix\n"[..],
+        b"prefix\nswitchblade: catalog 3 apps, indexed 7 files in 1ms (apps 1ms, files 0ms)\nsuffix\n",
+        b"prefix\nswitchblade: catalog 3 apps, indexed 6 files in 1ms (apps 1ms, files 0ms)\nchanged\n",
+        b"switchblade: catalog 3 apps, indexed 6 files in 1ms (apps 1ms, files 0ms)\nprefix\nsuffix\n",
+    ] {
+        assert_ne!(normalize_catalog_timing(a), normalize_catalog_timing(other));
+    }
+    for unchanged in [
+        &b"switchblade: catalog 3 apps, indexed 6 files in +1ms (apps 1ms, files 0ms)\n"[..],
+        b"switchblade: catalog 3 apps, indexed 6 files in 1ms (apps 1ms, files 0ms) extra\n",
+        b"switchblade: catalog 3 apps, indexed 6 files in 1ms (apps 1ms, files 0ms)",
+        b"other bytes: \xff\n",
+    ] {
+        assert_eq!(normalize_catalog_timing(unchanged), unchanged);
+    }
+}
+
+#[test]
 fn reports_independent_observation_mismatches() {
     let left = Observation {
         status: ExitStatus::from_raw(0),

@@ -1,0 +1,10 @@
+/// Lower byte swizzles within each native sixteen-byte sublane.
+namespace blood.drive;
+
+priv fn rust_bir_lane_swizzle_byte(p: RustBirLanes, index: str) -> str {
+    let n = std.num.min<u64>(p.count.to_u64(), 16u64)
+    let lane = rust_bir_lane_read(p, "a0", "(base + k)")
+    // Like the native generic emitter, sweep fixed table addresses. An index
+    // outside the sublane matches no byte, so the result stays zero.
+    "{ let index = $index; let base = i & !15usize; let mut byte = 0u8; for k in 0..${n}usize { let mask = ((index == k as u8) as u8).wrapping_neg(); byte |= $lane & mask; } byte }"
+}

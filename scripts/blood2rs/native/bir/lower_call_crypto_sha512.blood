@@ -1,0 +1,10 @@
+/// Hardware block compression preserves the native success flag. An unavailable
+/// instruction set leaves the state untouched and the Blood caller does the fallback.
+namespace blood.drive;
+
+priv fn rust_bir_crypto_sha512_inst(mut out: str, mut work: RustBirWork, prog: blood.query.ClosedBundle, c: RustBirPlaceCtx, op: compiler.BirOp) -> bool fails { HostRefusal } {
+    let .CryptoSha512Blocks { dst_ok, state, blocks, bounds } = op else { return false }
+    let setup = rust_bir_sha_state(mut work, prog, c, state, bounds)?
+    out.push("            { $setup r$dst_ok.ptr().write(rt::crypto_sha512::try_sha512_blocks(state, ${rust_bir_reg(blocks)})); }\n")
+    true
+}

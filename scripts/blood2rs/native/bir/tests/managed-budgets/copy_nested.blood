@@ -1,0 +1,28 @@
+namespace probe;
+
+@inline(never)
+@budget(max_buffer_copies: 1)
+fn edit(move b: buf<u8>, item: u8) -> u8 {
+    let old = b.clone()
+    let changed = move b
+    std.buf.set(mut changed, 0u64, item)
+    std.buf.get(old, 0u64) + std.buf.get(changed, 0u64)
+}
+
+@inline(never)
+@budget(max_buffer_copies: 2)
+fn twice(len: u64) -> u8 {
+    let first = std.buf.filled<u8>(len, 7u8)
+    let second = std.buf.filled<u8>(len, 9u8)
+    edit(move first, 10u8) + edit(move second, 11u8)
+}
+
+pub fn main() -> u8 {
+    let len = std.u64.black_box(16u64)
+    let before = std.perf.buffer_copies()
+    let sum = twice(len)
+    let third = std.buf.filled<u8>(len, 13u8)
+    let again = edit(move third, 15u8)
+    if std.perf.buffer_copies() - before != 3u64 { return 1u8 }
+    sum + again
+}

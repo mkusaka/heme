@@ -76,7 +76,8 @@ priv fn rust_bir_ffi_inst(mut out: str, mut work: RustBirWork, prog: blood.query
     let ret_checks = ""
     let validates = ""
     let restores = ""
-    let strings: Vec<u64> = []
+    let strings: Vec<(u64, bool)> = []
+    let sso = "(${std.rt.SSO_CEIL}u64, ${compiler.SSO_TAG_SHIFT}u32, ${compiler.SSO_LEN_MASK}u64)"
     let guards: Vec<RustBirCGuard> = []
     let first = if sig.kind is .Indirect { 1u64 } else { 0u64 }
     if sig.kind is .Indirect {
@@ -115,12 +116,15 @@ priv fn rust_bir_ffi_inst(mut out: str, mut work: RustBirWork, prog: blood.query
             values.push("rt::P::<core::ffi::c_void>::from_address(c_handle_$i).as_raw(),")
             continue
         }
-        if sig.params[i] is .CStr {
-            let bytes = rust_bir_c_bytes(args[i], places)?
-            setup.push("let c_text_$i = $bytes;\n")
-            strings.push(i)
-            guards.push(.String { arg: i })
-            if i < fixed { decl.push("a$i:*const std::ffi::c_char,") }
+        if sig.params[i] is .CStr | .Argv {
+            let vector = sig.params[i] is .Argv
+            let text = if vector { rust_bir_c_argv_argument(work, places, on, args[i])? } else { rust_bir_c_bytes(args[i], places)? }
+            setup.push("let c_text_$i = $text;\n")
+            strings.push((i, vector))
+            guards.push(.String { arg: i, vector })
+            if i < fixed {
+                decl.push(if vector { "a$i:*const *mut std::ffi::c_char," } else { "a$i:*const std::ffi::c_char," })
+            }
             values.push("c_str_$i.as_ptr(),")
             continue
         }
@@ -211,8 +215,9 @@ priv fn rust_bir_ffi_inst(mut out: str, mut work: RustBirWork, prog: blood.query
     let trap = rust_bir_trap(u, inst.origin, .AssertionFailed)
     for guard in guards {
         if guard is .Handle { bad } { out.push("if $bad { $trap }\n"); continue }
-        let .String { arg: i } = guard else { fail HostRefusal { text: "$site: contradictory C guard" } }
-        out.push("if rt::ffi::contains_nul(c_text_$i) {\n")
+        let .String { arg: i, vector } = guard else { fail HostRefusal { text: "$site: contradictory C guard" } }
+        let invalid = if vector { "!rt::ffi::argv_valid(c_text_$i, $sso)" } else { "rt::ffi::contains_nul(c_text_$i)" }
+        out.push("if $invalid {\n")
         if errno is .Some(e) {
             let invalid = match dst_ty {
                 .Bool => "false"
@@ -226,10 +231,14 @@ priv fn rust_bir_ffi_inst(mut out: str, mut work: RustBirWork, prog: blood.query
         } else { out.push("${rust_bir_trap(u, inst.origin, .AssertionFailed)};\n") }
         out.push("}\n")
     }
-    for i in strings {
-        out.push("let c_stack_$i = rt::Slot::<[u8; rt::ffi::C_STRING_STACK_BYTES]>::uninit();\n")
+    for (i, vector) in strings {
         let oom = rust_bir_trap(u, inst.origin, .ArenaOutOfMemory)
-        out.push("let c_str_$i = rt::ffi::stage_c_str(c_text_$i, c_stack_$i.ptr()).unwrap_or_else(|| $oom);\n")
+        if vector {
+            out.push("let c_str_$i = rt::ffi::stage_c_argv(c_text_$i, $sso).unwrap_or_else(|| $oom);\n")
+        } else {
+            out.push("let c_stack_$i = rt::Slot::<[u8; rt::ffi::C_STRING_STACK_BYTES]>::uninit();\n")
+            out.push("let c_str_$i = rt::ffi::stage_c_str(c_text_$i, c_stack_$i.ptr()).unwrap_or_else(|| $oom);\n")
+        }
     }
     out.push("let value = $call;\n")
     if sig.ret is .Handle { nullable: false } { out.push("if value.is_null() { $trap }\n") }
@@ -240,7 +249,7 @@ priv fn rust_bir_ffi_inst(mut out: str, mut work: RustBirWork, prog: blood.query
     }
     out.push(validates)
     for i in 0..strings.len() {
-        let arg = strings[strings.len() - 1u64 - i]
+        let (arg, _) = strings[strings.len() - 1u64 - i]
         out.push("c_str_$arg.release();\n")
     }
     out.push(restores)

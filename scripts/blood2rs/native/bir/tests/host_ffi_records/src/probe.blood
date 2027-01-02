@@ -20,9 +20,17 @@ priv fn readonly(left: ReadOnly, right: ReadOnly) -> u64 {
     if left.valid && right.valid { left.byte.to_u64() + right.byte.to_u64() + 1u64 } else { 0u64 }
 }
 
+@c_fn("native_blood_slice")
+priv fn read_slice(first: u8, flags: [bool], last: u8) -> u64 {
+    if first != 7u8 || last != 19u8 { return 0u64 }
+    if flags.len() == 0u64 { return 19u64 }
+    if flags.len() == 3u64 && flags[0] && !flags[1] && flags[2] { 47u64 } else { 0u64 }
+}
+
 shareable extern service Native {
     fn roundtrip(move p: Pair, move w: Wide) -> Wide = "native_roundtrip";
     fn call_readonly() -> u64 = "native_call_readonly";
+    fn call_slice() -> u64 = "native_call_slice";
 }
 
 pub fn main() -> u8 {
@@ -30,5 +38,6 @@ pub fn main() -> u8 {
     let w = Wide { x: 32u64, y: 41u64, z: 46u64 }
     let r = provide { Native } { Native.roundtrip(move p, move w) }
     let borrowed = provide { Native } { Native.call_readonly() }
-    if r.x == 32u64 && r.y == 41u64 && r.z == 47u64 && borrowed == 47u64 { 47u8 } else { 1u8 }
+    let slice = provide { Native } { Native.call_slice() }
+    if r.x == 32u64 && r.y == 41u64 && r.z == 47u64 && borrowed == 47u64 && slice == 47u64 { 47u8 } else { 1u8 }
 }

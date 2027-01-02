@@ -1,0 +1,17 @@
+namespace std.rt;
+
+const BIR_STATIC_DEADLINE_TEXT: str = "A baked static string with no owning heap allocation"
+
+@inline(never)
+@budget(max_heap_allocs: 0, runtime: true)
+fn bir_static_text_deadline() -> u64 {
+    let base = rt_state_get(STATE_HEAP_DEADLINE)
+    base ^ BIR_STATIC_DEADLINE_TEXT.len()
+}
+
+namespace std.host_probe;
+
+pub fn probe() -> u8 {
+    if std.rt.bir_static_text_deadline() != (std.u64.MAX ^ 52u64) { return 1u8 }
+    57u8
+}

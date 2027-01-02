@@ -1,0 +1,17 @@
+namespace probe;
+
+@inline(never)
+fn visit(limit: u64, f: |u64| -> u64) -> u64 {
+    let total = 0u64
+    for i in 0..limit { total = total + f(i) }
+    total
+}
+
+pub fn main() -> u8 {
+    let state = 0u64
+    let sum = visit((128u64).black_box()) { n =>
+        state = state + 1
+        state + n
+    }
+    if state == 128u64 && sum == 16384u64 { 36u8 } else { 1u8 }
+}
