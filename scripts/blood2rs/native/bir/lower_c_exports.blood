@@ -1,0 +1,46 @@
+/// C entry thunks. Classification is the checked compiler's; only ABI classes
+/// whose representation needs no layout marshalling use a direct Rust C thunk.
+namespace blood.drive;
+
+priv fn rust_bir_c_root_row(prog: blood.query.ClosedBundle, id: blood.link.UnitId, site: str) -> u64 fails { HostRefusal } {
+    let row = prog.unit_by_id.get_cloned(id) ?? fail HostRefusal { text: "$site: missing closed C export unit" }
+    if row >= prog.units.len() || prog.units[row].id != id { fail HostRefusal { text: "$site: contradictory closed C export unit index" } }
+    row
+}
+
+priv fn rust_bir_emit_c_export(mut out: str, name: str, u: RustBirUnit, f: compiler.BirFunction, types: Vec<compiler.BirTypeNode>, target: str) fails { HostRefusal } {
+    let .Some(symbol) = f.export_name else { return }
+    let site = rust_bir_site(u, .None)
+    let on = compiler.target_from_triple(target) ?? fail HostRefusal { text: "$site: unrecognized closed target $target" }
+    if (f.target_mask.to_u64() & (1u64 << compiler.target_os_tag(on).to_u64())) == 0 { return }
+    for p in f.params {
+        if !(types[p.ty.to_u64()] is .Scalar || types[p.ty.to_u64()] is .Bool) {
+            fail HostRefusal { text: "$site: C export '$symbol' needs non-scalar parameter ABI marshalling" }
+        }
+    }
+    let r = types[f.return_type.to_u64()]
+    if !(r is .Unit || r is .Scalar || r is .Bool) { fail HostRefusal { text: "$site: C export '$symbol' needs non-scalar return ABI marshalling" } }
+    let m = compiler.BirModule { types: types.clone(), ..compiler.empty_module() }
+    let plan = try { compiler.classify_export_signature(m, f, symbol)? } catch {
+        why => fail HostRefusal { text: "$site: ${why.reason}" }
+    }
+    let decl = ""
+    let values = ""
+    for i in 0..plan.params.len() {
+        let ty = match plan.params[i] {
+            .Scalar { scalar } => rust_bir_c_scalar(scalar, site)?
+            .Bool => "bool"
+            _ => fail HostRefusal { text: "$site: C export '$symbol' parameter $i requires C ABI marshalling" }
+        }
+        decl.push("a$i:$ty,")
+        values.push("a$i,")
+    }
+    let ret = match plan.ret {
+        .Scalar { scalar } => rust_bir_c_scalar(scalar, site)?
+        .Bool => "bool"
+        .Void => "()"
+        _ => fail HostRefusal { text: "$site: C export '$symbol' requires C ABI result marshalling" }
+    }
+    if compiler.checks_requires(f) { values.push("\"<host>\", -1i32, ") }
+    out.push("rt::export_c!(${rust_bir_quote(symbol)}, c_${u.row}, ($decl), $ret, $name, ($values));\n\n")
+}

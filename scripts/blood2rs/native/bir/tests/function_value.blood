@@ -1,0 +1,18 @@
+namespace probe;
+
+fn add_one(value: u8) -> u8 { value + 1u8 }
+fn double(value: u8) -> u8 { value * 2u8 }
+
+fn choose(use_first: bool) -> fn(u8) -> u8 {
+    let first: fn(u8) -> u8 = add_one
+    let second: fn(u8) -> u8 = double
+    if use_first { first } else { second }
+}
+
+fn apply(f: fn(u8) -> u8, value: u8) -> u8 { f(value) }
+
+pub fn main() -> u8 {
+    let f = choose(std.bool.black_box(true))
+    let g = choose(std.bool.black_box(false))
+    apply(f, 10u8) + apply(g, 10u8)
+}

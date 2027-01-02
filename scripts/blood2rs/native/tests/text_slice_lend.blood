@@ -1,0 +1,10 @@
+namespace text_slice_lend
+
+priv fn first_is_utf8(v: [u8]) -> bool { v[0u64] == 195u8 }
+priv fn owned_text() -> str { "é" }
+
+pub fn pass(s: str) -> bool { first_is_utf8(s) }
+pub fn keep(s: str) -> bool { let b: [u8] = s; first_is_utf8(b) }
+pub fn keep_temporary() -> bool { let b: [u8] = owned_text(); first_is_utf8(b) }
+
+pub fn main() -> u8 { 0u8 }

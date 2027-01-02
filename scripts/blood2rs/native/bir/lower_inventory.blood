@@ -63,11 +63,15 @@ priv fn rust_bir_survey(mut work: RustBirWork, prog: blood.query.ClosedBundle, s
         let lu = prog.units[row]
         let u = RustBirUnit { row, label: rust_bir_label(lu.unit), blame: rust_bir_blame(lu.unit), source: sources.get_cloned(lu.id) }
         let site = rust_bir_site(u, .None)
-        let f = rust_bir_read_fn(lu.unit, site)?
+        let f = rust_bir_read_target_fn(lu.unit, prog.target, site)?
         let types = lu.unit.unit.types
         let issues = Map.new<str, str>()
         let seen = Set.new<u32>()
         for gap in rust_bir_fn_gaps(f) { rust_bir_issue(mut issues, "fn:$gap", site) }
+        try { rust_bir_emit_c_export(mut scratch, rust_bir_name(row, u.label), u, f, types, prog.target)? } catch {
+            reason => rust_bir_issue(mut issues, "fn:C export ABI", reason.text)
+        }
+        std.text.clear(mut scratch)
         if rust_bir_ownership_gap(work, u, f) is .Some(gap) { rust_bir_issue(mut issues, "ownership:aggregate-cleanup", "$site: $gap") }
         rust_bir_probe_type(mut issues, mut seen, work, u, types, f.return_type, site)?
         for p in f.params { rust_bir_probe_type(mut issues, mut seen, work, u, types, p.ty, site)? }
@@ -133,7 +137,9 @@ priv fn rust_bir_survey(mut work: RustBirWork, prog: blood.query.ClosedBundle, s
     for key in compiler.sorted_text(rows.keys_view()) {
         blockers.push(rows.get_cloned(key) ?? fail HostRefusal { text: "$name: missing BIR inventory row" })
     }
-    let report = RustBirCoverage { entry: name.clone(), target: prog.target.clone(), units: n, local_ready, linked_ready: n-blocked.len(), entry_linked_ready: linked[entry_unit], blockers: move blockers }
+    let entry_ready = linked[entry_unit]
+    for id in prog.native_roots { if !linked[rust_bir_c_root_row(prog, id, name)?] { entry_ready = false } }
+    let report = RustBirCoverage { entry: name.clone(), target: prog.target.clone(), units: n, local_ready, linked_ready: n-blocked.len(), entry_linked_ready: entry_ready, blockers: move blockers }
     RustBirSurvey { report: move report, linked: move linked }
 }
 

@@ -101,7 +101,7 @@ priv fn rust_bir_emit_inst(mut out: str, mut work: RustBirWork, prog: blood.quer
     if rust_bir_failure_inst(mut out, mut work, prog, ctx, inst)? { return }
     if rust_bir_values_inst(mut out, mut work, prog, ctx, inst)? { return }
     if rust_bir_ffi_inst(mut out, prog.target, ctx, inst)? { return }
-    if rust_bir_host_inst(mut out, prog.target, types, f, u, inst, mut orders, at)? { return }
+    if rust_bir_host_inst(mut out, prog.target, types, f, u, inst, mut orders, at, ctx)? { return }
     fail HostRefusal { text: "$site: unsupported BIR op ${compiler.bir_op_name(inst.op)}" }
 }
 
@@ -111,7 +111,7 @@ priv fn rust_bir_emit_fn(mut out: str, mut work: RustBirWork, prog: blood.query.
     let lu = prog.units[row]
     let u = rust_bir_context(lu, row, sources)
     let site = rust_bir_site(u, .None)
-    let f = rust_bir_read_fn(lu.unit, site)?
+    let f = rust_bir_read_target_fn(lu.unit, prog.target, site)?
     let types = lu.unit.unit.types
     if as_entry { rust_bir_entry_check(prog, f, types, site)? }
     for gap in rust_bir_fn_gaps(f) { fail HostRefusal { text: "$site: unsupported BIR function: $gap" } }
@@ -169,6 +169,7 @@ priv fn rust_bir_emit_fn(mut out: str, mut work: RustBirWork, prog: blood.query.
         out.push("        }\n")
     }
     out.push("        _ => unreachable!(\"verified BIR block\"),\n    }}\n}\n\n")
+    rust_bir_emit_c_export(mut out, name, u, f, types, prog.target)?
     ret
 }
 
@@ -225,6 +226,7 @@ fn rust_bir_program(prog: blood.query.ClosedBundle, sources: Map<blood.link.Unit
     let body = ""
     let ret = rust_bir_emit_fn(mut body, mut work, prog, sources, entry_unit, true)?
     rust_bir_module_add(mut modules, move body)
+    for id in prog.native_roots { rust_bir_enqueue(mut work, rust_bir_c_root_row(prog, id, name)?) }
     let main_name = rust_bir_name(entry_unit, rust_bir_label(prog.units[entry_unit].unit))
     let i = 1u64
     while i < work.pending.len() {

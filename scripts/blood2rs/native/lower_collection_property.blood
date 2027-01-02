@@ -1,0 +1,115 @@
+/// Read-only builtin collection properties. A nominal field called `len`
+/// is not a builtin property and retains ordinary field lowering.
+namespace heme_b2r_native
+
+pub fn length_property_key(file:str,who:str,start:u64,end:u64) -> str {
+    "${caller_identity(file,who)}:$start:$end"
+}
+
+priv fn length_without_view(t:str) -> str {
+    if t.starts_with("view ") {t[5..t.len()].clone()}else{t.clone()}
+}
+
+/// A top-level semicolon separates the element type and checked array
+/// extent; semicolons in nested array elements are not array extents here.
+priv fn extent_separator(t:str) -> Option<u64> {
+    if !t.starts_with("[") || !t.ends_with("]") {return .None}
+    let depth=0u64
+    for i in 1..t.len()-1 {
+        match t.byte(i) {
+            '[' | '(' | '<' => depth+=1u64
+            ']' | ')' | '>' => {if depth==0u64 {return .None};depth-=1u64}
+            ';' => if depth==0u64 {return .Some(i)}
+            _ => ()
+        }
+    }
+    .None
+}
+
+priv fn fixed_length(t:str) -> Option<u64> {
+    let sep=extent_separator(t) ?? return .None
+    (try std.num.parse_u64(std.text.trim(t[sep+1..t.len()-1]))).ok()
+}
+
+pub fn collection_without_rust_fields(checked:str) -> bool {
+    let raw=length_without_view(checked)
+    raw=="str" || raw=="std.bytes.Bytes" || raw.starts_with("[") || raw.starts_with("buf<") || raw.starts_with("std.Vec<")
+}
+
+priv fn length_access(doc:std.json.Value,file:str,ix:SemanticIndex) -> Set<str> {
+    let good=Set.new<str>()
+    let seen=Set.new<str>()
+    let repeated=Set.new<str>()
+    let rows=doc.get_view("access_body_kinds") ?? return good
+    let .List{items}=rows else{return good}
+    for row in items.view_of() {
+        let who=jstr(row,"caller")
+        if !seen.insert(who.clone()) {let _=repeated.insert(who.clone());continue}
+        let hdr=ix.headers.get_view(caller_identity(file,who)) ?? continue
+        if jstr(row,"file")!=file || jstr(row,"body")!="$who#cfg" || jstr(row,"kind")!="solved_concrete" ||
+           jnum(row,"id_hi")!=.Some(hdr.id_hi) || jnum(row,"id_lo")!=.Some(hdr.id_lo) {continue}
+        let id_ok=row.get_view("identity_match") ?? continue
+        let complete=row.get_view("facts_complete") ?? continue
+        if id_ok.as_bool()==.Some(true) && complete.as_bool()==.Some(true) {let _=good.insert(who)}
+    }
+    for who in repeated.items_view() {let _=good.remove(who)}
+    good
+}
+
+priv fn checked_length_receiver(c:Semantic,g:NativePlaceGraph,op:u64,receiver:str) -> bool {
+    if c.arg_count!=.Some(1u64) || c.modes!=["view"] || c.arg_types.len()!=1 ||
+       length_without_view(c.arg_types[0])!=receiver || c.arg_lent!=[.Some(false)] || c.arg_changes!=[.Some(0u64)] {return false}
+    if c.arg_places[0] is .Some(place) {
+        let id=c.arg_uses[0] ?? return false
+        if place>=g.place_count || id>=g.use_count || c.releases!=["read"] || c.arg_temps[0] is .Some(_) {return false}
+        let use=g.uses[id]
+        if use.id!=id || use.place!=place || use.consumer_op!=op || use.how!="view" || use.release!=.Some("read") {return false}
+        return !g.uses.any(|u| u.consumer_op==op && u.id!=id)
+    }
+    let temp=c.arg_temps[0] ?? return false
+    temp<g.temp_count && c.arg_uses[0] is .None && c.releases==[""] && c.arg_transient==[.Some(true)] &&
+       !g.uses.any(|u| u.consumer_op==op)
+}
+
+/// The same complete Access and unique typed/checked source operation
+/// authorize both dynamic lengths and the compiler's literal array length.
+pub fn retain_length_properties(doc:std.json.Value,source:heme_b2r_wire.SurfaceReport,bias:u64,mut ix:SemanticIndex) {
+    let access=length_access(doc,source.file,ix)
+    for e in source.expressions {
+        if e.kind!="field" || e.name!="len" || e.children.len()!=1 {continue}
+        let a=e.start+bias
+        let b=e.end+bias
+        let rows=ix.rows.get_view(a) ?? continue
+        let base=source.expressions[e.children[0]]
+        for c in rows {
+            if c.file!=source.file || c.end!=b || c.phase!="checked" || c.status!="exact" || c.ty!="u64" || !access.contains(c.caller) ||
+               ix.refused_bodies.contains(caller_identity(c.file,c.caller)) {continue}
+            let dynamic=c.kind=="intrinsic" && (c.intrinsic=="str_len" || c.intrinsic=="slice_len")
+            if !dynamic && c.kind!="literal" {continue}
+            let ty=find_type(ix,c.caller,base.start+bias,base.end+bias) ?? continue
+            let raw=length_without_view(ty)
+            let layout=if c.intrinsic=="str_len" {raw=="str"}
+                else if c.intrinsic=="slice_len" {raw.starts_with("[") && raw.ends_with("]") && extent_separator(raw) is .None}
+                else {fixed_length(raw) is .Some(n) && c.literal_bits==.Some(n)}
+            if !layout || c.body!="${c.caller}#cfg" {continue}
+            let op=c.operation ?? continue
+            let temp=c.result_temp ?? continue
+            let g=ix.place_graphs.get_view(place_graph_key(c.file,c.caller,c.body,"checked")) ?? continue
+            if g.facts_complete!=.Some(true) || op>=g.op_count || temp>=g.temp_count || c.expr_id is .None {continue}
+            let matching=0u64
+            let typed=0u64
+            let checked=0u64
+            for row in rows {
+                if row.end!=b || row.file!=c.file || row.caller!=c.caller || row.kind!=c.kind || row.intrinsic!=c.intrinsic {continue}
+                if row.phase=="typed" {
+                    typed+=1u64
+                    if local_loan_same_op(row,c) {matching+=1u64}
+                } else if row.phase=="checked" {checked+=1u64}
+            }
+            if matching!=1u64 || typed!=1u64 || checked!=1u64 {continue}
+            if dynamic && !checked_length_receiver(c,g,op,raw) {continue}
+            if !dynamic && (c.arg_count!=.Some(0u64) || g.uses.any(|u| u.consumer_op==op)) {continue}
+            let _=ix.length_properties.insert(length_property_key(c.file,c.caller,a,b))
+        }
+    }
+}

@@ -1,5 +1,5 @@
 #!/bin/bash
-# Build the additive DefId projection from a private copy of the r3b source.
+# Build the driver projections from a private copy of the r3b source.
 # On the shared Mac, invoke this script through the heavy wrapper.
 set -euo pipefail
 if [ "$#" != 3 ]; then
@@ -24,7 +24,7 @@ for name in compiler pkg std package.blood workspace.blood; do
     cp -R "$src/$name" "$out/src/"
 done
 git -C "$out/src" init -q
-git -C "$out/src" apply "$here/driver-facts-ids.patch"
+git -C "$out/src" apply "$here/driver-facts-ids.patch" "$here/driver-facts-contracts.patch"
 cd "$out/src"
 export BLOOD_CACHE_DIR="$out/cache" TMPDIR="$out/tmp"
 "$blood" build blood.drive.facts_main --offline --dev --db "$out/db" -o "$out/blood-facts"

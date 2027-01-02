@@ -1,0 +1,87 @@
+/// Implicit immutable slice views retained from checked source operations.
+namespace heme_b2r_native
+
+pub struct TextSliceLend {
+    /// A UTF-8 byte sequence can already have been materialized by the
+    /// compiler as rodata text. This is not a runtime text expression.
+    pub static_bytes:Option<str>=.None
+    pub copy_source:bool=false
+}
+
+pub fn slice_lend_key(file:str,who:str,start:u64,end:u64) -> str {
+    "${caller_identity(file,who)}:$start:$end"
+}
+
+priv fn text_lend_operand(rows:Vec<Semantic>,c:Semantic,g:NativePlaceGraph) -> Option<Semantic> {
+    let op=c.operation ?? return .None
+    let src=c.arg_temps[0] ?? return .None
+    if src>=g.temp_count || c.arg_places[0] is .Some(_) || c.arg_uses[0] is .Some(_) || c.releases!=[""] ||
+       g.uses.any(|u| u.consumer_op==op) {return .None}
+    let typed:Option<Semantic>=.None
+    let checked:Option<Semantic>=.None
+    for r in rows {
+        if r.file!=c.file || r.caller!=c.caller || r.body!=c.body || r.end!=c.end || r.result_temp!=.Some(src) ||
+           r.kind=="expression_value" || r.kind=="legacy_call" {continue}
+        if r.phase=="typed" {if typed is .Some(_) {return .None};typed=.Some(r.clone())}
+        if r.phase=="checked" {if checked is .Some(_) {return .None};checked=.Some(r.clone())}
+    }
+    let t=typed ?? return .None
+    let v=checked ?? return .None
+    let producer=v.operation ?? return .None
+    if producer>=op || v.status!="exact" || v.ty!=c.arg_types[0] || !local_loan_same_op(t,v) {return .None}
+    .Some(v)
+}
+
+/// Preserve a checked `str -> [u8]` lend. The actual receiver/value
+/// producer must be at the same source span, not a separate explicit call
+/// whose result type merely happens to be a byte slice.
+pub fn retain_text_slice_lends(source:heme_b2r_wire.SurfaceReport,bias:u64,mut ix:SemanticIndex) {
+    for e in source.expressions {
+        let a=e.start+bias
+        let b=e.end+bias
+        let rows=ix.rows.get_view(a) ?? continue
+        for row in rows {
+            if row.file==source.file && row.end==b && row.kind=="intrinsic" && row.intrinsic=="lend" && row.ty=="[u8]" &&
+               row.arg_types.len()==1 && (row.arg_types[0]=="str" || row.arg_types[0]=="view str") {
+                let _=ix.required_text_lends.insert(slice_lend_key(row.file,row.caller,a,b))
+            }
+        }
+        for c in rows {
+            if c.file!=source.file || c.end!=b || c.phase!="checked" || c.kind!="intrinsic" || c.intrinsic!="lend" || c.status!="exact" ||
+               c.ty!="[u8]" || c.body!="${c.caller}#cfg" || c.arg_count!=.Some(1u64) || c.modes!=["view"] ||
+               c.arg_types.len()!=1 || (c.arg_types[0]!="str" && c.arg_types[0]!="view str") ||
+               c.arg_lent!=[.Some(false)] || c.arg_changes!=[.Some(0u64)] {continue}
+            let key=caller_identity(c.file,c.caller)
+            if ix.refused_bodies.contains(key) || (!ix.closed_access_owners.contains(key) && !ix.const_initializer_types.contains(key)) {continue}
+            let op=c.operation ?? continue
+            let temp=c.result_temp ?? continue
+            let g=ix.place_graphs.get_view(place_graph_key(c.file,c.caller,c.body,"checked")) ?? continue
+            if g.facts_complete!=.Some(true) || op>=g.op_count || temp>=g.temp_count || c.expr_id is .None {continue}
+            let matching=0u64
+            let typed=0u64
+            let checked=0u64
+            for r in rows {
+                if r.end!=b || r.file!=c.file || r.caller!=c.caller || r.kind!="intrinsic" || r.intrinsic!="lend" {continue}
+                if r.phase=="typed" {
+                    typed+=1u64
+                    if local_loan_same_op(r,c) {matching+=1u64}
+                } else if r.phase=="checked" {checked+=1u64}
+            }
+            if matching!=1u64 || typed!=1u64 || checked!=1u64 {continue}
+            let operand=text_lend_operand(rows,c,g) ?? continue
+            if operand.kind=="read" && operand.releases.any(|release| release=="take") {continue}
+            let copy_source=operand.kind=="read" && operand.releases.any(|release| release=="copy")
+            let storage:Option<str>=if e.kind=="list" {
+                // The pinned parser represents a byte-string token as a
+                // list of bytes. The checker can fold that list to UTF-8
+                // text before lending the bytes. Do not emit a byte array
+                // and then attempt to call the str method on it.
+                if operand.kind!="text" {continue}
+                let text=operand.literal_text ?? continue
+                if text.len()!=e.children.len() {continue}
+                .Some(text)
+            }else{.None}
+            let _=ix.text_slice_lends.put(slice_lend_key(c.file,c.caller,a,b),TextSliceLend{static_bytes:storage,copy_source})
+        }
+    }
+}
