@@ -1,0 +1,9 @@
+namespace probe;
+
+@budget(max_heap_allocs: 0)
+pub fn main() -> u8 {
+    provide { Arena } {
+        let items = std.slice.new<u64>(4u64, 49u64)
+        items[3].to_u8()
+    }
+}
