@@ -15,7 +15,7 @@ export BLOOD_BIR_HEAVY="$HOME/.cache/b2r/bin/heavy"
   "$SCRATCH/compiler/blood-bir" "$SCRATCH/input-db" package.main "$SCRATCH/rust"
 ```
 
-The conversion command writes `main.rs` and compiles it with `rustc` into `program` if conversion succeeds. The native link handoff includes Blood's resolved macOS deployment target, and the wrapper uses it for both Rust compilation and linking. The executable contains no fallback to Blood; `main.rs` is the source that was compiled, not an edited or postprocessed copy. Use a fresh output directory. On the shared host, set `BLOOD_BIR_HEAVY=~/.cache/b2r/bin/heavy` for the wrappers so each compile step acquires its own slot. Do not also wrap the entire test or conversion command. To run the paired probes and refusal controls:
+The conversion command writes `main.rs` and compiles it with `rustc` into `program` if conversion succeeds. The native link handoff includes Blood's resolved macOS SDK directory and deployment target, and the wrapper uses them for both Rust compilation and linking. The executable contains no fallback to Blood; `main.rs` is the source that was compiled, not an edited or postprocessed copy. Use a fresh output directory. On the shared host, set `BLOOD_BIR_HEAVY=~/.cache/b2r/bin/heavy` for the wrappers so each compile step acquires its own slot. Do not also wrap the entire test or conversion command. To run the paired probes and refusal controls:
 
 ```sh
 ./tests.sh "$(command -v blood)" "$SCRATCH/compiler/blood-bir" "$BLOOD_SRC/std" "$SCRATCH/tests"
