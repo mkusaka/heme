@@ -1,0 +1,9 @@
+Package {
+    name: "front_native"
+    entry: "probe.main"
+    ffi: Ffi {
+        symbols: ["front_native_value"]
+        common: Link { c_sources: ["native/numeric.c"], c_flags: ["-std=c17", "-DFRONT_NATIVE_BASE=23"] }
+        macos: Link { c_sources: ["native/numeric_objc.m"], frameworks: ["Foundation"], c_flags: ["-fobjc-arc"] }
+    }
+}

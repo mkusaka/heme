@@ -1,0 +1,11 @@
+namespace probe;
+
+pub fn main() -> u8 {
+    let max = std.u64.black_box(std.u64.MAX)
+    let (sum, carry) = std.u64.carrying_add(max, 0u64, true)
+    let (diff, borrow) = std.u64.borrowing_sub(0u64, 0u64, carry)
+    if sum != 0u64 || !carry || diff != max || !borrow { return 1u8 }
+    let (word, flag) = std.u8.carrying_add(std.u8.black_box(20u8), 9u8, borrow)
+    if flag { return 2u8 }
+    word
+}

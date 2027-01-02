@@ -11,6 +11,12 @@ scratch=$3
 shift 3
 here=$(cd "$(dirname "$0")" && pwd -P)
 corpus=$here/../corpus
+front=${BLOOD_BIR_FRONT:-}
+if [[ -n $front ]]; then
+    front=$(realpath "$front")
+    export BLOOD2RS_BIR="$bir"
+    export BLOOD2RS_BIR_RT="${BLOOD2RS_BIR_RT:-$here/rt}"
+fi
 if (( $# == 0 )); then
     set -- "$corpus"/[0-9][0-9]-*
     set -- "${@##*/}"
@@ -50,17 +56,29 @@ run_case() (
     build=$work/$name
     export BLOOD_CACHE_DIR="$work/cache/$name" TMPDIR="$work/tmp/$name"
     mkdir "$build" "$BLOOD_CACHE_DIR" "$TMPDIR"
-    for input in "$fixture/"*; do
-        if [[ -f $input ]]; then cp "$input" "$build/"; fi
-    done
-    cp -R "$std" "$build/std"
-    printf 'Workspace { toolchain: "0.0.28", members: ["std", "."] }\n' > "$build/workspace.blood"
-    git -C "$build" init -q
-    if ! (cd "$build" && "$here/convert.sh" "$bir" "$build/db" '' "$build/rust") > "$build/convert.log" 2>&1; then
-        printf '%s: conversion failed (%s)\n' "$name" "$build/convert.log"
-        exit 1
+    if [[ -n $front ]]; then
+        # The fixtures use one literal entry field. This only supplies the
+        # selector; the compiler still resolves and validates it.
+        entry=$(awk -F '"' '/^[[:space:]]*entry:[[:space:]]*"[^"\\]+"/ {print $2}' "$fixture/package.blood")
+        [[ $entry =~ ^[a-zA-Z_][a-zA-Z0-9_.]*$ ]]
+        if ! (cd "$build" && "$front" convert "$fixture" --entry "$entry" --out "$build/rust" --build) > "$build/convert.log" 2>&1; then
+            printf '%s: conversion failed (%s)\n' "$name" "$build/convert.log"
+            exit 1
+        fi
+        ln -s "$build/rust/target/debug/blood2rs-output" "$work/bin/$name"
+    else
+        for input in "$fixture/"*; do
+            if [[ -f $input ]]; then cp "$input" "$build/"; fi
+        done
+        cp -R "$std" "$build/std"
+        printf 'Workspace { toolchain: "0.0.28", members: ["std", "."] }\n' > "$build/workspace.blood"
+        git -C "$build" init -q
+        if ! (cd "$build" && "$here/convert.sh" "$bir" "$build/db" '' "$build/rust") > "$build/convert.log" 2>&1; then
+            printf '%s: conversion failed (%s)\n' "$name" "$build/convert.log"
+            exit 1
+        fi
+        ln -s "$build/rust/program" "$work/bin/$name"
     fi
-    ln -s "$build/rust/program" "$work/bin/$name"
     # reuse the checked-in oracle; never regenerate its expected streams here
     if B2R_CORPUS_IN_SLOT=$replay_in_slot B2R_CORPUS_WORK="$work" B2R_CORPUS_BINARIES="$work/bin" \
         "$corpus/replay.sh" check "$name" > "$build/replay.log" 2>&1; then
@@ -86,7 +104,7 @@ for ((first=0; first<$#; first+=jobs)); do
         name=${names[first+j]}
         if wait "${pids[j]}"; then passed=$((passed + 1)); else failed=$((failed + 1)); fi
         tail -n +1 "$work/$name.log"
-        if [[ -x $work/$name/rust/program ]]; then converted=$((converted + 1)); fi
+        if [[ -x $work/bin/$name ]]; then converted=$((converted + 1)); fi
     done
 done
 printf 'BIR corpus: %s/%s converted, %s passed, %s failed\n' "$converted" "$#" "$passed" "$failed"

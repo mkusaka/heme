@@ -1,0 +1,22 @@
+namespace probe;
+
+@derive(Copy)
+struct TooLow { number: u8 }
+
+fn produce(number: u8) -> u8 fails { TooLow } {
+    if number < 10u8 { fail TooLow { number } }
+    number + 1u8
+}
+
+@inline(never)
+fn forward(body: || -> u8 fails E) -> u8 fails E { body()? }
+
+fn check(number: u8) -> u8 {
+    try { forward(|| produce(number)?)? } catch {
+        TooLow { number: got } => got + 2u8
+    }
+}
+
+pub fn main() -> u8 {
+    check(std.u8.black_box(3u8)) + check(std.u8.black_box(20u8))
+}

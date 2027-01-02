@@ -18,7 +18,7 @@ priv fn rust_bir_text_pair(c: RustBirPlaceCtx, place: compiler.BirPlace) -> Opti
     if !(c.types[elem_ty.to_u64()] is .Str) { return .None }
     let projs = place.projections.clone()
     projs.truncate(n-1)
-    let (ptr, _) = rust_bir_place(c, compiler.BirPlace { root: place.root, projections: move projs })?
+    let (ptr, _) = rust_bir_read_place(c, compiler.BirPlace { root: place.root, projections: move projs })?
     .Some(ptr)
 }
 

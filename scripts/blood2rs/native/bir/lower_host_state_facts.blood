@@ -1,0 +1,6 @@
+/// Reuse the linker's checked state-slot resolution rather than reading source names.
+namespace blood.link;
+
+pub fn rust_bir_state_slot(f: compiler.BirFunction, slot: u32, const_u8: [(u32, u8)]) -> Option<u8> {
+    rt_const_slot_reg(f, slot, const_u8)
+}
