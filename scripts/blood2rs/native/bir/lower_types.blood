@@ -37,6 +37,7 @@ priv fn rust_bir_place_layout(work: RustBirWork, row: u64) -> Option<RustBirPlac
 
 priv fn rust_bir_layouts(prog: blood.query.ClosedBundle, index: RustBirIndex, sources: Map<blood.link.UnitId, compiler.UnitSource>, plan_budgets: bool = true) -> RustBirLayouts fails { HostRefusal } {
     let build = blood.link.RustLayoutBuilder.new(prog.nominals)
+    let const_by_hash = blood.emit.rust_bir_type_const_index(prog)
     let frames: Vec<compiler.BirFunction> = Vec.with_capacity(prog.units.len())
     let c_exports = Map.new<str, u64>()
     let has_budget = false
@@ -45,7 +46,8 @@ priv fn rust_bir_layouts(prog: blood.query.ClosedBundle, index: RustBirIndex, so
         let site = rust_bir_site(rust_bir_context(u, row, sources), .None)
         let f = rust_bir_read_target_fn(u.unit, prog.target, site)?
         rust_bir_record_c_export(mut c_exports, f, index.target, row, site)?
-        try { build.register_failure(u.unit, f)? } catch { e => fail HostRefusal { text: "$site: ${e.reason}" } }
+        let refs = blood.emit.rust_bir_type_refs(u.unit, prog, const_by_hash)
+        try { build.register_failure(u.unit, f, refs)? } catch { e => fail HostRefusal { text: "$site: ${e.reason}" } }
         has_budget = has_budget || f.budget is .Some
         frames.push(move f)
     }
@@ -53,7 +55,8 @@ priv fn rust_bir_layouts(prog: blood.query.ClosedBundle, index: RustBirIndex, so
     for row in 0..prog.units.len() {
         let u = prog.units[row]
         let site = rust_bir_site(rust_bir_context(u, row, sources), .None)
-        let unit = try { build.unit(u.unit, frames[row])? } catch { e => fail HostRefusal { text: "$site: ${e.reason}" } }
+        let refs = blood.emit.rust_bir_type_refs(u.unit, prog, const_by_hash)
+        let unit = try { build.unit(u.unit, frames[row], refs)? } catch { e => fail HostRefusal { text: "$site: ${e.reason}" } }
         units.push(move unit)
     }
     let budget: Option<blood.emit.RustBirBudgetCones> = if plan_budgets && has_budget {

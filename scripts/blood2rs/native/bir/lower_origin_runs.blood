@@ -1,0 +1,21 @@
+/// Compact the generated Rust's source comments, not BIR locations or trap sites.
+namespace blood.drive;
+
+priv fn rust_bir_origin_starts_run(previous: Option<u32>, origin: Option<u32>) -> bool {
+    let .Some(id) = origin else { return false }
+    !(previous is .Some(prior) && prior == id)
+}
+
+priv fn rust_bir_emit_origin_run_note(mut out: str, u: RustBirUnit, insts: Vec<compiler.BirInst>, at: u64, origin: Option<u32>) {
+    if origin is .None { return }
+    let previous: Option<u32> = if at == 0 { .None } else { insts[at - 1].origin }
+    if rust_bir_origin_starts_run(previous, origin) { rust_bir_emit_origin_note(mut out, u, origin) }
+}
+
+test "Rust BIR origin runs preserve the first note and every change" {
+    assert rust_bir_origin_starts_run(.None, .Some(0u32))
+    assert !rust_bir_origin_starts_run(.Some(0u32), .Some(0u32))
+    assert rust_bir_origin_starts_run(.Some(0u32), .Some(1u32))
+    assert !rust_bir_origin_starts_run(.Some(0u32), .None)
+    assert !rust_bir_origin_starts_run(.None, .None)
+}

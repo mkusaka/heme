@@ -1,0 +1,9 @@
+/// Raw-parts slice construction uses the shared compiler-aligned sequence sentinel.
+namespace blood.drive;
+
+priv fn rust_bir_raw_slice_inst(mut out: str, op: compiler.BirOp, empty: str) -> bool {
+    let .RtSliceFromParts { dst, data, len, .. } = op else { return false }
+    // The owner place is a checked loan edge. Native emission does not evaluate it.
+    rust_bir_host_set(mut out, dst, "rt::memory::views::slice_from_parts(${rust_bir_reg(data)}, ${rust_bir_reg(len)}, ${compiler.CAP_LIMIT}u64, $empty)")
+    true
+}
