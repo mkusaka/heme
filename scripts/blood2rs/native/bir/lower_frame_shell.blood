@@ -42,22 +42,23 @@ priv fn rust_bir_frame_block_end(mut out: str, dispatch: bool, many: bool) {
     if dispatch || many { out.push("        }\n") }
 }
 
-priv fn rust_bir_frame_target(target: u32, edges: RustBirFrameEdge) -> str {
+priv fn rust_bir_frame_target(target: u32, edges: RustBirFrameEdge, owners: Vec<u64>) -> str {
     if edges.dispatch { "$target" }
     else if edges.back is .Some(head) && target == head { "continue 'blood_loop" }
+    else if edges.span_id is .Some(id) && (target.to_u64() >= owners.len() || owners[target.to_u64()] != id) { "{ bb = $target; break 'blood_loop; }" }
     else if edges.next is .Some(next) && target == next { "()" }
     else { "break 'bb$target" }
 }
 
-priv fn rust_bir_frame_jump(mut out: str, target: u32, edges: RustBirFrameEdge) {
-    let edge = rust_bir_frame_target(target, edges)
+priv fn rust_bir_frame_jump(mut out: str, target: u32, edges: RustBirFrameEdge, owners: Vec<u64>) {
+    let edge = rust_bir_frame_target(target, edges, owners)
     if edges.dispatch { out.push("            bb = $edge;\n") }
     else if edge != "()" { out.push("            $edge;\n") }
 }
 
-priv fn rust_bir_frame_branch(mut out: str, condition: str, then_bb: u32, else_bb: u32, edges: RustBirFrameEdge) {
-    let yes = rust_bir_frame_target(then_bb, edges)
-    let no = rust_bir_frame_target(else_bb, edges)
+priv fn rust_bir_frame_branch(mut out: str, condition: str, then_bb: u32, else_bb: u32, edges: RustBirFrameEdge, owners: Vec<u64>) {
+    let yes = rust_bir_frame_target(then_bb, edges, owners)
+    let no = rust_bir_frame_target(else_bb, edges, owners)
     if edges.dispatch { out.push("            bb = if $condition { $yes } else { $no };\n") }
     else if yes == "()" && no != "()" { out.push("            if !$condition { $no; }\n") }
     else if no == "()" && yes != "()" { out.push("            if $condition { $yes; }\n") }
