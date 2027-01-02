@@ -356,6 +356,9 @@ priv fn rust_ty(mut s: State, id: u64, depth: u64) -> Option<str> {
             else {
                 let provider=type_decl_id(s,name) ?? return bad(mut s,n.start,n.end,"unsupported type $name")
                 if !nominal_generic_arity(s.source.declarations[provider],args.len()) {return bad(mut s,n.start,n.end,"nominal type argument arity differs for $name")}
+                if has_stored_view(s.source.types,s.source.declarations[provider]) {
+                    return bad(mut s,n.start,n.end,"stored-view type use needs a checked lender lifetime")
+                }
                 require_type(mut s,name) ?? return bad(mut s,n.start,n.end,"unsupported type $name")
             }
             if args.len()==0 { .Some(base) } else { .Some("$base<${join(args,", ")}>") }
@@ -1473,6 +1476,7 @@ priv fn fun_call(mut s: State, e: heme_b2r_wire.ExprRow, env: Vec<Binding>, expe
     }
     if picked is .Some(di) {
         let d=s.source.declarations[di].clone()
+        if d.kind=="fn" && stored_result_in(mut s,d) {return bad(mut s,e.start,e.end,"stored-view calls require end-to-end lender propagation")}
         if d.kind=="fn" && d.generic_count!=0 && !failure_call {return lower_generic_fn_call(mut s,e,env,d,skip,depth)}
         if d.has_needs || d.has_fails!=failure_call {return bad(mut s,e.start,e.end,"effectful function call requires a checked handler or forwarding route")}
         let explicit=e.children.len()-skip
@@ -2808,6 +2812,7 @@ priv fn expr(mut s: State, id: u64, env: Vec<Binding>, expected: str, depth: u64
                 let expected_ty=""
                 if struct_id is .Some(di) && s.source.declarations[di].kind=="struct" {
                     let provider=s.source.declarations[di].clone()
+                    if has_stored_view(s.source.types,provider) {return bad(mut s,e.start,e.end,"stored-view construction needs a checked lender lifetime")}
                     for df in provider.fields {
                         if df.name==f.name { expected_ty=rust_ty_in(mut s,provider,df.ty) ?? return .None; break }
                     }
@@ -3755,6 +3760,7 @@ priv fn emit_decl(mut s: State, d: heme_b2r_wire.Decl) -> Option<str> {
         "service" => service_signature(mut s,d,n,vis)
         "trait" => lower_trait_signature(mut s,d,n,vis)
         "struct" => {
+            if has_stored_view(s.source.types,d) {return lower_stored_view_struct(mut s,d,n,vis)}
             let repr=""
             let layout=""
             let header=checked_nominal_header(s.semantics,d.origin_file,full_name(d),d.origin_start,d.origin_end)
@@ -3775,6 +3781,7 @@ priv fn emit_decl(mut s: State, d: heme_b2r_wire.Decl) -> Option<str> {
             .Some("$repr${attr}$vis struct $n${generics.decl} { $f }$layout$impls")
         }
         "enum" => {
+            if has_stored_view(s.source.types,d) {return bad(mut s,d.start,d.end,"enum storage of views needs checked lifetime lowering")}
             let repr=lower_integer_enum_repr(mut s,d,n) ?? return .None
             let generics=lower_generic_nominal(mut s,d) ?? return .None
             let attr=derive_attr(mut s,d) ?? return .None
@@ -3852,6 +3859,11 @@ priv fn emit_decl(mut s: State, d: heme_b2r_wire.Decl) -> Option<str> {
             .Some("#[test]\n#[doc = ${quoted(full_name(d))}]\nfn $n() ${wrap_block(body)}")
         }
         "fn" => {
+            if stored_return_nominal(s,d) is .Some(id) {
+                let code=stored_view_ctor_code(mut s,d,s.source.declarations[id].clone(),n,vis) ??
+                    return bad(mut s,d.start,d.end,"stored-view return lacks a checked direct single-lender constructor")
+                return .Some(code)
+            }
             let generic_params=if d.generic_count!=0 {lower_generic_fn(mut s,d) ?? return .None}else{""}
             if s.semantics.active_template=="" && !has_checked_body(s.semantics,s.current,s.current_file) {return bad(mut s,d.start,d.end,"no checked semantic body")}
             let env:Vec<Binding>=[]

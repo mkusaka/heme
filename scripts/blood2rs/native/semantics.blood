@@ -651,6 +651,7 @@ priv fn append_semantics_prefix(doc:std.json.Value,source:heme_b2r_wire.SurfaceR
     if jstr(doc,"source_sha256")!=source.source_sha256 || jstr(doc,"source_file")!=source.file || src.len()!=source.source_bytes {return false}
     load_enum_default_sources(source,src,bias,mut ix)
     load_scalar_const_sources(source,src,bias,mut ix)
+    retain_stored_constructor_tokens(source,src,bias,mut ix)
     ix.pending_const_evidence=import_const_evidence(doc,source) ?? ConstEvidence{}
     if !valid_value_checked_bodies(doc,source.file,src) {return false}
     true
@@ -693,7 +694,7 @@ priv fn append_semantics_tail(doc:std.json.Value,source:heme_b2r_wire.SurfaceRep
         for d in source.declarations {
             let name=full_name(d)
             if (d.kind=="fn" || d.kind=="test") && !needs_canonical(d) && name==who {
-                present=true;view_return=d.kind=="fn" && d.from_clause is .Some(_);break
+                present=true;view_return=d.kind=="fn" && (d.from_clause is .Some(_) || stored_view_constructor_candidate(source.types,d));break
             }
         }
         if present {

@@ -6,8 +6,12 @@ namespace heme_b2r_native
 priv fn repr_space(b:u8) -> bool {b==' ' || b=='\t' || b=='\r' || b=='\n'}
 
 priv fn physical_repr_arguments(d:heme_b2r_wire.Decl,src:str) -> Option<Vec<str>> {
-    if d.head<=d.start || d.head>d.end || d.end>src.len() || !valid_boundary(src,d.start) || !valid_boundary(src,d.head) ||
-       d.attrs.filter(|a| a=="repr").len()!=1 {return .None}
+    if d.attrs.filter(|a| a=="repr").len()!=1 {return .None}
+    physical_flat_layout_attributes(d,src)
+}
+
+priv fn physical_flat_layout_attributes(d:heme_b2r_wire.Decl,src:str) -> Option<Vec<str>> {
+    if d.head<d.start || d.head>d.end || d.end>src.len() || !valid_boundary(src,d.start) || !valid_boundary(src,d.head) {return .None}
     let pos=d.start
     let repr:Vec<str>=[]
     let derives:Vec<str>=[]
