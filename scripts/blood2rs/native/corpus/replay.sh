@@ -12,6 +12,15 @@ if [[ ${B2R_CORPUS_IN_SLOT:-0} == 0 ]]; then
     heavy=${B2R_HEAVY:-$HOME/.cache/b2r/bin/heavy}
     exec "$heavy" env B2R_CORPUS_IN_SLOT=1 "$corpus/replay.sh" "$mode" "$@"
 fi
+if ! time_limit=$(command -v timeout || command -v gtimeout); then
+    echo 'corpus replay needs timeout or gtimeout to bound child execution' >&2
+    exit 2
+fi
+seconds=${B2R_CORPUS_CASE_TIMEOUT_SECONDS:-30}
+if [[ ! $seconds =~ ^[1-9][0-9]{0,2}$ ]]; then
+    echo 'B2R_CORPUS_CASE_TIMEOUT_SECONDS must be an integer from 1 to 999' >&2
+    exit 2
+fi
 binaries=${B2R_CORPUS_BINARIES:-}
 if [[ -n $binaries ]]; then
     [[ $mode == check ]] || { echo 'record requires Blood, not candidate executables' >&2; exit 2; }
@@ -75,10 +84,14 @@ for name in "$@"; do
         code=0
         (
             cd "$run/files"
-            env -i PATH=/usr/bin:/bin HOME="$run/home" TMPDIR="$run/tmp" LC_ALL=C TZ=UTC BLOOD_THREADS=2 \
+            "$time_limit" -k 2s "${seconds}s" env -i PATH=/usr/bin:/bin HOME="$run/home" TMPDIR="$run/tmp" LC_ALL=C TZ=UTC BLOOD_THREADS=2 \
                 "$executable" ${args[@]+"${args[@]}"} < /dev/null > "$run/stdout" 2> "$run/stderr"
         ) || code=$?
         printf '%s\n' "$code" > "$run/exit"
+        if [[ $code == 124 || $code == 137 ]]; then
+            echo "$name/${case##*/}: execution timed out or was killed ($code)" >&2
+            exit 1
+        fi
         if [[ $code -ge 126 ]]; then echo "$name/${case##*/}: executable failed ($code)" >&2; exit 1; fi
         if [[ $mode == record ]]; then
             mkdir -p "$case/expected"
