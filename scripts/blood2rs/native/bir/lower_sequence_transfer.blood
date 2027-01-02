@@ -1,0 +1,55 @@
+/// Sequence instructions with their own native last-use transfer. The exact
+/// counted position matters; different instructions may share one source origin.
+namespace blood.drive;
+
+priv fn rust_bir_sequence_ownership(c: RustBirPlaceCtx, at: compiler.InstPosition) -> compiler.InstOwnership fails { HostRefusal } {
+    let own = c.f.counted ?? fail HostRefusal { text: "${c.site}: missing solved sequence ownership" }
+    let block = for i in 0..c.f.blocks.len() { if c.f.blocks[i].id == at.block { break Option<u64>.Some(i) } } else { Option<u64>.None }
+    let b = block ?? fail HostRefusal { text: "${c.site}: sequence instruction has no checked block" }
+    if b >= own.blocks.len() || at.index >= own.blocks[b].insts.len() || own.blocks[b].insts.len() != c.f.blocks[b].insts.len() {
+        fail HostRefusal { text: "${c.site}: missing or contradictory sequence ownership instruction row" }
+    }
+    own.blocks[b].insts[at.index].clone()
+}
+
+priv fn rust_bir_str_push(mut work: RustBirWork, prog: blood.query.ClosedBundle, c: RustBirPlaceCtx, place: compiler.BirPlace, src: u32, at: compiler.InstPosition) -> str fails { HostRefusal } {
+    let (ptr, ty) = rust_bir_place(c, place)?
+    if !(c.types[ty.to_u64()] is .Str) { fail HostRefusal { text: "${c.site}: checked BIR string append needs a writable string header" } }
+    let (push, row, ret) = rust_bir_sequence_helper(prog, mut work, "std.rt.str_push_bytes", 4, .None, c.site)?
+    if !(prog.units[row].unit.unit.types[ret.to_u64()] is .Str) { fail HostRefusal { text: "${c.site}: contradictory string append runtime result" } }
+    let parts = rust_bir_text_reg(c, src)?
+    let site = rust_bir_sequence_runtime_site(mut work, prog, c)?
+    let append = "let bytes = $parts; if bytes.len != 0 { home.write($push(home.expose_address(), bytes.data.expose_address(), bytes.len, $site)); }"
+    let sty = c.f.reg_types[src.to_u64()]
+    let own = c.f.counted ?? fail HostRefusal { text: "${c.site}: missing solved string append ownership" }
+    let info = rust_bir_sequence_ownership(c, at)?
+    if !(c.types[sty.to_u64()] is .Str && !own.regs[src.to_u64()].borrowed && info.single_use_dead.contains(src)) || rust_bir_static_header(c.f, src) {
+        return "{ let home = $ptr; $append }"
+    }
+    let drop = rust_bir_drop_header(prog, mut work, c, sty, "r$src.ptr()", c.site)?
+    let moved = rust_bir_clear_header_reg(c, own, src)
+    let empty_tag = compiler.SSO_TAG_BASE << compiler.SSO_TAG_SHIFT
+    let ceil = std.rt.SSO_CEIL
+    "{ let home = $ptr; let dest = home.read(); let value = ${rust_bir_reg(src)}; if ((dest.len_word | dest.cap) == 0 || dest.cap == ${empty_tag}u64) && ((value.cap as i64) < (${ceil}u64 as i64) || (value.cap as i64) >= 0) { home.write(value); } else { $append $drop } $moved }"
+}
+
+priv fn rust_bir_buf_into_str(mut work: RustBirWork, prog: blood.query.ClosedBundle, c: RustBirPlaceCtx, src: u32, len: u32, bounds: compiler.Bounds, at: compiler.InstPosition) -> str fails { HostRefusal } {
+    let ty = c.f.reg_types[src.to_u64()]
+    if !(c.types[ty.to_u64()] is .Buf { elem } && c.types[elem.to_u64()] is .Scalar { scalar: .U8 }) {
+        fail HostRefusal { text: "${c.site}: BIR BufIntoStr needs a checked owned byte buffer header" }
+    }
+    let own = c.f.counted ?? fail HostRefusal { text: "${c.site}: missing solved BufIntoStr ownership" }
+    let info = rust_bir_sequence_ownership(c, at)?
+    let trap = rust_bir_trap(c.u, c.origin, .BoundsCheck)
+    let guard = if bounds is .Proved { "" } else { "if len > header.len { $trap; }" }
+    let start = "let header = ${rust_bir_reg(src)}; let len = ${rust_bir_reg(len)}; $guard"
+    let view = "rt::Str { data: header.data, len_word: len, cap: header.cap }"
+    if !own.regs[src.to_u64()].borrowed && info.single_use_dead.contains(src) {
+        let drop = rust_bir_drop_header(prog, mut work, c, ty, "r$src.ptr()", c.site)?
+        let moved = rust_bir_clear_header_reg(c, own, src)
+        return "{ $start let result = if len == 0 { $drop rt::Str::empty() } else { $view }; $moved result }"
+    }
+    let (copy, offsets) = rust_bir_growth_tuple(prog, mut work, "std.rt.buf_copy_val_aligned", 3, 6, .None, c.site)?
+    let charge = compiler.RT_SITE_CHARGE_ONLY
+    "{ $start if header.cap == 0 { $view } else if len == 0 { rt::Str::empty() } else { let copied = $copy(header.data.expose_address(), len, len, 1u64, 1u64, ${charge}u64); rt::Str { data: rt::P::from_address(rt::read_field::<_, u64>(&copied, ${offsets[0]})), len_word: rt::read_field::<_, u64>(&copied, ${offsets[1]}), cap: rt::read_field::<_, u64>(&copied, ${offsets[2]}) } } }"
+}

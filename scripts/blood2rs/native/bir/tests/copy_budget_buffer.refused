@@ -1,1 +1,1 @@
-BIR BufFilled lacks an owning sequence result rule
+unsupported BIR budget: buffer-copy budget needs a shared runtime deadline

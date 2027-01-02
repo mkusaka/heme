@@ -1,0 +1,83 @@
+/// Target-sized C integers are checked 64-bit words inside Blood, even on ILP32.
+namespace blood.drive;
+
+priv fn rust_bir_c_target_layout(mut data: RustBirLayouts, ctx: RustBirPlaceCtx, ty: u32, kind: compiler.CTargetIntKind, signed: bool) -> u32 fails { HostRefusal } {
+    let site = ctx.site
+    let m = data.tables.module
+    let gid = rust_bir_global_type(data, ctx.u.row, ty)
+    let .Struct { def } = m.types[gid.to_u64()] else { fail HostRefusal { text: "$site: C target integer has no linked word wrapper" } }
+    let row = compiler.struct_at(m, def) ?? fail HostRefusal { text: "$site: C target integer wrapper definition is missing" }
+    let s = m.structs[row.to_u64()]
+    let inner = if s.repr is .TargetInt { kind: stored_kind, signed: stored_signed } {
+        if stored_kind != kind || stored_signed != signed || s.fields.len() != 1 {
+            fail HostRefusal { text: "$site: contradictory C target integer wrapper classification" }
+        }
+        s.fields[0].ty
+    } else {
+        compiler.bir_transparent_single_field(m, s) ?? fail HostRefusal { text: "$site: C target integer is not a transparent word wrapper" }
+    }
+    if !(m.types[inner.to_u64()] is .Scalar { scalar: .U64 | .I64 }) { fail HostRefusal { text: "$site: C target integer wrapper does not contain a 64-bit word" } }
+    let off = compiler.rust_bir_field_offset(m, mut data.memo, gid, 0) ?? fail HostRefusal { text: "$site: C target integer wrapper lacks its word offset" }
+    let shape = compiler.type_layout(m, mut data.memo, gid) ?? fail HostRefusal { text: "$site: C target integer wrapper lacks a physical layout" }
+    if off != 0 || shape.size != 8 { fail HostRefusal { text: "$site: C target integer wrapper has a contradictory physical layout" } }
+    gid
+}
+
+priv fn rust_bir_c_target_wrapper(mut work: RustBirWork, ctx: RustBirPlaceCtx, ty: u32, kind: compiler.CTargetIntKind, signed: bool) -> Option<u32> fails { HostRefusal } {
+    match ctx.types[ty.to_u64()] {
+        .Scalar { scalar: .I64 | .U64 } => return .None
+        .Struct => ()
+        _ => fail HostRefusal { text: "${ctx.site}: C target integer requires checked word storage" }
+    }
+    let data = std.mem.take(mut work.physical) ?? fail HostRefusal { text: "${ctx.site}: C target integer wrapper requires physical layouts" }
+    let result = try rust_bir_c_target_layout(mut data, ctx, ty, kind, signed)
+    work.physical = .Some(move data)
+    match move result { .Ok(gid) => .Some(gid), .Err(why) => fail why }
+}
+
+priv fn rust_bir_c_target_integer_result(mut work: RustBirWork, ctx: RustBirPlaceCtx, ty: u32, kind: compiler.CTargetIntKind, signed: bool) -> str fails { HostRefusal } {
+    let word = if signed { "i64" } else { "u64" }
+    if rust_bir_c_target_wrapper(mut work, ctx, ty, kind, signed)? is .Some(gid) {
+        return "{ let mut result = B2T$gid { bytes: [core::mem::MaybeUninit::uninit(); 8] }; rt::write_field(&mut result, 0, value as $word); result }"
+    }
+    "(value as $word) as ${rust_bir_place_type(ctx, ty)?}"
+}
+
+priv fn rust_bir_c_target_integer_param(mut setup: str, mut decl: str, mut values: str, mut writeback: str, mut work: RustBirWork, ctx: RustBirPlaceCtx, target: compiler.LlvmTarget, cp: compiler.CParam, arg: compiler.BirCallArg, i: u64, fixed: bool) -> bool fails { HostRefusal } {
+    let (kind, signed, write) = match cp {
+        .TargetInt { kind, signed } => (kind, signed, false)
+        .TargetIntPtr { kind, signed } => (kind, signed, true)
+        _ => return false
+    }
+    let (ptr, ty) = match arg {
+        .ByValue { reg, convention } if !write && !(convention is .Inout) => ("r$reg.ptr()", ctx.f.reg_types[reg.to_u64()])
+        .ByPlace { place, convention } if (write && convention is .Inout) || (!write && convention is .Read) => {
+            for p in place.projections {
+                if p is .UnionField { fail HostRefusal { text: "${ctx.site}: C target integer requires union-backed place freezing" } }
+            }
+            rust_bir_place(ctx, place)?
+        }
+        _ => fail HostRefusal { text: "${ctx.site}: C target integer has contradictory argument convention" }
+    }
+    let _ = rust_bir_c_target_wrapper(mut work, ctx, ty, kind, signed)?
+    let word = if signed { "i64" } else { "u64" }
+    let scalar = compiler.c_target_int_scalar(target, kind, signed)
+    let raw = rust_bir_c_scalar(scalar, ctx.site)?
+    let load = "c_integer_ptr_$i.read()"
+    let val = if compiler.bit_width(scalar) < 64 {
+        let trap = rust_bir_trap(ctx.u, ctx.origin, .AssertionFailed)
+        "<$raw>::try_from($load).unwrap_or_else(|_| $trap)"
+    } else { load }
+    setup.push("let c_integer_ptr_$i = $ptr.project::<$word>(0);\n")
+    if write {
+        setup.push("let mut c_integer_$i = $val;\n")
+        if fixed { decl.push("a$i:*mut $raw,") }
+        values.push("&raw mut c_integer_$i,")
+        writeback.push("c_integer_ptr_$i.write(c_integer_$i as $word);\n")
+    } else {
+        setup.push("let c_integer_$i = $val;\n")
+        if fixed { decl.push("a$i:$raw,") }
+        values.push("c_integer_$i,")
+    }
+    true
+}
