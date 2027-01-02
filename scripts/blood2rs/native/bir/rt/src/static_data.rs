@@ -35,9 +35,45 @@ pub fn read_baked<T: Copy, B: Sync>(blob: &'static B) -> T {
     unsafe { core::ptr::from_ref(blob).cast::<T>().read_unaligned() }
 }
 
+/// Load a value at a checked projection of the native baker's immutable storage.
+/// This does not lend a pointer to the blob and is not a general-purpose safe bit cast.
+#[inline(always)]
+#[doc(hidden)]
+pub fn read_baked_at<T: Copy, B: Sync>(blob: &'static B, offset: usize) -> T {
+    let size = core::mem::size_of::<B>();
+    assert!(offset <= size && core::mem::size_of::<T>() <= size - offset);
+    // SAFETY: a checked place projection covers the initialized bytes and relocations of the
+    // precise T at this offset. The byte range is within the baker's immutable blob. The read
+    // copies the value without exposing the address, and supports physically packed fields.
+    unsafe {
+        core::ptr::from_ref(blob)
+            .cast::<u8>()
+            .add(offset)
+            .cast::<T>()
+            .read_unaligned()
+    }
+}
+
 #[cfg(test)]
 mod tests {
-    use super::{StaticAddr, read_baked};
+    use super::{StaticAddr, read_baked, read_baked_at};
+
+    #[test]
+    fn checked_packed_projection_reads_without_lending_storage() {
+        static VALUE: [u8; 5] = [0, 0x45, 0x67, 0x89, 0xab];
+        assert_eq!(
+            read_baked_at::<u32, _>(&VALUE, 1),
+            u32::from_ne_bytes([0x45, 0x67, 0x89, 0xab])
+        );
+        read_baked_at::<(), _>(&VALUE, 5);
+    }
+
+    #[test]
+    #[should_panic]
+    fn projection_refuses_a_partial_final_word() {
+        static VALUE: [u8; 5] = [0; 5];
+        let _ = read_baked_at::<u32, _>(&VALUE, 2);
+    }
 
     #[test]
     fn byte_initializer_reads_the_checked_scalar() {
@@ -62,5 +98,6 @@ mod tests {
         let (tag, addr) = (r.tag, r.address.0);
         assert_eq!(tag, 3);
         assert_eq!(addr, core::ptr::addr_of!(TARGET).cast());
+        assert_eq!(read_baked_at::<StaticAddr, _>(&RECORD, 1).0, addr);
     }
 }

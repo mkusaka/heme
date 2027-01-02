@@ -19,6 +19,7 @@ priv struct RustBirWork {
     sites: RustBirSitePool = RustBirSitePool {}
     baked: Map<u64, RustBakedSymbol> = Map.new()
     baked_text: str = ""
+    baked_stage_memo: Option<compiler.EmitMemo> = .None
     glue_defs: Map<u64, RustBirGlueDef> = Map.new()
     glue_live: Set<u64> = Set.new()
     glue_text: str = ""
@@ -158,6 +159,7 @@ priv fn rust_bir_emit_fn(mut out: str, mut work: RustBirWork, prog: blood.query.
     let const_u8 = rust_bir_host_state_refs(prog, work.index, lu.unit, f)
     let cells = rust_bir_frame_host_cells(mut work, prog, u, f)
     let frame = RustBirPlaceCtx { f, types, site, u, origin: .None, layout }
+    let baked_projections = rust_bir_baked_projection_plan(mut work, prog, frame)?
     rust_bir_ownership_frame(mut out, frame)
     rust_bir_failure_frame(mut out, mut work, prog, f, u, layout)?
     if counted { rust_bir_step_enter(mut out, f) }
@@ -180,7 +182,14 @@ priv fn rust_bir_emit_fn(mut out: str, mut work: RustBirWork, prog: blood.query.
             rust_bir_emit_origin_run_note(mut out, u, b.insts, i, inst.origin)
             if counted { rust_bir_step_inst(mut out, u, inst) }
             let ctx = RustBirPlaceCtx { f, types, site: rust_bir_site(u, inst.origin), u, origin: inst.origin, layout }
-            rust_bir_emit_inst(mut out, mut work, prog, ctx, inst, const_u8, cells, mut orders, compiler.InstPosition { block: b.id, index: i, origin: inst.origin }, locals)?
+            let at = compiler.InstPosition { block: b.id, index: i, origin: inst.origin }
+            // Keep the original positioned checks and bookkeeping even when a
+            // verified read-only stage does not need local materialization.
+            if bi < baked_projections.len() && baked_projections[bi][i] is .Some(text) {
+                let checked = ""
+                rust_bir_emit_inst(mut checked, mut work, prog, ctx, inst, const_u8, cells, mut orders, at, locals)?
+                out.push(text)
+            } else { rust_bir_emit_inst(mut out, mut work, prog, ctx, inst, const_u8, cells, mut orders, at, locals)? }
             rust_bir_header_inst_done(mut out, mut work, prog, ctx, bi, i)?
         }
         if counted { rust_bir_step_term(mut out, u, b.term) }

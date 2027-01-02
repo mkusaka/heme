@@ -72,3 +72,64 @@ diff --git a/compiler/emit/cc.blood b/compiler/emit/cc.blood
      spec: NativeLinkSpec, purpose: blood.drive_core.EmitPurpose, target: blood.drive_core.Target,
      objs_dir: str, cc_path: str, cc: CcIdentity, mut disk: blood.drive_core.Disk,
      host_cache: Option<str> = .None, host_cache_access: HostCacheAccess = .ReadOnly,
+
+diff --git a/compiler/llvm/body/places.blood b/compiler/llvm/body/places.blood
+--- a/compiler/llvm/body/places.blood
++++ b/compiler/llvm/body/places.blood
+@@ -149,9 +149,18 @@
+ ///
+ /// Array slots are emitted before struct slots, matching their prior combined ordering.
+ pub fn plan_staged_consts(f: BirFunction, m: BirModule, mut memo: EmitMemo) -> (Vec<StagedConst>, Vec<StagedConstReg>) fails { BodyGap } {
++    plan_staged_consts_backed(f, m, mut memo, .None)?
++}
++
++/// Reuse staging over an exact remapped checked body and its closed backing rows.
++/// The linked caller must omit all rows when the closed program has a constant trap.
++pub fn plan_staged_consts_backed(f: BirFunction, m: BirModule, mut memo: EmitMemo,
++    linked: Option<view Map<u32, StagedLinkedBacking>>) -> (Vec<StagedConst>, Vec<StagedConstReg>) fails { BodyGap } {
+     let nslots = f.slots.len()
+     let nregs = f.reg_types.len()
+-    if m.consts.len() == 0 || nregs == 0 { return ([], []) }
++    if nregs == 0 { return ([], []) }
++    if linked is .Some(rows) { if rows.len() == 0 { return ([], []) } }
++    else if m.consts.len() == 0 { return ([], []) }
+     let is_mod = memo.mode is .Module
+     if is_mod && memo.module_consts.trap is .Some(_) { return ([], []) }
+     let has_arr = false
+@@ -362,9 +371,7 @@
+                 saw_consume: arr_saw_consume[r],
+             }
+             if staged_array_reg_eligible(reg_state) && !has_interior_mut(m, memo.abi, s.ty) {
+-                let crow = memo_const_row_or_gap(m, memo, def)?
+-                let cd = m.consts[crow]
+-                if s.ty == cd.ty && has_baked_const(cd, memo, .Array) {
++                if stage_backing_matches(m, memo, linked, def, s.ty, .Array)? {
+                     staged.push(StagedConst { slot: s.id, reg: srcs[i], def })
+                 }
+             }
+@@ -379,9 +386,7 @@
+             if extract_reads[ru] == 0u64 && fill_count[ru] == 0u64 { continue }
+             let rty = f.reg_types[ru]
+             if !stageable_struct_ty(m, mut memo.abi, rty) { continue }
+-            let crow = memo_const_row_or_gap(m, memo, def)?
+-            let cd = m.consts[crow]
+-            if rty != cd.ty || !has_baked_const(cd, memo, .Struct) || memo_static_const_text(m, memo, def) is .Some(_) { continue }
++            if !stage_backing_matches(m, memo, linked, def, rty, .Struct)? { continue }
+             if fill_count[ru] == 1u64 {
+                 let sid = fill_slot[ru]
+                 let su = sid.to_u64()
+diff --git a/compiler/emit/shard/plan/scan.blood b/compiler/emit/shard/plan/scan.blood
+--- a/compiler/emit/shard/plan/scan.blood
++++ b/compiler/emit/shard/plan/scan.blood
+@@ -744,10 +744,7 @@
+     }
+     // Freeze the proof from the actual checked global, never its symbol or initializer alone.
+     let slice = c.slice.clone()
+-    slice.backing = if cin.zeroed { compiler.ConstBacking.ZeroedTrap }
+-        else if cin.types[cin.ty.to_u64()] is compiler.BirTypeNode.Array { len } { compiler.ConstBacking.BakedArray { len } }
+-        else if compiler.const_unit_is_baked_struct(cin) { compiler.ConstBacking.BakedStruct }
+-        else { compiler.ConstBacking.Unknown }
++    slice.backing = rust_bir_packed_const_backing(cin)
+     let key = compiler.const_input_key(cin, emitter)
+     let b = compiler.shard_index(cname, EMIT_CONST_SHARD_COUNT)
+     (ConstShardRow { name: cname, input: cin, key, id: Option.Some(c.id) }, FrozenConstEntry { id: c.id, slice }, b)

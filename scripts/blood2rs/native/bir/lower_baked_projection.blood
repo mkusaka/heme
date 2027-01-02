@@ -1,0 +1,222 @@
+/// Value-only reads from native-proven immutable staging groups.
+namespace compiler;
+
+pub fn rust_bir_baked_compact(m: BirModule, abi: AbiMemo, parent: u32, field: u32) -> bool {
+    compact_field(m, abi, parent, field) is .Some(_)
+}
+
+namespace blood.drive;
+
+@derive(Copy)
+priv struct RustBakedSourceRow { def: u32, row: u64, ty: u32, origin: Option<u32> }
+priv struct RustBakedRender { def: u32, symbol: str }
+priv struct RustBakedReplace { block: u64, inst: u64, reg: u32, text: str = "" }
+
+priv fn rust_bir_baked_projection_rows(prog: blood.query.ClosedBundle, index: RustBirIndex,
+    data: RustBirLayouts, ctx: RustBirPlaceCtx) -> Vec<RustBakedSourceRow> fails { HostRefusal } {
+    let out: Vec<RustBakedSourceRow> = []
+    let seen = Set.new<u32>()
+    for block in ctx.f.blocks {
+        for inst in block.insts {
+            let .LoadConstDef { dst, def_hash } = inst.op else { continue }
+            if dst.to_u64() >= ctx.f.reg_types.len() { continue } // Original lowering reports it.
+            let ty = ctx.f.reg_types[dst.to_u64()].to_u64()
+            if ty >= ctx.types.len() || !(ctx.types[ty] is .Array | .Struct) { continue }
+            let site = rust_bir_site(ctx.u, inst.origin)
+            let c = RustBirPlaceCtx { f: ctx.f, types: ctx.types, site, u: ctx.u, origin: inst.origin, layout: ctx.layout }
+            let (row, global) = rust_bir_const_row(prog, index, data, c, dst, def_hash)?
+            if !data.own[global.to_u64()] && seen.insert(def_hash) {
+                out.push(RustBakedSourceRow { def: def_hash, row, ty: global, origin: inst.origin })
+            }
+        }
+    }
+    out
+}
+
+/// Generate a value expression, not a pointer that could escape to a writer. Each
+/// inline index guard remains at its original BIR instruction and in projection order.
+priv fn rust_bir_baked_projection_read(ctx: RustBirPlaceCtx, data: RustBirLayouts,
+    place: compiler.BirPlace, dst: u32, symbol: str) -> Option<str> fails { HostRefusal } {
+    let .Some(layout) = ctx.layout else { return .None }
+    let ty = ctx.f.slots[place.root.to_u64()].ty
+    let code = "{ let mut offset = 0usize; "
+    for step in place.projections {
+        let global = layout.ids[ty.to_u64()]
+        match step {
+            .Field { field_idx, field_ty } | .UnionField { field_idx, field_ty } => {
+                let shape = layout.shapes[ty.to_u64()]
+                if field_idx >= shape.fields.len() { return .None }
+                let .Some(offset) = shape.fields[field_idx] else { return .None }
+                let result = layout.ids[field_ty.to_u64()]
+                if compiler.rust_bir_baked_compact(data.tables.module, data.memo, global, result) { return .None }
+                code.push("offset += ${offset}usize; ")
+                ty = field_ty
+            }
+            .Variant { variant_idx, field_idx, field_ty } => {
+                let shape = layout.shapes[ty.to_u64()]
+                let vi = variant_idx.to_u64()
+                if vi >= shape.variants.len() || field_idx >= shape.variants[vi].len() { return .None }
+                let .Some(offset) = shape.variants[vi][field_idx] else { return .None }
+                code.push("offset += ${offset}usize; ")
+                ty = field_ty
+            }
+            .Index { index, elem_ty, bounds } => {
+                let .Array { len, elem } = ctx.types[ty.to_u64()] else { return .None }
+                if layout.ids[elem.to_u64()] != layout.ids[elem_ty.to_u64()] { return .None }
+                let elem_name = rust_bir_place_type(ctx, elem_ty)?
+                code.push("let idx = ${rust_bir_reg(index)}; ")
+                if !(bounds is .Proved) {
+                    code.push(rust_bir_index_guard(rust_bir_bounds_message(ctx), "idx", "${len}u64"))
+                }
+                code.push(" offset += (idx as usize) * core::mem::size_of::<$elem_name>(); ")
+                ty = elem_ty
+            }
+            .Deref => return .None
+        }
+    }
+    if place.projections.len() == 0 || layout.ids[ty.to_u64()] != layout.ids[ctx.f.reg_types[dst.to_u64()].to_u64()] { return .None }
+    if rust_bir_owned_value(ctx, ty) || layout.inline_text[ty.to_u64()] { return .None }
+    let result = rust_bir_place_type(ctx, ty)?
+    code.push("rt::read_baked_at::<$result, _>(&$symbol, offset) }")
+    .Some("            r$dst.ptr().write($code);\n")
+}
+
+priv fn rust_bir_baked_read_agrees(row: Option<compiler.OwnershipOp>, dst: u32, p: compiler.BirPlace) -> bool {
+    match row {
+        .None => true
+        .Some(.Read { dst: r, access, .. } | .Copy { dst: r, access }) => r == dst && compiler.access_place(access) == p
+        _ => false
+    }
+}
+
+priv fn rust_bir_baked_fill_agrees(inst: compiler.BirInst, place: compiler.BirPlace, src: u32) -> bool {
+    inst.ownership is .None || (compiler.matching_const_fill(inst, .Owning) is .Some(fill)
+        && fill.slot == place.root && fill.reg == src)
+}
+
+priv fn rust_bir_render_baked_groups(data: RustBirLayouts, ctx: RustBirPlaceCtx,
+    stages: Vec<compiler.StagedConst>, staged_regs: Vec<compiler.StagedConstReg>, renders: Map<u32, RustBakedRender>,
+) -> Vec<Vec<Option<str>>> fails { HostRefusal } {
+    if stages.len() == 0 { return [] }
+    let slots = Map.new<u32, compiler.StagedConst>()
+    let regs = Map.new<u32, RustBakedRender>()
+    let blocked = Set.new<u32>()
+    for row in staged_regs { blocked.insert(row.reg) }
+    for row in stages {
+        let render = renders.get_cloned(row.def) ?? continue
+        if slots.get_cloned(row.slot) is .Some { fail HostRefusal { text: "${ctx.site}: duplicate native staged slot" } }
+        if regs.get_cloned(row.reg) is .Some(old) && old.def != row.def {
+            fail HostRefusal { text: "${ctx.site}: contradictory native staged constant source" }
+        }
+        slots.insert(row.slot, row)
+        regs.insert(row.reg, move render)
+    }
+    let actions: Vec<RustBakedReplace> = []
+    let locals = compiler.LocalOperands { defs: [], reads: [], slots: [], writes: [], places: [], capture: .IdsOnly }
+    for bi in 0..ctx.f.blocks.len() {
+        let block = ctx.f.blocks[bi]
+        for ii in 0..block.insts.len() {
+            let inst = block.insts[ii]
+            locals.defs.clear(); locals.reads.clear(); locals.slots.clear()
+            compiler.BirIds.push_locals(inst.op, mut locals)
+            compiler.own_slots(inst.ownership, mut locals.slots)
+            let accepted_slot: Option<u32> = .None
+            let accepted_reg: Option<u32> = .None
+            match inst.op {
+                .LoadConstDef { dst, def_hash } if inst.ownership is .None => if regs.get_cloned(dst) is .Some(render) && render.def == def_hash {
+                    actions.push(RustBakedReplace { block: bi, inst: ii, reg: dst })
+                    accepted_reg = .Some(dst)
+                }
+                .StorePlace { place, src } if place.projections.len() == 0 => if slots.get_cloned(place.root) is .Some(row)
+                    && row.reg == src && rust_bir_baked_fill_agrees(inst, place, src) {
+                    actions.push(RustBakedReplace { block: bi, inst: ii, reg: src })
+                    accepted_slot = .Some(place.root)
+                    accepted_reg = .Some(src)
+                }
+                .LoadPlace { dst, place } if rust_bir_baked_read_agrees(inst.ownership, dst, place) => if slots.get_cloned(place.root) is .Some(row)
+                    && regs.get_cloned(row.reg) is .Some(render) {
+                    let site = rust_bir_site(ctx.u, inst.origin)
+                    let at = RustBirPlaceCtx { f: ctx.f, types: ctx.types, site, u: ctx.u, origin: inst.origin, layout: ctx.layout }
+                    if rust_bir_baked_projection_read(at, data, place, dst, render.symbol)? is .Some(text) {
+                        actions.push(RustBakedReplace { block: bi, inst: ii, reg: row.reg, text })
+                        accepted_slot = .Some(place.root)
+                    }
+                }
+                _ => ()
+            }
+            if inst.ownership is .Some(.Drop { access, flag: .None, reuse: .None }) {
+                let place = compiler.access_place(access)
+                if place.projections.len() == 0 && slots.get_cloned(place.root) is .Some(row) {
+                    actions.push(RustBakedReplace { block: bi, inst: ii, reg: row.reg })
+                    accepted_slot = .Some(place.root)
+                }
+            }
+            if compiler.own_read_reg(inst.ownership) is .Some(reg) && regs.contains(reg)
+                && compiler.is_consume_drop_value(inst, reg) {
+                actions.push(RustBakedReplace { block: bi, inst: ii, reg })
+                accepted_reg = .Some(reg)
+            }
+            for s in locals.slots {
+                if accepted_slot is .Some(ok) && ok == s { continue }
+                if slots.get_cloned(s) is .Some(row) { blocked.insert(row.reg) }
+            }
+            for r in locals.reads {
+                if accepted_reg is .Some(ok) && ok == r { continue }
+                if regs.contains(r) { blocked.insert(r) }
+            }
+            for r in locals.defs {
+                if accepted_reg is .Some(ok) && ok == r { continue }
+                if regs.contains(r) { blocked.insert(r) }
+            }
+            if compiler.own_read_reg(inst.ownership) is .Some(r) && regs.contains(r)
+                && !(accepted_reg is .Some(ok) && ok == r) { blocked.insert(r) }
+            if compiler.own_def_reg(inst.ownership) is .Some(r) && regs.contains(r) { blocked.insert(r) }
+        }
+    }
+    let result: Vec<Vec<Option<str>>> = [Vec.filled(b.insts.len(), .None) for b in ctx.f.blocks]
+    for action in move actions {
+        if !blocked.contains(action.reg) { result[action.block][action.inst] = .Some(move action.text) }
+    }
+    result
+}
+
+priv fn rust_bir_baked_projection_plan(mut work: RustBirWork, prog: blood.query.ClosedBundle,
+    ctx: RustBirPlaceCtx) -> Vec<Vec<Option<str>>> fails { HostRefusal } {
+    if prog.const_trap is .Trapped { return [] }
+    let .Some(data) = work.physical else { return [] }
+    let unit = prog.units[ctx.u.row].unit
+    let has_const = for ref in unit.refs {
+        if ref is .Some(h) && work.index.consts.contains(h) { break true }
+    } else { false }
+    if !has_const { return [] }
+    // This is an optional optimization; unsupported original instructions still
+    // report the normal renderer's refusal in the original instruction order.
+    let .Some(rows) = (try rust_bir_baked_projection_rows(prog, work.index, data, ctx)).ok() else { return [] }
+    if rows.len() == 0 { return [] }
+    let backing = Map.new<u32, compiler.StagedLinkedBacking>()
+    let renders = Map.new<u32, RustBakedRender>()
+    for row in rows {
+        let site = rust_bir_site(ctx.u, row.origin)
+        let .Some(baked) = (try rust_bir_baked_symbol(mut work, prog, row.row, site)).ok() else { continue }
+        if baked.expose_cells != "" || baked.sequence_cells || !(baked.backing is .BakedArray | .BakedStruct) { continue }
+        backing.insert(row.def, compiler.StagedLinkedBacking { ty: row.ty, backing: baked.backing, static_text: prog.consts[row.row].slice.static_text is .Some(_) })
+        renders.insert(row.def, RustBakedRender { def: row.def, symbol: baked.name.clone() })
+    }
+    if renders.len() == 0 { return [] }
+    let .Some(layouts) = work.physical else { return [] }
+    let module = layouts.tables.module
+    let .Some(remapped) = (try blood.link.rust_bir_baked_relocate(ctx.f.to_owned(), layouts.units[ctx.u.row].types, unit.refs.len())).ok() else { return [] }
+    let memo = match move std.mem.take(mut work.baked_stage_memo) {
+        .Some(old) => move old
+        .None => {
+            let fresh = compiler.unit_emit_memo_for(module, work.index.target, compiler.empty_emit_syms(""))
+            if module.structs.len() > 0 || module.enums.len() > 0 { compiler.populate_nominal_layouts(module, mut fresh) }
+            fresh
+        }
+    }
+    let (stages, regs) = try { compiler.plan_staged_consts_backed(remapped, module, mut memo, .Some(backing))? } catch {
+        compiler.BodyGap { reason } => fail HostRefusal { text: "${ctx.site}: $reason" }
+    }
+    work.baked_stage_memo = .Some(move memo)
+    rust_bir_render_baked_groups(layouts, ctx, stages, regs, renders)?
+}

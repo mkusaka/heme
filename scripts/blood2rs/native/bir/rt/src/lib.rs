@@ -47,4 +47,4 @@ pub use aggregate::{read_field, write_field};
 pub use headers::{Buf, Str};
 pub use places::{P, Slot};
 pub use sequences::Slice;
-pub use static_data::{StaticAddr, read_baked};
+pub use static_data::{StaticAddr, read_baked, read_baked_at};

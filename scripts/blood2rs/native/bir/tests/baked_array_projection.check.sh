@@ -8,3 +8,15 @@ bir_step ./rust/program past-end > baked-rust.out 2> baked-rust.err || baked_rs_
 cmp baked-ref.out baked-rust.out || return 1
 cmp baked-ref.err baked-rust.err || return 1
 grep -Fx 'blood trap: bounds_check in probe:probe.lookup at src/probe.blood:23: index 256 out of bounds for len 256' baked-rust.err || return 1
+
+# The readonly source reads a value directly; the independently writable local still copies.
+awk '
+    /^pub[(]crate[)] fn f_[0-9]+_probe_probe_lookup[(]/ { lookup++; active = 1 }
+    /^pub[(]crate[)] fn f_[0-9]+_probe_probe_changed[(]/ { changed++; active = 2 }
+    /^}/ { active = 0 }
+    active == 1 && /rt::read_baked_at::/ { direct++ }
+    active == 1 && /rt::read_baked::/ { unexpected++ }
+    active == 2 && /rt::read_baked::/ { copy++ }
+    active == 2 && /rt::read_baked_at::/ { unexpected++ }
+    END { exit !(lookup == 1 && changed == 1 && direct == 1 && copy == 1 && unexpected == 0) }
+' rust/*.rs || return 1

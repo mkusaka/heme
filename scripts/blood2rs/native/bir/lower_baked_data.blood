@@ -3,6 +3,18 @@ namespace blood.drive;
 
 priv struct RustBakedSymbol {
     name: str, address_value: Option<str> = .None, expose_cells: str = "", sequence_cells: bool = false,
+    backing: compiler.ConstBacking = .Unknown,
+}
+
+priv fn rust_bir_baked_symbol(mut work: RustBirWork, prog: blood.query.ClosedBundle, row: u64, site: str,
+    materialize_sequence: bool = false) -> RustBakedSymbol fails { HostRefusal } {
+    if work.baked.get_cloned(row) is .Some(known) { return known }
+    let nom = blood.link.DirectEmitEnv.of_nominals(prog.nominals)
+    let declarations = ""
+    let fresh = rust_baked_render(mut declarations, prog, nom, row, site, materialize_sequence)?
+    work.baked_text.push(declarations)
+    work.baked.insert(row, fresh.clone())
+    fresh
 }
 
 /// Authenticate the same closed reference and destination in value and ownership lowering.
@@ -72,15 +84,7 @@ priv fn rust_bir_load_const(mut work: RustBirWork, prog: blood.query.ClosedBundl
     }
     let can_materialize = owns && !compiler.reg_is_borrowed(c.f, dst)
     let materialize_sequence = buffer_retain && can_materialize
-    let baked = match work.baked.get_cloned(row) {
-        .Some(known) => move known
-        .None => {
-            let nom = blood.link.DirectEmitEnv.of_nominals(prog.nominals)
-            let fresh = rust_baked_render(mut work.baked_text, prog, nom, row, site, materialize_sequence)?
-            work.baked.insert(row, fresh.clone())
-            fresh
-        }
-    }
+    let baked = rust_bir_baked_symbol(mut work, prog, row, site, materialize_sequence)?
     if baked.sequence_cells && !materialize_sequence { rust_bir_refuse_baked_sequence_cells(site)? }
     let load = "rt::read_baked::<B2T$ty, _>(&${baked.name})"
     if baked.expose_cells != "" || buffer_retain {
@@ -177,5 +181,6 @@ priv fn rust_baked_render(mut out: str, prog: blood.query.ClosedBundle, nom: blo
         let sym = symbols.get_cloned(packed.ptrs[0].sym) ?? fail HostRefusal { text: "$site: unbound baked address" }
         .Some("rt::StaticAddr::of(core::ptr::addr_of!($sym)).address()")
     } else { Option<str>.None }
-    RustBakedSymbol { name: prefix.clone(), address_value: move address_value, expose_cells: move expose_cells, sequence_cells }
+    RustBakedSymbol { name: prefix.clone(), address_value: move address_value, expose_cells: move expose_cells, sequence_cells,
+        backing: blood.emit.rust_bir_packed_const_backing(packed) }
 }
