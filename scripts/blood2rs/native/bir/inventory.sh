@@ -18,14 +18,33 @@ if [[ $mode == fragment ]]; then
     mv "$out/fragment.rs.coverage.json" "$out/coverage.json"
     [[ -s "$out/fragment.rs" ]]
     linked=$("${JQ:-jq}" -er '.linked_ready | numbers' "$out/coverage.json")
-    if [[ $linked != 0 && ! -s $out/fragment.rs.unit_0.rs ]]; then
-        printf '%s: fragment coverage counts units but no Rust module was emitted\n' "$out" >&2
+    shopt -s nullglob
+    sources=("$out/fragment.rs" "$out"/fragment.rs.unit_*.rs)
+    bodies=$(awk '
+        /^pub\(crate\) fn f_[0-9]+_/ {
+            split($3, name, "_")
+            if (seen[name[2]]++) {
+                print FILENAME ": duplicate emitted BIR row " name[2] > "/dev/stderr"
+                duplicate = 1
+            }
+            bodies++
+        }
+        END { if (duplicate) exit 1; print bodies + 0 }
+    ' "${sources[@]}")
+    if [[ $bodies != "$linked" ]]; then
+        printf '%s: fragment emitted %s bodies but coverage reports %s\n' "$out" "$bodies" "$linked" >&2
         exit 1
     fi
     bir_runtime_rlib "$out/librt.rlib"
     bir_step "${RUSTC:-rustc}" --crate-name blood_fragment --crate-type=rlib --edition=2024 -D unsafe-code \
         --extern "rt=$out/librt.rlib" "$out/fragment.rs" -o "$out/libblood_fragment.rlib"
     [[ -s "$out/libblood_fragment.rlib" ]]
+    source_bytes=$(wc -c "${sources[@]}" | awk 'END {print $1}')
+    rlib_bytes=$(wc -c < "$out/libblood_fragment.rlib" | awk '{print $1}')
+    "${JQ:-jq}" -n --argjson functions "$bodies" --argjson modules "$((${#sources[@]} - 1))" \
+        --argjson source_bytes "$source_bytes" --argjson rlib_bytes "$rlib_bytes" \
+        '{functions: $functions, modules: $modules, source_bytes: $source_bytes, rlib_bytes: $rlib_bytes}' \
+        > "$out/fragment-metrics.json"
 else
     bir_step env BLOOD_B2R_EMIT_RUST=audit "$bir" build --offline --emit-ir --db "$db" -o "$out/coverage.json" "$@"
 fi
