@@ -1,0 +1,23 @@
+namespace probe;
+
+fn run(value: u64) -> u8 needs { std.tasks.Tasks } {
+    let caller = std.perf.thread_id()
+    let finished = std.sync.WaitFlag.new()
+    let result = scope {
+        let task = fork {
+            let on_worker = std.perf.thread_id() != caller
+            let text = if on_worker { "an owning heap result returned by a pool worker: $value" } else { "inline fallback" }
+            finished.notify_all()
+            text
+        }
+        let ready = finished.wait_timeout(3_000_000_000u64)
+        match std.tasks.Task.join(move task) {
+            .Ok { value: text } => if ready && text == "an owning heap result returned by a pool worker: 73" { 48u8 } else { 2u8 },
+            .Err { .. } => 1u8,
+        }
+    }
+    std.sync.WaitFlag.close(move finished)
+    result
+}
+
+pub fn main() -> u8 { provide { std.tasks.PoolTasks } { run((73u64).black_box()) } }

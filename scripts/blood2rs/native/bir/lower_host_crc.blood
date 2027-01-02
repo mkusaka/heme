@@ -1,0 +1,50 @@
+/// Select the same IEEE CRC-32 profile as LLVM from the actual native target flags.
+namespace compiler;
+
+@derive(Copy)
+pub enum RustBirIeeeMode {
+    Software,
+    Arm { probe: bool, table: bool },
+    X86 { table: bool },
+    Unsupported,
+}
+
+pub fn rust_bir_ieee_mode(target: LlvmTarget, cc_flags: [str], attrs: TargetCpuAttrs) -> RustBirIeeeMode {
+    if clmul_hw_disabled(target, attrs) { return .Software }
+    let isa = simd_isa_for(target, cc_flags)
+    let tail = crc32_tail_mode(target, isa, attrs)
+    if target_is_apple_arm64(target) {
+        return if isa is .NeonCrypto { .Arm { probe: false, table: tail is .ArmTbl } } else { .Software }
+    }
+    match target {
+        .X86_64Linux | .X86_64MacOs | .X86_64Windows => .X86 { table: tail is .X86Pshufb }
+        .Aarch64Linux | .Aarch64Android => .Arm { probe: !(isa is .NeonCrypto), table: tail is .ArmTbl }
+        .Aarch64Windows => if isa is .NeonCrypto { .Arm { probe: false, table: tail is .ArmTbl } } else { .Unsupported }
+        _ => .Software
+    }
+}
+
+namespace blood.drive;
+
+/// Match the toolchain discovery used by native IR export. If discovery fails,
+/// only operations that need a target feature profile are refused.
+priv fn rust_bir_native_crc_mode(target: str) -> Option<compiler.RustBirIeeeMode> needs { std.os.Libc } {
+    let on = compiler.target_from_triple(target) ?? return .None
+    let path = blood.drive_core.cc_program()
+    let mode = try { blood.emit.emit_cc_digest_portable(path, target, .Release)? } catch { _ => return .None }
+    let cc = blood.emit.cc_identity_from_digest(mode)
+    .Some(compiler.rust_bir_ieee_mode(on, cc.flags.view_of(), blood.emit.emit_target_cpu_attrs(cc)))
+}
+
+priv fn rust_bir_host_crc_inst(mut out: str, c: RustBirPlaceCtx, op: compiler.BirOp, mode: Option<compiler.RustBirIeeeMode>) -> bool fails { HostRefusal } {
+    let .Crc32Ieee { dst, crc, data } = op else { return false }
+    let selected = mode ?? fail HostRefusal { text: "${c.site}: Crc32Ieee needs the checked native target feature profile" }
+    let variant = match selected {
+        .Software => "Software"
+        .Arm { probe, table } => "Arm { probe: $probe, shuffle: $table }"
+        .X86 { table } => "X86 { shuffle: $table }"
+        .Unsupported => fail HostRefusal { text: "${c.site}: Crc32Ieee needs the Windows PMULL process probe" }
+    }
+    rust_bir_host_set(mut out, dst, "rt::checksum::ieee_crc32(${rust_bir_reg(crc)}, ${rust_bir_reg(data)}, rt::checksum::IeeeCrcMode::$variant)")
+    true
+}

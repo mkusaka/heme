@@ -1,0 +1,30 @@
+namespace probe;
+
+struct Negative { value: i64 }
+struct Even { value: i64 }
+struct Missing {}
+
+@inline(never)
+fn scan(value: i64) -> i64 fails { Negative, Even } {
+    if value < 0 { fail Negative { value: value } }
+    if value % 2 == 0 { fail Even { value: value } }
+    value * 3
+}
+
+@inline(never)
+fn relay(value: i64) -> i64 fails { Missing, Even, Negative } {
+    if value == 0 { fail Missing {} }
+    scan(value)?
+}
+
+pub fn main() -> u8 {
+    let total = 0i64
+    for i in 0..(256u64).black_box() {
+        total += try { relay(i.to_i64() - 128)? } catch {
+            Negative { value } => -value,
+            Even { value } => value * 2,
+            Missing {} => 17i64,
+        }
+    }
+    if total == 28625i64 { 38u8 } else { 1u8 }
+}

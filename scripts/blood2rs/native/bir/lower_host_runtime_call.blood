@@ -1,12 +1,23 @@
 /// Host-owned runtime adapters that invoke converted Rust thunks, not external C code.
 namespace blood.drive;
 
-priv fn rust_bir_host_runtime_call(mut out: str, prog: blood.query.ClosedBundle, c: RustBirPlaceCtx, op: compiler.BirOp) -> bool fails { HostRefusal } {
+priv fn rust_bir_host_runtime_call(mut out: str, prog: blood.query.ClosedBundle, c: RustBirPlaceCtx, op: compiler.BirOp, startup_ready: bool) -> bool fails { HostRefusal } {
     let .CCall { dst, errno, sig, args } = op else { return false }
-    if !(sig.kind is .Plain) || sig.symbol != "blood_rt_run_job" { return false }
+    if !(sig.kind is .Plain) || (sig.symbol != "blood_rt_run_job" && sig.symbol != "__blood_rt_thread_init") { return false }
     let site = c.site
     let target = compiler.target_from_triple(prog.target) ?? fail HostRefusal { text: "$site: unrecognized closed target ${prog.target}" }
-    if !(prog.rt_mode is .Program) || (!compiler.target_is_darwin(target) && compiler.target_os_tag(target) != 0u8) {
+    let program = prog.rt_mode is .Program && (compiler.target_is_darwin(target) || compiler.target_os_tag(target) == 0u8)
+    if sig.symbol == "__blood_rt_thread_init" {
+        let posix_stack = target is .Aarch64MacOs | .X86_64MacOs | .Aarch64Linux | .X86_64Linux | .Aarch64Android
+        if !program || !posix_stack || !startup_ready { fail HostRefusal { text: "$site: CCall '__blood_rt_thread_init' requires native Program thread startup" } }
+        if args.len() != 0 || sig.params.len() != 0 || !(sig.ret is .Void) || sig.errno || errno is .Some || sig.variadic_from is .Some || sig.callbacks.len() != 0 || sig.ctx_params.len() != 0 {
+            fail HostRefusal { text: "$site: CCall '__blood_rt_thread_init' does not have the checked native startup signature" }
+        }
+        out.push("            rt::thread::init_worker();\n")
+        rust_bir_host_set(mut out, dst, "()")
+        return true
+    }
+    if !program {
         fail HostRefusal { text: "$site: CCall 'blood_rt_run_job' needs the native program task-callback ABI" }
     }
     if args.len() != 2 || sig.params.len() != 2 || !(sig.ret is .Void) || errno is .Some || sig.variadic_from is .Some || sig.callbacks.len() != 0 || sig.ctx_params.len() != 0 {

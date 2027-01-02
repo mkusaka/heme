@@ -35,11 +35,11 @@ priv fn rust_bir_cell_cache(prog: blood.query.ClosedBundle, target: compiler.Llv
 /// order. Release this cell before visiting the last live child, with the
 /// earlier children on a lazily spilled local worklist.
 priv fn rust_bir_drop_specialized_cell(prog: blood.query.ClosedBundle, mut work: RustBirWork,
-    mut data: RustBirLayouts, ty: u32, def: u32, e: compiler.BirEnumDef, site: str, mut active: Set<u32>,
+    mut data: RustBirLayouts, ty: u32, def: u32, e: compiler.BirEnumDef, site: str, mut active: Set<u32>, queued: Vec<RustBirDropReentry>,
 ) -> str fails { HostRefusal } {
     let m = data.tables.module
     let .Some((v, self_count)) = compiler.rust_bir_recursive_drain_plan(m, mut data.memo, ty, e) else {
-        return rust_bir_drop_queued_cell(prog, mut work, mut data, ty, def, e, site, mut active)?
+        return rust_bir_drop_queued_cell(prog, mut work, mut data, ty, def, e, site, mut active, queued)?
     }
     let (_, layout) = rust_bir_enum_layout(mut data, ty, site)?
     if !(layout.encoding is .Tagged) && !compiler.is_cell_niche(m, data.memo, def, layout) {

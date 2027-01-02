@@ -23,6 +23,7 @@ priv fn rust_bir_values_inst(mut out: str, mut work: RustBirWork, prog: blood.qu
     if inst.op is .LoadConstDef { dst, def_hash } {
         let code = rust_bir_load_const(mut work, prog, c, dst, def_hash)?
         out.push("            r$dst.ptr().write($code);\n")
+        if rust_bir_baked_sequence_owner(prog, work, c, dst, def_hash)? { work.baked_sequence_loaded = .Some(dst) }
         return true
     }
     // The native no-deadline body treats these as region markers, not effects.

@@ -1,0 +1,22 @@
+namespace probe;
+
+fn read_copy<T: std.Copy>(value: T) -> T { value }
+
+fn transpose<T: std.Copy>(xs: Vec<T>, width: u64, height: u64) -> Vec<T> {
+    let result: Vec<T> = Vec.with_capacity(width * height)
+    for x in 0..width {
+        for y in 0..height {
+            let item = read_copy<T>(xs[y * width + x])
+            result.push(move item)
+        }
+    }
+    result
+}
+
+pub fn main() -> u8 {
+    let numbers: Vec<u64> = [1u64, 2u64, 3u64, 4u64, 5u64, 6u64]
+    let flags: Vec<bool> = [false, true, true, false, false, true]
+    let cols = transpose(numbers, (3u64).black_box(), 2u64)
+    let bits = transpose(flags, 3u64, 2u64)
+    if cols[1] == 4u64 && cols[4] == 3u64 && bits[2] && !bits[3] { 35u8 } else { 1u8 }
+}

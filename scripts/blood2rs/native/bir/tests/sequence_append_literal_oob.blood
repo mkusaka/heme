@@ -1,0 +1,12 @@
+namespace probe;
+
+@inline(never)
+fn append_empty(mut texts: [str], at: u64) {
+    std.text.push(mut texts[at], "")
+}
+
+pub fn main() -> u8 {
+    let texts: [str; 2] = ["first", "second"]
+    append_empty(mut texts[0..2], 2)
+    0
+}

@@ -1,0 +1,10 @@
+namespace probe;
+
+@inline(never)
+@budget(max_heap_allocs: 0, runtime: true)
+fn allocate(value: u8) -> u8 {
+    let cell = std.Box.new(value)
+    std.Box.into_inner(move cell)
+}
+
+pub fn main() -> u8 { allocate((93u8).black_box()) }

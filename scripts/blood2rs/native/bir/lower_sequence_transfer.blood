@@ -17,6 +17,9 @@ priv fn rust_bir_sequence_last_use(c: RustBirPlaceCtx, own: compiler.FnOwnership
 priv fn rust_bir_str_push(mut work: RustBirWork, prog: blood.query.ClosedBundle, c: RustBirPlaceCtx, place: compiler.BirPlace, src: u32, at: Option<compiler.InstPosition>) -> str fails { HostRefusal } {
     let (ptr, ty) = rust_bir_mut_place(mut work, prog, c, place)?
     if !(c.types[ty.to_u64()] is .Str) { fail HostRefusal { text: "${c.site}: checked BIR string append needs a writable string header" } }
+    if rust_bir_sequence_literal_len(c, src) is .Some(len) {
+        return rust_bir_literal_append(mut work, prog, c, ptr, src, len)?
+    }
     let push = rust_bir_text_product(mut work, prog, c, "std.rt.str_push_bytes", [.Word, .Word, .Word, .Word])?
     let parts = rust_bir_text_reg(c, src)?
     let site = rust_bir_sequence_runtime_site(mut work, prog, c)?
@@ -26,7 +29,7 @@ priv fn rust_bir_str_push(mut work: RustBirWork, prog: blood.query.ClosedBundle,
     let append = "let bytes = $parts; if bytes.len != 0 { let dest = home.read(); if (dest.cap as i64) > 0 && !dest.data.as_raw().is_null() && dest.len_word <= dest.cap && bytes.len <= dest.cap - dest.len_word { rt::memory::move_bytes(dest.data.expose_address(), dest.len_word, bytes.data.expose_address(), 0, bytes.len); home.set_len(dest.len_word + bytes.len); } else { let saved = rt::Slot::with(dest); home.write($push(saved.ptr().expose_address(), bytes.data.expose_address(), bytes.len, $site)); } }"
     let sty = c.f.reg_types[src.to_u64()]
     let simple = "{ let home = $ptr; $append }"
-    if !(c.types[sty.to_u64()] is .Str) || rust_bir_static_header(c.f, src) { return simple }
+    if !(c.types[sty.to_u64()] is .Str) { return simple }
     let .Some(own) = c.f.counted else { fail HostRefusal { text: "${c.site}: missing solved string append ownership" } }
     if src.to_u64() >= own.regs.len() { fail HostRefusal { text: "${c.site}: missing string append ownership row" } }
     // The native last-use path cannot take a view, literal, or borrowed handle.

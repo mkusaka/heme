@@ -1,0 +1,22 @@
+namespace probe;
+
+fn sum(lo: u64, hi: u64) -> u64 {
+    let total = 0u64
+    for i in lo..hi { total += i }
+    total
+}
+
+fn run(mid: u64, end: u64) -> u64 needs { std.tasks.Tasks } {
+    scope {
+        let left = fork { sum(0u64, mid) }
+        let right = fork { sum(mid, end) }
+        let a = match std.tasks.Task.join(move right) { .Ok { value } => value, .Err { .. } => 1u64 }
+        let b = match std.tasks.Task.join(move left) { .Ok { value } => value, .Err { .. } => 1u64 }
+        a + b
+    }
+}
+
+pub fn main() -> u8 {
+    let total = provide { std.tasks.PoolTasks } { run((3000u64).black_box(), 10000u64) }
+    if total == 49995000u64 { 47u8 } else { 1u8 }
+}

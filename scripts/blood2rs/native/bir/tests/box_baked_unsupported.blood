@@ -1,0 +1,16 @@
+namespace probe;
+
+const ROOT: std.Box<u64> = std.Box.new(41u64)
+
+@inline(never)
+fn consume(move value: std.Box<u64>, extra: u64) -> u8 {
+    (std.Box.into_inner(move value) + extra).to_u8()
+}
+
+pub fn main() -> u8 {
+    let before = std.perf.heap_allocs()
+    let root = ROOT
+    let result = consume(move root, std.u64.black_box(4u64))
+    if std.perf.heap_allocs() - before != 1u64 { return 1u8 }
+    result
+}

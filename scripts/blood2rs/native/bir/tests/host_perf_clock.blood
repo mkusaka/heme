@@ -1,0 +1,9 @@
+namespace probe;
+
+pub fn main() -> u8 {
+    let before = std.perf.now_ns()
+    let after = std.perf.now_ns()
+    if before == 0u64 || after < before { return 1u8 }
+    if std.perf.steps() != 0u64 { return 2u8 }
+    43u8
+}

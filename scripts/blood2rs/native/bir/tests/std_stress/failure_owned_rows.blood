@@ -1,0 +1,23 @@
+namespace probe;
+
+struct Left { text: str }
+struct Right { text: str, code: u64 }
+
+@inline(never)
+fn build(code: u64) -> u64 fails { Left, Right } {
+    if code % 3 == 0 { fail Left { text: "left-owning-payload-crossing-inline-$code" } }
+    if code % 3 == 1 { fail Right { text: "right-owning-payload-crossing-inline-$code", code: code } }
+    code
+}
+
+pub fn main() -> u8 {
+    let seen = 0u64
+    for i in 0..(180u64).black_box() {
+        let n = try { build(i)? } catch {
+            Right { text, code } => if text.len() > 24u64 { code } else { 10000u64 },
+            Left { text } => if text.len() > 24u64 { i } else { 10000u64 },
+        }
+        seen += n
+    }
+    if seen == 16110u64 { 39u8 } else { 1u8 }
+}
