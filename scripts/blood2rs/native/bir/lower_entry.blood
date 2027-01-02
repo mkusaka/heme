@@ -11,8 +11,26 @@ priv fn rust_bir_entry_check(prog: blood.query.ClosedBundle, f: compiler.BirFunc
     }
 }
 
-priv fn rust_bir_entry_wrapper(mut out: str, call: str, ret: str, site: str) fails { HostRefusal } {
-    if ret == "()" { out.push("fn main() { $call; }\n") }
-    else if ret == "u8" { out.push("fn main() -> std::process::ExitCode { std::process::ExitCode::from($call) }\n") }
+priv fn rust_bir_entry_flush_row(prog: blood.query.ClosedBundle, site: str) -> Option<u64> fails { HostRefusal } {
+    let .Some(id) = prog.rt_by_name.get_cloned("std.rt.buf_flush") else { return .None }
+    .Some(prog.unit_by_id.get_cloned(id) ?? fail HostRefusal { text: "$site: linked program flush has no closed function" })
+}
+
+/// The native entry flushes libc streams before it calls the linked Blood buffer owner.
+priv fn rust_bir_entry_flush(mut work: RustBirWork, prog: blood.query.ClosedBundle, site: str) -> str fails { HostRefusal } {
+    let text = "rt::process::flush_c_streams(); "
+    if rust_bir_entry_flush_row(prog, site)? is .Some(row) {
+        let unit = prog.units[row].unit
+        let header = rust_bir_callee_header(mut work, unit, row, site)?
+        if header.params.len() != 0 { fail HostRefusal { text: "$site: linked program flush takes unexpected parameters" } }
+        rust_bir_enqueue(mut work, row)
+        text.push("let _ = ${rust_bir_name(row, rust_bir_label(unit))}(${rust_bir_host_caller(work, row)}); ")
+    }
+    text
+}
+
+priv fn rust_bir_entry_wrapper(mut out: str, call: str, ret: str, site: str, flush: str = "") fails { HostRefusal } {
+    if ret == "()" { out.push("fn main() { $call; $flush}\n") }
+    else if ret == "u8" { out.push("fn main() -> std::process::ExitCode { let status = $call; ${flush}std::process::ExitCode::from(status) }\n") }
     else { fail HostRefusal { text: "$site: unsupported BIR program return type $ret" } }
 }

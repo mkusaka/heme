@@ -1,0 +1,18 @@
+namespace probe;
+
+@derive(Copy)
+struct TooLarge { value: u8 }
+
+@derive(Copy)
+struct TooSmall { value: u8 }
+
+fn upper_bound(value: u8) -> u8 fails { TooLarge } {
+    if value > 9u8 { fail TooLarge { value } }
+    value
+}
+
+pub fn main() -> u8 fails { TooSmall, TooLarge } {
+    let value = std.u8.black_box(23u8)
+    if value < 2u8 { fail TooSmall { value } }
+    upper_bound(value)?
+}

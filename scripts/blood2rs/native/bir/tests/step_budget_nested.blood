@@ -1,0 +1,15 @@
+namespace probe;
+
+@budget(max_steps: 16)
+fn inner(value: u8) -> u8 {
+    value + 1u8
+}
+
+@budget(max_steps: 40)
+fn outer(value: u8) -> u8 {
+    inner(value) + inner(value)
+}
+
+pub fn main() -> u8 {
+    outer(std.u8.black_box(6u8))
+}

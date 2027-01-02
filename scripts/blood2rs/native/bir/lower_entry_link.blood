@@ -1,0 +1,10 @@
+/// Reuse the native linker/emitter's checked, tag-ordered failure names.
+namespace blood.emit;
+
+pub fn rust_bir_entry_errors(prog: blood.query.ClosedBundle, row: u64) -> Vec<str> fails { EmitFault } {
+    let const_by_hash = Map.with_capacity<blood.Hash, blood.link.UnitId>(prog.consts.len())
+    for c in prog.consts { const_by_hash.insert(c.baked.def, c.id) }
+    let cache = Map.new<blood.link.UnitId, ResolvedCallee>()
+    let resolved = emit_resolve_callee_with(prog, row, const_by_hash, mut cache)?
+    emit_test_error_names(prog, prog.units[row], resolved.failure)?
+}
