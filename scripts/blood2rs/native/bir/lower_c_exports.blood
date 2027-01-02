@@ -16,6 +16,7 @@ priv fn rust_bir_emit_c_export(mut out: str, mut work: RustBirWork, name: str, u
     let result = try rust_bir_c_export_thunk(mut out, mut data, name, u, f, on, symbol, site)
     work.physical = .Some(move data)
     match move result { .Ok(_) => (), .Err(why) => fail why }
+    rust_bir_remember_native_export(mut work, u, symbol, f.signal_safe, site)?
 }
 
 /// A native export's synthesized ABI guard has blame for the callee but no source row.

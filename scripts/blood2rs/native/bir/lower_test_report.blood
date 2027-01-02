@@ -126,7 +126,7 @@ fn rust_bir_link_test_report(mut disk: blood.drive_core.Disk, prog: blood.query.
     let mode = rust_bir_native_host_target(prog.target)
     let rust = rust_bir_test_report_program(prog, sources, mode)?
     let main = "$scratch/main.rs"
-    rust_bir_native_link(prog, native, main, site, mut disk)?
+    rust_bir_native_link(prog, native, [], main, site, mut disk)?
     rust_bir_write(main, rust)?
     let cmd = std.sys.command(builder)
     std.sys.arg(mut cmd, main)

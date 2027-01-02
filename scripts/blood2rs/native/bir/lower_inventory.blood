@@ -120,7 +120,7 @@ priv fn rust_bir_survey(mut work: RustBirWork, prog: blood.query.ClosedBundle, s
             seen = Vec.filled(std.num.max<u64>(types.len(), seen.len() * 2u64), 0u64)
         }
         let arena_ready = work.startup is .Some(plan) && plan.arena_capacity != 0u64
-        for gap in rust_bir_fn_gaps(f, arena_ready, rust_bir_native_fork_mode(prog)) { rust_bir_issue(mut issues, "fn:$gap", site) }
+        for gap in rust_bir_fn_gaps(f, prog, row, arena_ready, rust_bir_native_fork_mode(prog)) { rust_bir_issue(mut issues, "fn:$gap", site) }
         if rust_bir_runtime_budget_gap(prog, work, lu.id, f) is .Some(gap) { rust_bir_issue(mut issues, "fn:budget", "$site: $gap") }
         try { rust_bir_emit_c_export(mut scratch, mut work, rust_bir_name(row, u.label), u, f, prog.target)? } catch {
             reason => rust_bir_issue(mut issues, "fn:C export ABI", reason.text)
