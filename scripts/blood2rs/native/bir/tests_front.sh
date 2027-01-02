@@ -49,7 +49,8 @@ cp -R "$project" "$work/reference-src"
 git -C "$work/reference-src" init -q
 (cd "$work/reference-src" && bir_step "$blood" build --offline --dev --db "$work/ref-db" -o "$work/reference" probe.main)
 cd "$work/clean"
-"$front" convert "$project" --entry probe.main --out "$work/cargo with spaces" --build
+BLOOD_TOOLCHAIN=0.0.99 BLOOD_TOOLCHAIN_ACTIVE=0 \
+    "$front" convert "$project" --entry probe.main --out "$work/cargo with spaces" --build
 binary="$work/cargo with spaces/target/debug/blood2rs-output"
 grep -F '"reason":"build-finished"' "$work/cargo with spaces/cargo-build.jsonl" > /dev/null
 ref_rc=0 rs_rc=0
@@ -190,6 +191,17 @@ fi
 grep -F 'no_such_entry.main' "$work/unknown.log"
 grep -F -x -f "$work/unknown/bir-refusal.json" "$work/unknown.log" > /dev/null
 [[ ! -e $work/unknown/bir-audit.json && ! -e $work/unknown/Cargo.toml && ! -e $work/unknown/target ]]
+
+cp -R "$project" "$work/future-pin"
+if [[ -n $local_std ]]; then members='["std", "."]'; else members='["."]'; fi
+printf 'Workspace { toolchain: "0.0.99", members: %s }\n' "$members" > "$work/future-pin/workspace.blood"
+if BLOOD_TOOLCHAIN=local BLOOD_TOOLCHAIN_ACTIVE=1 "$front" convert "$work/future-pin" --entry probe.main \
+    --out "$work/future-pin-rust" --build > "$work/future-pin.log" 2>&1; then
+    echo 'expected refusal: a different project toolchain must not use the selected patched compiler' >&2
+    exit 1
+fi
+grep -E 'toolchain.*0\.0\.99|Blood 0\.0\.99' "$work/future-pin.log"
+[[ ! -e $work/future-pin-rust/Cargo.toml && ! -e $work/future-pin-rust/target ]]
 
 cp -R "$project" "$work/bad-native"
 printf '\n#error native object negative control\n' >> "$work/bad-native/native/numeric.c"

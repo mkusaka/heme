@@ -1,0 +1,1 @@
+Package { name: "probe", entry: "probe.main", ffi: Ffi { symbols: ["probe_advance", "probe_drive_enum"], common: Link { c_sources: ["native/words.c"], c_flags: ["-std=c17"] } } }

@@ -35,5 +35,5 @@ is written for the names and types of this version; what it builds and compares 
 - v0.0.28: 126 upstream tests translated, none omitted. `gen.py walk` reported zero messages; `edits.py check walk` found zero differing lines.
 
 Previous pin:
-- `hfd` uses all of it: see the comparisons with `bfd` in [hfd](hfd.md#checks).
+- `hfd` uses all of it: see the comparisons with `bfd` in [hfd](hfd.md#checks-v0028).
 - Clippy without a warning on macOS ARM64 and Linux x86-64.

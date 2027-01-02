@@ -79,7 +79,8 @@ readers and runs both positive layouts and contradictory-Contract controls.
 ## Convert a Blood project
 
 Build the Blood driver as described below. Then build the patched compiler bundle
-once (the pinned compiler, its matching sealed std store, and the Rust runtime):
+once (the pinned compiler, its matching sealed std store, and the Rust runtime).
+Setup keeps only that bundle; its temporary compiler checkout and build cache are removed:
 
 ```sh
 ./bir/build.sh "$(command -v blood)" "$BLOOD_SRC" /absolute/new-bir-toolchain
@@ -95,7 +96,7 @@ blood2rs convert PROJECT --entry package.main --out NEW_DIR --build
 ```
 
 For the macOS arm64 acceptance run, use the unmodified
-[pinned Switchblade v0.1.25 checkout](../targets/SWITCHBLADE.md) and a cache
+[pinned Switchblade v0.1.25 checkout](https://github.com/anomalyco/switchblade/tree/2398cb866bc79787ecbebb255540b96c3591e1c4) and a cache
 that already contains its locked dependencies. Run the same command with
 `--entry switchblade.main`; use the executable reported by Cargo for the
 [behavior check](compare/README.md). Do not edit the checkout or generated
@@ -109,7 +110,9 @@ inputs. Native objects are compiled with the pinned compiler's original native
 source and header checks. Cargo's `build.rs` links those retained objects; it
 never invokes the Blood executable at program runtime. The generated Rust is
 not rewritten. An unsupported close is reported by the compiler and does not
-publish a Cargo manifest. A complete query-v2 compiler refusal is also saved
+publish a Cargo manifest. The compiler checks the workspace's toolchain pin
+without access to other installed Blood versions or permission to install one.
+A complete query-v2 compiler refusal is also saved
 unchanged as `NEW_DIR/bir-refusal.json`. On success `--build` prints the
 executable reported by Cargo (normally `NEW_DIR/target/debug/blood2rs-output`)
 and saves `NEW_DIR/cargo-build.jsonl`. If Cargo reports a failed build, its
@@ -655,12 +658,13 @@ argument to `tests/verify_test_identities.py` verifies this additional
 identity receipt. Listing is not claimed as original-test execution.
 
 
-## Verified single-entry target workflow
+## Historical single-entry target workflow
 
-The public [target-native workflow](../targets/README.md#complete-native-blood-to-rust-workflow)
-uses the current v2.1 semantic reader and independent parser. In the
-pinned original five-file Spring export, both v19b and the hardened
-v20 native emitter passed the complete wrapper: all 81 selected original
+The earlier target-native workflow used the v2.1 semantic reader and
+independent parser. See [Convert a Blood project](#convert-a-blood-project)
+for the current public command. In the pinned original five-file Spring
+export, both v19b and the hardened v20 native emitter passed the complete
+wrapper: all 81 selected original
 declarations emitted into **one** unchanged Rust module, official Cargo
 check passed, original Rust harness 16/16 tests passed, and a separate
 official Blood native execution of all 16 original named tests passed

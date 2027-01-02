@@ -1,0 +1,34 @@
+namespace probe;
+
+@inline(never)
+fn nested_scan(rows: u64, cols: u64, salt: u64, divisor: u64) -> u64 {
+    let acc = salt
+    for row in 0u64..rows {
+        if row & 7u64 == 0u64 { continue }
+        let subtotal = 0u64
+        for col in 0u64..cols {
+            let mask = row.wrapping_mul(17u64) ^ col.wrapping_mul(31u64) ^ salt
+            if mask & 15u64 == 0u64 { continue }
+            if mask & 63u64 == 1u64 { break }
+            if mask & 8u64 == 0u64 {
+                subtotal = subtotal.wrapping_add((mask ^ row) / divisor)
+            } else if mask & 4u64 == 0u64 {
+                subtotal = subtotal.wrapping_sub(mask ^ col)
+            } else {
+                subtotal = subtotal ^ mask
+            }
+        }
+        if subtotal & 31u64 == 1u64 { break }
+        if subtotal & 15u64 != 0u64 {
+            acc = acc.wrapping_add(subtotal)
+        } else {
+            acc = acc.wrapping_sub(subtotal ^ row)
+        }
+    }
+    acc
+}
+
+pub fn main() -> u8 needs { std.sys.Env } {
+    let divisor = if std.sys.Env.arg(0u64) is .Some { 0u64 } else { 1u64 }
+    nested_scan(127u64, 91u64, 27u64, divisor).to_u8()
+}
