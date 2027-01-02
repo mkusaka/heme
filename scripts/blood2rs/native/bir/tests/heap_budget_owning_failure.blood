@@ -1,0 +1,35 @@
+namespace probe;
+
+struct Retry { text: str }
+
+@inline(never)
+fn first(left: str, right: str) -> u8 {
+    let joined = std.text.concat(left, right)
+    joined.byte(0)
+}
+
+@inline(never)
+@budget(max_heap_allocs: 1, runtime: true)
+fn once(left: str, right: str) fails { Retry } {
+    let text = std.text.concat(left, right)
+    fail Retry { text: move text }
+}
+
+@inline(never)
+@budget(max_heap_allocs: 1, runtime: true)
+fn within(again: bool, left: str, right: str) -> u8 {
+    let head = try { once(left, right)?; 0u8 } catch { Retry { text } => text.byte(0) }
+    if again { return first(right, left) }
+    head
+}
+
+pub fn main() -> u8 needs { std.sys.Env } {
+    let again = std.sys.Env.arg(0u64) is .Some
+    let left = "left text that cannot fit in inline storage"
+    let right = "right text that cannot fit in inline storage"
+    let before = std.perf.heap_allocs()
+    let a = within(again, left, right)
+    let b = first(right, left)
+    let after = std.perf.heap_allocs()
+    if a == 108u8 && b == 114u8 && after - before == 2u64 { 73u8 } else { 9u8 }
+}

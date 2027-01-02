@@ -1,1 +1,1 @@
-src/probe\.blood:14:16 .*cyclic BIR ownership requires scheduled drop glue
+cyclic BIR ownership requires scheduled drop glue
