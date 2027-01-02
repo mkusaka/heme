@@ -112,7 +112,7 @@ priv fn rust_bir_survey(mut work: RustBirWork, prog: blood.query.ClosedBundle, s
             seen = Vec.filled(std.num.max<u64>(types.len(), seen.len() * 2u64), 0u64)
         }
         for gap in rust_bir_fn_gaps(f) { rust_bir_issue(mut issues, "fn:$gap", site) }
-        if rust_bir_value_gap(work, lu.id, f) is .Some(gap) { rust_bir_issue(mut issues, "fn:budget", "$site: $gap") }
+        if rust_bir_runtime_budget_gap(prog, work, lu.id, f) is .Some(gap) { rust_bir_issue(mut issues, "fn:budget", "$site: $gap") }
         try { rust_bir_emit_c_export(mut scratch, mut work, rust_bir_name(row, u.label), u, f, prog.target)? } catch {
             reason => rust_bir_issue(mut issues, "fn:C export ABI", reason.text)
         }
@@ -128,6 +128,7 @@ priv fn rust_bir_survey(mut work: RustBirWork, prog: blood.query.ClosedBundle, s
         }
         std.text.clear(mut scratch)
         let const_u8 = rust_bir_host_state_refs(prog, work.index, lu.unit, f)
+        let cells = rust_bir_frame_host_cells(mut work, prog, u, f)
         let orders = compiler.RustBirAtomOrders.new()
         let frame = RustBirPlaceCtx { f, types, site, u, origin: .None, layout }
         for bi in 0..f.blocks.len() {
@@ -138,7 +139,7 @@ priv fn rust_bir_survey(mut work: RustBirWork, prog: blood.query.ClosedBundle, s
             for i in 0..block.insts.len() {
                 let inst = block.insts[i]
                 let ctx = RustBirPlaceCtx { f, types, site: rust_bir_site(u, inst.origin), u, origin: inst.origin, layout }
-                try { rust_bir_emit_inst(mut scratch, mut work, prog, ctx, inst, const_u8, mut orders, compiler.InstPosition { block: block.id, index: i, origin: inst.origin })? } catch {
+                try { rust_bir_emit_inst(mut scratch, mut work, prog, ctx, inst, const_u8, cells, mut orders, compiler.InstPosition { block: block.id, index: i, origin: inst.origin })? } catch {
                     reason => rust_bir_issue(mut issues, "op:${compiler.bir_op_name(inst.op)}", reason.text)
                 }
                 try { rust_bir_header_inst_done(mut scratch, mut work, prog, ctx, bi, i)? } catch {
@@ -207,12 +208,20 @@ priv fn rust_bir_survey(mut work: RustBirWork, prog: blood.query.ClosedBundle, s
     RustBirSurvey { report: move report, linked: move linked }
 }
 
-fn rust_bir_inventory(prog: blood.query.ClosedBundle, sources: Map<blood.link.UnitId, compiler.UnitSource>, fragment: bool) -> RustBirResult fails { HostRefusal } {
+fn rust_bir_inventory(prog: blood.query.ClosedBundle, sources: Map<blood.link.UnitId, compiler.UnitSource>, fragment: bool, strict_entry: bool) -> RustBirResult fails { HostRefusal } {
     let .Main { name, entry_unit, .. } = prog.entry else { fail HostRefusal { text: "Rust BIR inventory requires a program entry" } }
     let work = rust_bir_begin(prog, sources)?
+    if entry_unit >= prog.units.len() { fail HostRefusal { text: "$name: missing closed entry unit" } }
+    let startup_refusal: Option<str> = if strict_entry {
+        let site = rust_bir_site(rust_bir_context(prog.units[entry_unit], entry_unit, sources), .None)
+        try { rust_bir_enable_native_entry(mut work, prog, site)?; .None } catch { reason => .Some(reason.text) }
+    } else { .None }
     let survey = rust_bir_survey(mut work, prog, sources, name, entry_unit)?
-    if survey.linked[entry_unit] {
-        try { rust_bir_app_entry_probe(mut work, prog, sources, name, entry_unit, survey.linked)? } catch {
+    if startup_refusal is .Some(reason) {
+        survey.report.entry_linked_ready = false
+        survey.report.entry_wrapper_refusal = .Some(reason.clone())
+    } else if survey.linked[entry_unit] {
+        try { rust_bir_app_entry_probe(mut work, prog, sources, entry_unit, survey.linked)? } catch {
             reason => {
                 survey.report.entry_linked_ready = false
                 survey.report.entry_wrapper_refusal = .Some(reason.text)
@@ -229,6 +238,8 @@ fn rust_bir_inventory(prog: blood.query.ClosedBundle, sources: Map<blood.link.Un
     // bodies, so rebuild only their emission-local string and constant tables.
     work.literals.clear()
     std.text.clear(mut work.literal_defs)
+    work.sites.rows.clear()
+    std.text.clear(mut work.sites.defs)
     work.baked.clear()
     std.text.clear(mut work.baked_text)
     work.glue_live.clear()

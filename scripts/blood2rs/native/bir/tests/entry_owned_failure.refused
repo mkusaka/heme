@@ -1,1 +1,1 @@
-probe.main: unsupported BIR program return type
+src/probe.blood:10 (probe_probe.main; no expression location): unsupported BIR program return type
