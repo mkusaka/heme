@@ -11,6 +11,8 @@ priv struct RustBirWork {
     seen: Set<u64> = Set.new()
     call_headers: Map<u64, RustBirCallHeader> = Map.new()
     ffi_marker_emitted: bool = false
+    cell_receipt: Option<RustBirCellReceipt> = .None
+    baked_sequence_loaded: Option<u32> = .None
     literals: Map<str, u64> = Map.new()
     literal_defs: str = ""
     sites: RustBirSitePool = RustBirSitePool {}
@@ -98,6 +100,8 @@ priv fn rust_bir_emit_inst(mut out: str, mut work: RustBirWork, prog: blood.quer
     mut orders: compiler.RustBirAtomOrders, at: compiler.InstPosition,
 ) fails { HostRefusal } {
     work.ffi_marker_emitted = false
+    work.cell_receipt = .None
+    work.baked_sequence_loaded = .None
     // Solved ownership takes precedence over the legacy opcode, as in native codegen.
     if rust_bir_ownership_inst(mut out, mut work, prog, ctx, inst, .Some(at))? { return }
     if rust_bir_linked_places_inst(mut out, mut work, prog, ctx, inst.op)? { return }
