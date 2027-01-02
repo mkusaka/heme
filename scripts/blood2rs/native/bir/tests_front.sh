@@ -29,7 +29,9 @@ export BLOOD2RS_PKG_CACHE="$work/absent-pkg-cache"
 # Provision a real archive as a package input. Neither conversion nor the
 # later Cargo rebuild invokes these commands or rewrites the archive.
 mkdir "$project/native/lib"
-bir_step "${CC:-cc}" -c "$fixture/native/support.c" -o "$work/front_support.o"
+archive_flags=()
+if [[ $(uname -s) == Darwin ]]; then archive_flags=(-mmacosx-version-min=11.0); fi
+bir_step "${CC:-cc}" ${archive_flags[@]+"${archive_flags[@]}"} -c "$fixture/native/support.c" -o "$work/front_support.o"
 bir_step "${AR:-ar}" crs "$work/libfront_support.a" "$work/front_support.o"
 cp "$work/libfront_support.a" "$project/native/lib/"
 cp -R "$project" "$work/reference-src"
@@ -59,6 +61,7 @@ printf 'Cargo native fixture: exit %s and stdout/stderr match\n' "$rs_rc"
 mv "$work/cargo with spaces" "$work/relocated cargo"
 (
     cd "$work/relocated cargo"
+    if [[ -s macos-deployment-target.txt ]]; then export MACOSX_DEPLOYMENT_TARGET=11.0; fi
     BLOOD2RS_BIR="$work/nonexistent-compiler" bir_step "${CARGO:-cargo}" build --offline --target-dir "$work/rebuild-target"
 )
 rebuild_rc=0
@@ -66,6 +69,16 @@ rebuild_rc=0
 diff -u "$work/ref.out" "$work/rebuild.out"
 diff -u "$work/ref.err" "$work/rebuild.err"
 [[ $rebuild_rc == "$ref_rc" ]]
+
+if [[ -s "$work/relocated cargo/macos-deployment-target.txt" ]]; then
+    macho_minos() {
+        otool -l "$1" | awk '$1 == "cmd" { build = ($2 == "LC_BUILD_VERSION") } build && $1 == "minos" { print $2 }'
+    }
+    native_minos=$(macho_minos "$work/reference")
+    cargo_minos=$(macho_minos "$work/rebuild-target/debug/blood2rs-output")
+    [[ -n $native_minos && $native_minos == "$cargo_minos" ]]
+    printf 'Mach-O deployment floor matches: %s\n' "$native_minos"
+fi
 
 cargo=${CARGO:-cargo}
 linker=$(<"$work/relocated cargo/native-linker.txt")
@@ -96,6 +109,14 @@ if TARGET=wasm32-unknown-unknown RUSTC_LINKER="$linker" CARGO_MANIFEST_DIR="$wor
     exit 1
 fi
 grep -F 'Cargo target must match the checked BIR layout' "$work/wrong-target.log"
+if [[ -s "$work/relocated cargo/macos-deployment-target.txt" ]]; then
+    if TARGET="$host" MACOSX_DEPLOYMENT_TARGET=0.0 RUSTC_LINKER="$linker" CARGO_MANIFEST_DIR="$work/relocated cargo" \
+        "$build_script" > "$work/wrong-deployment.log" 2>&1; then
+        echo 'expected refusal: Cargo deployment target differs from the checked native link plan' >&2
+        exit 1
+    fi
+    grep -F 'Cargo deployment target must match the checked native link receipt' "$work/wrong-deployment.log"
+fi
 
 if "$front" convert "$project" --entry no_such_entry.main --out "$work/unknown" --build > "$work/unknown.log" 2>&1; then
     echo 'expected refusal: nonexistent compiler entry' >&2

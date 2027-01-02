@@ -107,7 +107,9 @@ publish a Cargo manifest. On success use `NEW_DIR/target/debug/blood2rs-output`,
 or omit `--build` to produce only the Cargo project. Run Cargo from `NEW_DIR`
 for later builds so it discovers the compiler-selected linker config. The Cargo
 target must match the native layout requested from Blood (macOS or GNU Linux);
-a linker override is refused for native inputs. To change or recompile the native sources,
+a linker override is refused for native inputs. Cargo uses the macOS deployment
+floor from the compiler's native link receipt. Older compilers without that
+receipt warn and leave Cargo's deployment target unchanged. To change or recompile the native sources,
 rerun conversion; Cargo rebuilds Rust and links the validated native objects.
 
 `BLOOD2RS_BIR_RT` and `BLOOD2RS_STD_STORE` may override the bundled runtime and

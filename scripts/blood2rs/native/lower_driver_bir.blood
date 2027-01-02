@@ -5,7 +5,7 @@ namespace heme_b2r_native
 @derive(std.Json)
 priv struct ConvertBirReceipt {path:str,entry:str,emitted:u64,closed:u64,mode:str,view_clones:u64}
 @derive(std.Json)
-priv struct ConvertBirNative {linker:str,args:Vec<str>}
+priv struct ConvertBirNative {linker:str,args:Vec<str>,macos_deployment_target:Option<str>=.None}
 
 priv fn convert_bir_step(tool:ConvertTool,cwd:str,args:Vec<str>,env:Option<Vec<str>>=.None) -> str needs {std.sys.Fs,std.sys.Env,std.sys.Process,std.sys.Stdio} fails {ConvertFault} {
     if std.sys.Env.var_non_empty("BLOOD_BIR_HEAVY") is .Some(_) {
@@ -84,7 +84,27 @@ priv fn convert_bir_host_target() -> str fails {ConvertFault} {
     else{fail convert_fault("the BIR Cargo driver has no rule for this native OS")}
 }
 
+priv fn convert_bir_deployment(target:str,receipt:Option<str>) -> str fails {ConvertFault} {
+    // Older compilers issued no deployment receipt. Never infer a version
+    // from the host SDK or from the name of the Rust target.
+    let version=receipt ?? return ""
+    let mac=target.ends_with("-apple-darwin")
+    if !mac && version=="" {return ""}
+    let parts=std.text.split_views(version,".")
+    if !mac || parts.len()<2u64 || parts.len()>3u64 {
+        fail convert_fault("invalid macOS deployment target in the native link receipt: $version")
+    }
+    for part in parts {
+        if part=="" {fail convert_fault("invalid macOS deployment target in the native link receipt: $version")}
+        for i in 0u64..part.len() {
+            if !std.text.is_ascii_digit(part.byte(i)) {fail convert_fault("invalid macOS deployment target in the native link receipt: $version")}
+        }
+    }
+    version.clone()
+}
+
 priv fn convert_bir_native_cargo(out:str,workspace:str,target:str,manifest:ConvertBirNative) needs {std.sys.Fs,std.sys.Env} fails {ConvertFault} {
+    let deployment=convert_bir_deployment(target,manifest.macos_deployment_target)?
     if manifest.linker=="" && manifest.args.len()!=0u64 {fail convert_fault("native link receipt has arguments without a linker")}
     let arguments=""
     for arg in manifest.args {
@@ -99,6 +119,7 @@ priv fn convert_bir_native_cargo(out:str,workspace:str,target:str,manifest:Conve
         else {arguments.push("arg\t$arg\n")}
     }
     let cargo_linker=""
+    let config=""
     if manifest.linker!="" {
         let requested=manifest.linker.clone()
         let linker=if requested.starts_with("/") {requested.clone()}else if requested.contains("/") {std.path.join(workspace,requested)}else{
@@ -109,11 +130,18 @@ priv fn convert_bir_native_cargo(out:str,workspace:str,target:str,manifest:Conve
             let ch=linker.byte(i)
             if ch<32u8 || ch==127u8 {fail convert_fault("native linker path cannot be represented losslessly in Cargo config")}
         }
-        convert_bir_dir("$out/.cargo")?
-        convert_bir_write("$out/.cargo/config.toml","[target.'cfg(all())']\nlinker = ${std.json.encode(linker)}\n")?
+        config.push("[target.'cfg(all())']\nlinker = ${std.json.encode(linker)}\n")
         cargo_linker=linker.clone()
     }
+    if deployment!="" {
+        config.push("[env]\nMACOSX_DEPLOYMENT_TARGET = { value = ${std.json.encode(deployment)}, force = true }\n")
+    }
+    if config!="" {
+        convert_bir_dir("$out/.cargo")?
+        convert_bir_write("$out/.cargo/config.toml",config)?
+    }
     convert_bir_write("$out/bir-target.txt",target)?
+    convert_bir_write("$out/macos-deployment-target.txt",deployment)?
     convert_bir_write("$out/native-linker.txt",cargo_linker)?
     convert_bir_write("$out/native-link.txt",arguments)?
     let build="#![forbid(unsafe_code)]
@@ -121,6 +149,12 @@ fn main() {
     println!(\"cargo::rerun-if-changed=bir-target.txt\");
     let target = include_str!(\"bir-target.txt\");
     assert_eq!(std::env::var(\"TARGET\").as_deref(), Ok(target), \"Cargo target must match the checked BIR layout\");
+    println!(\"cargo::rerun-if-changed=macos-deployment-target.txt\");
+    println!(\"cargo::rerun-if-env-changed=MACOSX_DEPLOYMENT_TARGET\");
+    let deployment = include_str!(\"macos-deployment-target.txt\");
+    if !deployment.is_empty() {
+        assert_eq!(std::env::var(\"MACOSX_DEPLOYMENT_TARGET\").as_deref(), Ok(deployment), \"Cargo deployment target must match the checked native link receipt\");
+    }
     println!(\"cargo::rerun-if-changed=native-link.txt\");
     println!(\"cargo::rerun-if-changed=native-linker.txt\");
     println!(\"cargo::rerun-if-env-changed=RUSTC_LINKER\");
@@ -200,6 +234,9 @@ priv fn convert_bir_project(options:ConvertOptions) -> u8 needs {std.sys.Fs,std.
     if !(emitted.kind is .File) || emitted.len==0u64 {fail convert_fault("invalid emitted Rust crate root: $main_path")}
     let native_text=std.sys.Fs.read_text("$main_path.native.json") ?? fail convert_fault("missing native link receipt for $main_path")
     let native=(try std.json.decode<ConvertBirNative>(native_text)).ok() ?? fail convert_fault("invalid native link receipt for $main_path")
+    if target.ends_with("-apple-darwin") && native.macos_deployment_target is .None {
+        std.sys.Stdio.eprintln("warning: this BIR compiler did not record the macOS deployment target; Cargo will use its own deployment default or environment")
+    }
     convert_bir_native_cargo(out,root,target,native)?
     convert_bir_dir("$out/rt")?
     // Copy only Cargo's published inputs, not a local runtime target directory.
