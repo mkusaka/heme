@@ -16,7 +16,7 @@ awk '
     /^}/ { inside = 0 }
     inside && /\/\/ "b[0-9]+"/ { blocks++ }
     inside && /u8 => [0-9]+,/ { cases++ }
-    END { exit !(blocks > 64 && cases == 40) }
+    END { exit !(blocks > 64 && cases == 56) }
 ' rust/*.rs
 # The wider acyclic caller also uses lexical forward exits, not a dispatcher.
 awk '
