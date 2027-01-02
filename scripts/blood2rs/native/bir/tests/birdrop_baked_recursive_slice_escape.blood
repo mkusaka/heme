@@ -1,0 +1,15 @@
+namespace probe;
+
+enum Chain { End, Next { value: u64, tail: Chain } }
+const ROOTS: [Chain; 1] = [.Next { value: 23u64, tail: .End }]
+const BORROWED: [Chain] = ROOTS[0u64..1u64]
+
+@inline(never)
+fn score(root: view Chain) -> u8 {
+    match root {
+        .Next { value, tail } if tail is .End => (105u64 + value).to_u8(),
+        _ => 1u8,
+    }
+}
+
+pub fn main() -> u8 { score(BORROWED[(0u64).black_box()]) }

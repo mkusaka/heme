@@ -37,7 +37,7 @@ priv fn rust_bir_direct_call(mut work: RustBirWork, prog: blood.query.ClosedBund
     let text = "$name("
     for i in 0..args.len() {
         let p = header.params[i]
-        let arg = rust_bir_stage_call_text(mut setup, ctx, args[i], p, target.unit.types[p.ty.to_u64()], i)?
+        let arg = rust_bir_stage_call_text(mut setup, ctx, args[i], p.convention, target.unit.types[p.ty.to_u64()], i)?
             ?? rust_bir_linked_arg(mut work, prog, ctx, args[i], target.unit.types, p.ty, p.convention)?
         text.push("$arg, ")
     }

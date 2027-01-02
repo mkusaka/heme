@@ -210,7 +210,7 @@
              engine: sib_t.engine
              direct: h.direct
              system_disk: disk.is_system()
-@@ -379,8 +384,8 @@
+@@ -379,14 +384,17 @@
              auto: auto.clone()
              strict: h.policy.strict
              jit: h.policy.jit
@@ -221,7 +221,17 @@
          if sib_lane != env.key.lane { continue }
          if cand.id == env.pick_id { has_pick = true }
          eligible_ids.push(cand.id)
-@@ -469,11 +474,18 @@
+         eligible_tests.push(sib_t)
+     }
+-    if !has_pick || eligible_ids.len() <= 1 { return K2PreparedCohort.singleton() }
++    if !has_pick || eligible_ids.len() == 0 ||
++        (eligible_ids.len() == 1 && !(rust_report && rust_bir_test_report_shared_only())) {
++        return K2PreparedCohort.singleton()
++    }
+     let direct_sources: Option<Map<blood.link.UnitId, compiler.UnitSource>> = .None
+     if env.key.lane is .Direct(backend) {
+         let .Some(batch) = (try cs.selected_test_batch(env.prod, eligible_ids)).ok() else {
+@@ -469,9 +477,16 @@
      let .Some(bundle_idx) = blood.runner.ValidatedCohortIndex.from_bundle(closed) else {
          return K2PreparedCohort.singleton()
      }
@@ -232,18 +242,17 @@
      let cases = Map.with_capacity<blood.ingest.Lineage, K2CohortMember>(eligible_tests.len())
      for sib_t in eligible_tests {
          let .Some(validated) = bundle_idx.lookup_bundle(closed, sib_t) else {
-             return K2PreparedCohort.singleton()
-         }
-+        if link_idx is .Some(idx) && idx.lookup_link(batch.link, sib_t) != .Some(validated) {
 +            return K2PreparedCohort.singleton()
 +        }
++        if link_idx is .Some(idx) && idx.lookup_link(batch.link, sib_t) != .Some(validated) {
+             return K2PreparedCohort.singleton()
+         }
          cases.insert(sib_t.cone.test_def, K2CohortMember { validated, cone: sib_t.cone, abi: sib_t.abi.clone(), target: sib_t.target.clone() })
-     }
-     let rep = eligible_tests[0].clone()
-@@ -486,6 +498,67 @@
+@@ -485,6 +500,67 @@
+     let sources = match move direct_sources {
          .Some(s) => s
          .None => k2_collect_unit_sources(mut disk, env.owner, env.pin, mut h, batch.link.units)
-     }
++    }
 +    if rust_report {
 +        let builder = blood.drive_core.env_text("BLOOD_B2R_TEST_BUILD")
 +        if builder == "" { return K2PreparedCohort.singleton() }
@@ -253,7 +262,7 @@
 +        let report_closed = move closed
 +        let report_sources = move sources
 +        if partition {
-+            let mode = rust_bir_native_crc_mode(report_closed.target)
++            let mode = rust_bir_native_host_target(report_closed.target)
 +            let gaps = try { rust_bir_test_report_refusals(report_closed, report_sources, mode)? } catch {
 +                HostRefusal { text, .. } => return K2PreparedCohort { artifact: .Refused(text), cases }
 +            }
@@ -304,11 +313,21 @@
 +        }
 +        if !k2_live(env.owner, env.pin) { return K2PreparedCohort.singleton() }
 +        return K2PreparedCohort { artifact: .RustReport(bin), cases }
-+    }
+     }
      if !k2_record_cohort_release_dbg(mut cs, env.prod, env.picked_ids, eligible_ids.view_of(), batch.link, closed, rep, mut h.release_dbg) {
          return K2PreparedCohort.singleton()
-     }
-@@ -611,9 +684,11 @@
+@@ -578,7 +654,9 @@
+     mut prof: blood.drive_core.RunProfile,
+     mut phase: blood.drive_core.ProfileSpan,
+ ) -> Option<K2Exec> needs { std.os.Libc, std.sys.Fs } fails { HostRefusal } {
+-    if env.g.roots.len() <= 1 { return .None }
++    // A small package is still a checked report group in shared-only mode.
++    if env.g.roots.len() == 0 ||
++        (env.g.roots.len() == 1 && !(lane is .RustReport && rust_bir_test_report_shared_only())) { return .None }
+     let native = k2_native_inputs_cached(mut disk, mut h, t.target, env.path, mut native_memo)?
+     let key = K2CohortKey {
+         dependency: env.g.dependency, pkg: env.g.pkg.clone(), pkg_home: env.g.pkg_home.clone(), scope: env.g.scope.clone(),
+@@ -611,9 +689,11 @@
      if member.target != t.target || member.cone != t.cone || member.abi != t.abi || member.validated.test_def != t.cone.test_def {
          return .None
      }

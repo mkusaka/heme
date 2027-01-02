@@ -2,6 +2,13 @@
 /// the checked consumer, not to the cached constant.
 namespace blood.drive;
 
+/// Native retained loads are type-directed, even when the particular image
+/// has no live cell or relocation. Preserve that distinction for aggregates.
+priv fn rust_bir_baked_aggregate_reaches_cell(layouts: RustBirLayouts, ty: u32) -> bool {
+    let m = layouts.tables.module
+    (m.types[ty.to_u64()] is .Struct | .Tuple | .Array | .Enum) && compiler.type_has_rec_cell_in(m, layouts.memo, ty)
+}
+
 priv fn rust_bir_baked_sequence_has_cells(side: Vec<compiler.ConstSideRow>) -> bool {
     let cells = Set.new<str>()
     for s in side { if !s.hdr { let _ = cells.insert(s.sym.clone()) } }

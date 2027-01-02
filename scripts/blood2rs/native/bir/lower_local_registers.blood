@@ -45,7 +45,9 @@ priv fn rust_bir_local_own_uses(mut reads: Vec<u32>, op: compiler.OwnershipOp) {
     }
 }
 
-priv fn rust_bir_locals(f: compiler.BirFunction, types: Vec<compiler.BirTypeNode>, site: str) -> Vec<bool> fails { HostRefusal } {
+priv fn rust_bir_locals(mut work: RustBirWork, f: compiler.BirFunction, types: Vec<compiler.BirTypeNode>,
+    u: RustBirUnit, site: str,
+) -> Vec<bool> fails { HostRefusal } {
     let n = f.reg_types.len()
     let .Some(own) = f.counted else { fail HostRefusal { text: "$site: missing solved BIR ownership" } }
     if own.regs.len() != n { fail HostRefusal { text: "$site: BIR register ownership table has the wrong size" } }
@@ -53,9 +55,13 @@ priv fn rust_bir_locals(f: compiler.BirFunction, types: Vec<compiler.BirTypeNode
     let uses = std.buf.filled<u32>(n, RUST_BIR_LOCAL_UNSEEN)
     let reads: Vec<u32> = []
     for b in f.blocks {
-        for inst in b.insts {
+        for i in 0..b.insts.len() {
+            let inst = b.insts[i]
             reads.truncate(0u64)
             compiler.op_push_reads(inst.op, mut reads)
+            if inst.op is .TestCheck {
+                rust_bir_test_check_reads(mut reads, mut work, f, u, compiler.InstPosition { block: b.id, index: i, origin: inst.origin })?
+            }
             let scalar = rust_bir_local_scalar(f, types, inst, reads)
             let block = if scalar { b.id } else { RUST_BIR_LOCAL_SLOT }
             let (first, second) = compiler.op_defs(inst.op)
