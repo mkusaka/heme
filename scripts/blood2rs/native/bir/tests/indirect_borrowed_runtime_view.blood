@@ -1,0 +1,13 @@
+namespace probe;
+
+@inline(never)
+fn consume(move text: str) -> u8 { text.len().to_u8() }
+
+@inline(never)
+fn invoke(thunk: fn(move str) -> u8, text: str) -> u8 { thunk(text) }
+
+pub fn main() -> u8 {
+    let heap = std.text.concat("abcdefghijklmnopqrstuvwxyz", "0123456789")
+    let after = invoke(consume, heap)
+    after + heap.len().to_u8()
+}
