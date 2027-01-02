@@ -1,0 +1,24 @@
+namespace probe;
+
+@inline(never)
+fn empty(input: view str) -> bool { "" == input }
+
+@inline(never)
+fn literal(input: view str) -> bool { input == "zero\0xy" }
+
+@inline(never)
+fn long(input: view str) -> bool { "abcdabcdabcdabcdabcdabcd" == input }
+
+@inline(never)
+fn both(a: view str, b: view str) -> bool { a == b }
+
+pub fn main() -> u8 {
+    let blank = std.text.repeat("z", (0u64).black_box())
+    let text = std.text.repeat("zero\0xy", (1u64).black_box())
+    let extended = std.text.repeat("abcd", (6u64).black_box())
+    if !empty(blank) || empty(text) { return 1 }
+    if !literal(text) || literal("zero\0xz") || literal("zero\0x") { return 2 }
+    if !long(extended) || long(text) || long("abcdabcdabcdabcdabcdabce") { return 3 }
+    if !both(text, "zero\0xy") || both("zero", text) { return 4 }
+    95
+}

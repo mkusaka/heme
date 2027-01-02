@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Fieldless tag transport and checked handle copyback, including null and invalid tags.
+# Fieldless tag, target-width integer, and variadic C ABI transport.
 set -euo pipefail
 source "$(dirname "$0")/steps.sh"
 source "$(dirname "$0")/native_probe_checks.sh"
@@ -18,6 +18,7 @@ git init -q
 printf 'Workspace { toolchain: "0.0.28", members: ["std", "."] }\n' > workspace.blood
 cp -R "$std" ./std
 
+fixture=host_ffi_words
 paired() {
     local expected=$1 dest=$2 ref_rc=0 rs_rc=0
     bir_step "$blood" build --offline --dev --db ref-db probe.main -o reference
@@ -26,8 +27,8 @@ paired() {
     "./$dest/program" >rs.out 2>rs.err || rs_rc=$?
     diff -u ref.out rs.out
     diff -u ref.err rs.err
-    bir_native_status "host_ffi_words ($dest)" "$expected" "$ref_rc" "$rs_rc"
-    printf 'host_ffi_words (%s): status %s and stdout/stderr match\n' "$dest" "$rs_rc"
+    bir_native_status "$fixture ($dest)" "$expected" "$ref_rc" "$rs_rc"
+    printf '%s (%s): status %s and stdout/stderr match\n' "$fixture" "$dest" "$rs_rc"
 }
 
 "$here/inventory.sh" "$bir" bir-db probe.main coverage fragment
@@ -44,3 +45,29 @@ for mode in 1 2 3 4; do
     paired 101 "rust-bad-word-$mode"
     grep -F 'assertion_failed' rs.err
 done
+
+fixture=host_ffi_variadic
+cp -R "$here/tests/$fixture" "$work/$fixture"
+cd "$work/$fixture"
+git init -q
+cp "$work/case/workspace.blood" ./workspace.blood
+cp -R "$std" ./std
+paired 47 rust
+
+cp "$here/tests/host_unit/host_ffi_variadic_narrow.blood" src/probe.blood
+if bir_step "$blood" build --offline --dev --db ref-db probe.main -o refused-native > native-refusal.log 2>&1; then
+    printf 'expected Blood to refuse an unpromoted variadic argument\n' >&2
+    exit 1
+fi
+if [[ -e refused-native || -L refused-native ]]; then
+    printf 'Blood published a binary after refusing an unpromoted variadic argument\n' >&2
+    exit 1
+fi
+if "$here/convert.sh" "$bir" bir-db probe.main refused-rust > rust-refusal.log 2>&1; then
+    printf 'expected conversion to refuse an unpromoted variadic argument\n' >&2
+    exit 1
+fi
+for log in native-refusal.log rust-refusal.log; do
+    grep -E 'after \.\.\. C promotes, so it needs a 32- or 64-bit integer, f64 or a pointer.*src/probe\.blood:[0-9]+:' "$log"
+done
+bir_native_unpublished refused-rust
