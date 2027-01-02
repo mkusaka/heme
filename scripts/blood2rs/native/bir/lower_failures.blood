@@ -15,11 +15,12 @@ priv struct RustBirEntryFailure { name: str, drop: RustBirEntryFailureDrop }
 /// `tag`, the success accessor and any drop glue refer to the same `result`
 /// local. Their layout is provided by the ordinary checked enum lowering,
 /// including niche tags. Variant 0 is Ok; errors follow in linked tag order.
-priv fn rust_bir_entry_settle(mut out: str, call: str, tag: str, ok: RustBirEntrySuccess, errors: Vec<RustBirEntryFailure>, flush: str) {
-    out.push("fn main() -> std::process::ExitCode {\n    let result = $call;\n    match $tag {\n")
+priv fn rust_bir_entry_settle(mut out: str, call: str, tag: str, ok: RustBirEntrySuccess, errors: Vec<RustBirEntryFailure>, flush: str, setup: str) {
+    rust_bir_native_entry_open(mut out, setup)
+    out.push("    let result = $call;\n    match $tag {\n")
     match ok {
-        .Unit => out.push("        0 => { ${flush}std::process::ExitCode::SUCCESS },\n")
-        .ExitCode { value } => out.push("        0 => { let status = $value; ${flush}std::process::ExitCode::from(status) },\n")
+        .Unit => out.push("        0 => { ${flush}0 },\n")
+        .ExitCode { value } => out.push("        0 => { let status = $value; ${flush}i32::from(status) },\n")
     }
     for i in 0..errors.len() {
         let err = errors[i]
