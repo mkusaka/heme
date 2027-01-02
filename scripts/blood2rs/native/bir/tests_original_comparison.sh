@@ -72,4 +72,14 @@ for ids in '["7:1","7:2","7:3"]' '["7:1","7:1"]' null; do
     test ! -s "$work/out.json"
 done
 
-printf '%s\n' 'Original test comparison: six positive controls and fourteen refusals passed'
+# Equality of two malformed plans is not evidence of equal execution plans.
+for mutation in 'del(.first)' '.first=-1' '.widths=["64"]' 'del(.tape)' '.fibers=0'; do
+    modify ".choices[0] |= ($mutation)"
+    if compare "$work/rust.json" "$work/rust.json" > "$work/out.json" 2> "$work/error"; then
+        echo "Unexpected comparison success for malformed plan: $mutation" >&2
+        exit 1
+    fi
+    test ! -s "$work/out.json"
+done
+
+printf '%s\n' 'Original test comparison: six positive controls and nineteen refusals passed'
