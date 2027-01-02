@@ -5,7 +5,7 @@ namespace blood.drive;
 // Reserve room for Rust scopes inside each unchanged lowered BIR block.
 priv const RUST_BIR_CFG_NEST_LIMIT: u64 = 1024u64
 
-priv fn rust_bir_cfg_frame(f: compiler.BirFunction, site: str) -> Option<RustBirCfgGraphShell> fails { HostRefusal } {
+priv fn rust_bir_cfg_frame(mut out: str, f: compiler.BirFunction, site: str) -> Option<RustBirCfgGraphShell> fails { HostRefusal } {
     let edges: Vec<Vec<u64>> = []
     for i in 0..f.blocks.len() {
         let b = f.blocks[i]
@@ -23,8 +23,15 @@ priv fn rust_bir_cfg_frame(f: compiler.BirFunction, site: str) -> Option<RustBir
         edges.push(move targets)
     }
     match rust_bir_cfg_structure(edges) {
-        .Structured { shell } => if shell.active_peak <= RUST_BIR_CFG_NEST_LIMIT { .Some(move shell) } else { .None }
-        .Irreducible => .None
+        .Structured { shell } => {
+            if shell.active_peak <= RUST_BIR_CFG_NEST_LIMIT { return .Some(move shell) }
+            out.push("    // BIR dispatch fallback: syntax nesting ${shell.active_peak} exceeds $RUST_BIR_CFG_NEST_LIMIT\n")
+            .None
+        }
+        .Irreducible => {
+            out.push("    // BIR dispatch fallback: irreducible checked CFG\n")
+            .None
+        }
         .Invalid => fail HostRefusal { text: "$site: inconsistent checked CFG or dominator structure" }
     }
 }
