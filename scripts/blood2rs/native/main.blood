@@ -28,6 +28,7 @@ priv fn valid_decl(s:heme_b2r_wire.SurfaceReport,d:heme_b2r_wire.Decl,src:str,id
     }
     for f in d.fields {if !valid_field_row(s,f,src,d.start,d.end) {return false}}
     for v in d.variants {
+        if !verified_default_marker(v,src) {return false}
         if v.visibility!="" {
             if !["bare","public","private"].any(|x| x==v.visibility) || v.private_variant!=(v.visibility=="private") || v.start<d.start || v.end>d.end || !valid_range(src,v.start,v.end) {return false}
             if v.vis_span is .Some(span) {if span.start<d.start || span.end>d.end || !valid_range(src,span.start,span.end) {return false}}
@@ -169,10 +170,11 @@ priv fn surface_of(text:str,src:str) -> Option<heme_b2r_wire.SurfaceReport> {
         let d=syntax.declarations[i].clone()
         syntax.declarations[i].written_c_nopad=physical_c_record(syntax,d,src)
         if d.kind!="struct" && d.kind!="enum" {continue}
-        if !d.derives.any(|a| a=="Show" || a=="std.Show" || a=="Hash" || a=="std.Hash" || a=="Eq" || a=="std.Eq") {continue}
+        if !d.derives.any(|a| a=="Show" || a=="std.Show" || a=="Hash" || a=="std.Hash" || a=="Eq" || a=="std.Eq" || a=="Ord" || a=="std.Ord" || a=="Default" || a=="std.Default") {continue}
         let count=0u64
         for j in d.start..d.end {if src.byte(j)=='@' {count+=1}}
-        if count!=d.attrs.len() {syntax.declarations[i].attrs.push("unprojected_nested_attribute")}
+        let known=d.attrs.len()+d.variants.filter(|v| v.default_mark is .Some(_)).len()
+        if count!=known {syntax.declarations[i].attrs.push("unprojected_nested_attribute")}
     }
     .Some(syntax)
 }

@@ -1,0 +1,123 @@
+/// Structural default construction is not a blanket Rust derive. Written
+/// Blood field defaults take precedence; otherwise the checked field type
+/// determines which default operation is evaluated.
+namespace heme_b2r_native
+
+priv fn derived_field_default(mut s:State,id:u64,mut bounds:Vec<str>,depth:u64) -> Option<str> {
+    if depth>96 || id>=s.source.types.len() {return .None}
+    let type_row=s.source.types[id]
+    if type_row.id!=id {return .None}
+    if type_row.kind=="array" && type_row.children.len()==1 {
+        if type_row.size==.Some(0u64) {return .Some("[]")}
+        let item=derived_field_default(mut s,type_row.children[0],mut bounds,depth+1) ?? return .None
+        return .Some("::core::array::from_fn(|_| $item)")
+    }
+    if type_row.kind=="unit" {return .Some("()")}
+    if type_row.kind!="path" {return .None}
+    let name=type_row.name
+    if declaration_generic(s,name) is .Some(_) {
+        let t=rust_ty(mut s,id,0) ?? return .None
+        let condition="$t: ::core::default::Default"
+        if !bounds.contains(condition) {bounds.push(condition)}
+        return .Some("<$t as ::core::default::Default>::default()")
+    }
+    let always_default=primitive(name) || name=="str" || name=="Vec" || name=="std.Vec" || name=="Option" || name=="std.Option" ||
+        written_collection_head(s,name) is .Some(_)
+    if always_default {
+        let t=rust_ty(mut s,id,0) ?? return .None
+        return .Some("<$t as ::core::default::Default>::default()")
+    }
+    let dep=type_decl_id(s,name) ?? return .None
+    let d=s.source.declarations[dep]
+    if full_name(d)==s.current || !has_derive(d,"Default") {return .None}
+    let t=rust_ty(mut s,id,0) ?? return .None
+    if type_row.children.len()!=0 {
+        let condition="$t: ::core::default::Default"
+        if !bounds.contains(condition) {bounds.push(condition)}
+    }
+    .Some("<$t as ::core::default::Default>::default()")
+}
+
+/// Confirm the optional Surface marker against the physical attribute
+/// text at import. Comments and whitespace do not affect its token list.
+priv fn compact_default_attribute(src:str) -> Option<str> {
+    let i=0u64
+    let text=""
+    while i<src.len() {
+        let b=src.byte(i)
+        if std.text.is_ascii_space(b) {i+=1;continue}
+        if b=='/' && i+1<src.len() {
+            if src.byte(i+1)=='/' {
+                i+=2
+                while i<src.len() && src.byte(i)!='\n' {i+=1}
+                continue
+            }
+            if src.byte(i+1)=='*' {
+                let depth=1u64
+                i+=2
+                while depth!=0 && i+1<src.len() {
+                    if src.byte(i)=='/' && src.byte(i+1)=='*' {depth+=1;i+=2}
+                    else if src.byte(i)=='*' && src.byte(i+1)=='/' {depth-=1;i+=2}
+                    else {i+=1}
+                }
+                if depth!=0 {return .None}
+                continue
+            }
+        }
+        if b>=128u8 {return .None}
+        text.push(src[i..i+1]);i+=1
+    }
+    .Some(text)
+}
+
+priv fn verified_default_marker(v:heme_b2r_wire.Variant,src:str) -> bool {
+    if v.default_mark is .None {return v.default_mark_source is .None}
+    if !v.has_attrs || v.private_variant {return false}
+    let flag=v.default_mark ?? return false
+    let mark=v.default_mark_source ?? return false
+    let visible=v.vis_span ?? return false
+    if mark.start!=v.start || mark.start>=mark.end || mark.end>visible.start || mark.end>v.end || mark.end>src.len() ||
+       !valid_boundary(src,mark.start) || !valid_boundary(src,mark.end) {return false}
+    let text=compact_default_attribute(src[mark.start..mark.end].clone()) ?? return false
+    let payload=if text.starts_with("@std.Default(") {text[12..text.len()].clone()}else if text.starts_with("@Default(") {text[8..text.len()].clone()}else{return false}
+    if flag {payload=="(default)" || payload=="(default:true)" || payload=="(default,)" || payload=="(default:true,)"}
+    else {payload=="(default:false)" || payload=="(default:false,)"}
+}
+
+priv fn custom_variant_attrs(v:heme_b2r_wire.Variant) -> bool {v.has_attrs && v.default_mark is .None}
+
+priv fn derived_default_impl(mut s:State,d:heme_b2r_wire.Decl,n:str,g:GenericNominal) -> Option<str> {
+    if !has_derive(d,"Default") {return .Some("")}
+    if !nominal_pattern_order(s,d) || checked_nominal_derive(s,d,"std.Default") is .None {
+        return bad(mut s,d.start,d.end,"Default derive needs exact checked nominal and derive identities")
+    }
+    let bounds:Vec<str>=[]
+    let inits:Vec<str>=[]
+    let variant:Option<heme_b2r_wire.Variant>=if d.kind=="enum" {
+        let candidates=d.variants.filter(|v| v.default_mark==.Some(true))
+        if candidates.len()!=1 {return bad(mut s,d.start,d.end,"Default derive needs one checked enum variant choice")}
+        .Some(candidates[0].clone())
+    }else{.None}
+    let fields=if variant is .Some(v) {v.fields.clone()}else{d.fields.clone()}
+    let positional=if variant is .Some(v) {tuple_variant(v)}else{false}
+    for f in fields {
+        let value=if f.default_value is .Some(_) {
+            let ty=rust_ty(mut s,f.ty,0) ?? return .None
+            if variant is .Some(v) {enum_field_default(mut s,d,v.name,f,ty) ?? return .None}
+            else {field_default(mut s,d,f,ty) ?? return .None}
+        } else {
+            derived_field_default(mut s,f.ty,mut bounds,0) ??
+                return bad(mut s,f.start,f.end,"field requires an unsupported Blood Default implementation")
+        }
+        if positional {inits.push(value)}
+        else {inits.push("${ident(f.name) ?? return .None}: $value")}
+    }
+    let value=if variant is .Some(v) {
+        let tag=ident(v.name) ?? return .None
+        if fields.len()==0 {"Self::$tag"}
+        else if positional {"Self::$tag(${join(inits,", ")})"}
+        else {"Self::$tag { ${join(inits,", ")} }"}
+    }else{"Self { ${join(inits,", ")} }"}
+    let where_clause=if bounds.len()==0 {""}else{" where ${join(bounds,", ")}"}
+    .Some("\nimpl${g.impl_binders} ::core::default::Default for $n${g.args}$where_clause { fn default() -> Self { $value } }")
+}

@@ -59,6 +59,9 @@ pub struct Variant {
     pub private_variant: bool = false
     pub visibility: str = ""
     pub has_attrs: bool = false
+    /// Projection of the sole variant attribute when it is a Default choice.
+    pub default_mark: Option<bool> = .None
+    pub default_mark_source: Option<ByteRange> = .None
     pub start: u64 = 0
     pub end: u64 = 0
     pub vis_span: Option<ByteRange> = .None

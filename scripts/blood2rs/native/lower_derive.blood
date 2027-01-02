@@ -2,6 +2,30 @@
 /// similarly named traits (e.g. Show versus Debug, Hash versus std::hash).
 namespace heme_b2r_native
 
+/// The compiler uses the trait and nominal's short names for a derive
+/// claim but the name alone is not evidence of which impl was built.
+priv fn checked_nominal_derive(s:State,d:heme_b2r_wire.Decl,trait_name:str) -> Option<HeaderReceipt> {
+    let owner=full_name(d)
+    let item=if last_dot(owner) is .Some(off) {owner[off+1..owner.len()].clone()}else{owner.clone()}
+    let scope=if last_dot(owner) is .Some(off) {owner[0..off+1].clone()}else{""}
+    let trait_leaf=if last_dot(trait_name) is .Some(off) {trait_name[off+1..trait_name.len()].clone()}else{trait_name.clone()}
+    let marker="$scope${trait_leaf}_for_$item"
+    let key=caller_identity(d.origin_file,marker)
+    let nominal=checked_nominal_header(s.semantics,d.origin_file,owner,d.origin_start,d.origin_end) ?? return .None
+    let impl_header=s.semantics.headers.get_cloned(key) ?? return .None
+    if impl_header.kind!="impl" || impl_header.start!=nominal.start || impl_header.end>d.origin_end || impl_header.generic_count!=d.generic_count {return .None}
+    let slots=s.semantics.contract_slots.get_view(key) ?? return .None
+    let traits=slots.filter(|a| a.kind=="trait" && a.name==trait_name)
+    let targets=slots.filter(|a| a.kind==d.kind && a.name==owner)
+    if traits.len()!=1 || targets.len()!=1 || traits[0].slot==targets[0].slot {return .None}
+    let target=targets[0]
+    if target.file!=d.origin_file || target.start!=nominal.start || target.end!=nominal.end {return .None}
+    let provider=traits[0]
+    let h=s.semantics.headers.get_view(caller_identity(provider.file,provider.name)) ?? return .None
+    if h.kind!="trait" || h.start!=provider.start || h.end!=provider.end {return .None}
+    .Some(impl_header)
+}
+
 priv fn lowered_enum_fold(mut s:State,d:heme_b2r_wire.Decl,show:bool) -> Option<str> {
     let path=full_name(d)
     let display=if last_dot(path) is .Some(i) {path[i+1..path.len()].clone()}else{path.clone()}

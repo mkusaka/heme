@@ -1292,7 +1292,7 @@ priv fn register_structural_clone(mut s:State,t:str,depth:u64) -> bool {
     let i=lookup_type(s,t) ?? return false
     let d=s.source.declarations[i].clone()
     if (d.kind!="struct" && d.kind!="enum") || d.linear || d.generic_count!=0 || d.has_needs || d.has_contracts || d.extern_binding is .Some(_) || d.intrinsic_name is .Some(_) {return false}
-    if d.attrs.any(|a| a!="derive") || d.fields.any(|f| f.has_attrs) || d.variants.any(|v| v.private_variant || v.has_attrs || v.fields.any(|f| f.has_attrs)) {return false}
+    if d.attrs.any(|a| a!="derive") || d.fields.any(|f| f.has_attrs) || d.variants.any(|v| v.private_variant || custom_variant_attrs(v) || v.fields.any(|f| f.has_attrs)) {return false}
     if s.clone_nominals.contains(i) {return true}
     let _=s.clone_nominals.insert(i)
     enqueue(mut s,i)
@@ -2759,7 +2759,7 @@ priv fn expr(mut s: State, id: u64, env: Vec<Binding>, expected: str, depth: u64
                 let di=lookup_type(s,tt) ?? return .None
                 let d=s.source.declarations[di].clone()
                 if d.kind=="struct" && h.name=="" {full_name(d)}
-                else if d.kind=="enum" && h.name!="" && d.variants.any(|x| x.name==h.name && !tuple_variant(x) && !x.private_variant && !x.has_attrs) {"${full_name(d)}.${h.name}"}
+                else if d.kind=="enum" && h.name!="" && d.variants.any(|x| x.name==h.name && !tuple_variant(x) && !x.private_variant && !custom_variant_attrs(x)) {"${full_name(d)}.${h.name}"}
                 else {return bad(mut s,e.start,e.end,"implicit constructor disagrees with nominal declaration")}
             } else {cname(s,c[0]) ?? return bad(mut s,e.start,e.end,"unsupported constructor")}
             let head=if lookup_source(s,name) is .Some(_) {require(mut s,name) ?? return .None}
@@ -2777,7 +2777,7 @@ priv fn expr(mut s: State, id: u64, env: Vec<Binding>, expected: str, depth: u64
                 let d=s.source.declarations[di]
                 if d.kind=="enum" {
                     for v in d.variants {
-                        if name[off+1..name.len()]==v.name && !tuple_variant(v) && !v.private_variant && !v.has_attrs {enum_owner=.Some(di);enum_fields=v.fields.clone();break}
+                        if name[off+1..name.len()]==v.name && !tuple_variant(v) && !v.private_variant && !custom_variant_attrs(v) {enum_owner=.Some(di);enum_fields=v.fields.clone();break}
                     }
                 }
             }
@@ -3323,7 +3323,7 @@ priv fn derive_attr(mut s: State, d: heme_b2r_wire.Decl) -> Option<str> {
         if a=="Copy" || a=="std.Copy" { ds.push("Clone"); ds.push("Copy") }
         // Blood float Eq is IEEE == (non-reflexive for NaN), unlike Rust's Eq law.
         else if a=="Eq" || a=="std.Eq" { ds.push("PartialEq") }
-        else if a=="Show" || a=="std.Show" || a=="Hash" || a=="std.Hash" || a=="Ord" || a=="std.Ord" {
+        else if a=="Show" || a=="std.Show" || a=="Hash" || a=="std.Hash" || a=="Ord" || a=="std.Ord" || a=="Default" || a=="std.Default" {
             if d.kind!="struct" && d.kind!="enum" {return bad(mut s,d.start,d.end,"unsupported derive target $a")}
             // The explicit implementation is emitted with the nominal below.
         }
@@ -3381,10 +3381,11 @@ priv fn derived_impls(mut s:State,d:heme_b2r_wire.Decl,n:str,g:GenericNominal) -
     let hash=has_derive(d,"Hash")
     let show=has_derive(d,"Show")
     let order=derived_order_impl(mut s,d,n,g) ?? return .None
-    if !hash && !show {return .Some(order)}
+    let defaults=derived_default_impl(mut s,d,n,g) ?? return .None
+    if !hash && !show {return .Some("$order$defaults")}
     if d.kind=="enum" {
         let folds=lowered_enum_derives(mut s,d,n,g,hash,show) ?? return .None
-        return .Some("$folds$order")
+        return .Some("$folds$order$defaults")
     }
     if d.kind!="struct" {
         return bad(mut s,d.start,d.end,"derived Show/Hash requires a supported source display name")
@@ -3404,7 +3405,7 @@ priv fn derived_impls(mut s:State,d:heme_b2r_wire.Decl,n:str,g:GenericNominal) -
         out.push(derived_display_impl(d,n,g,body))
     }
     s.uses_rt=true
-    .Some("$out$order")
+    .Some("$out$order$defaults")
 }
 priv fn fields(mut s: State, owner:heme_b2r_wire.Decl, fs: Vec<heme_b2r_wire.Field>, public_fields: bool, variant:str="") -> Option<str> {
     let parts:Vec<str>=[]
@@ -3708,7 +3709,7 @@ priv fn emit_decl(mut s: State, d: heme_b2r_wire.Decl) -> Option<str> {
         }
         s.semantics.active_template=caller_identity(d.origin_file,full_name(d))
     }
-    if d.fields.any(|f| f.has_attrs) || d.variants.any(|v| v.private_variant || v.has_attrs || v.fields.any(|f| f.has_attrs)) {return bad(mut s,d.start,d.end,"private variant/custom field attributes require explicit lowering")}
+    if d.fields.any(|f| f.has_attrs) || d.variants.any(|v| v.private_variant || custom_variant_attrs(v) || v.fields.any(|f| f.has_attrs)) {return bad(mut s,d.start,d.end,"private variant/custom field attributes require explicit lowering")}
     let budget=projected_budget(mut s,d) ?? return .None
     if s.semantics.active_template!="" && budget.allocs is .Some(_) {return bad(mut s,d.start,d.end,"abstract provider budget requires concrete instance proof")}
     let has_overflow=d.attrs.any(|a| a=="overflow")
