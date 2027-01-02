@@ -11,5 +11,6 @@ priv fn rust_bir_failure_gap(f: compiler.BirFunction) -> Option<str> {
 priv fn rust_bir_failure_inst(mut out: str, mut work: RustBirWork, prog: blood.query.ClosedBundle, c: RustBirPlaceCtx, inst: compiler.BirInst) -> bool fails { HostRefusal } {
     // Native LLVM erases this marker; it neither changes the failure value
     // nor performs observable tracing.
-    inst.op is .TraceFail
+    if inst.op is .TraceFail { return true }
+    rust_bir_callable_inst(mut out, mut work, prog, c, inst.op)?
 }

@@ -90,6 +90,9 @@ fixture physical_values
 paired physical_values 17
 fixture failure_rows
 paired failure_rows 41
+fixture function_value
+paired function_value 31
+refusal stack_closure 'needs checked captured-environment storage'
 refusal failure_owned 'requires typed drop glue'
 fixture baked_record
 paired baked_record 32
