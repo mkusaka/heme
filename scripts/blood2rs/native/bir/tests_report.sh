@@ -132,5 +132,15 @@ BLOOD_TEST_COHORT=1 BLOOD_B2R_REPORT_SHARED_ONLY=1 REPORT_TEST_REFUSE_COHORT=1 R
 cmp "$work/shared-refusal.builds" <(printf 'cohort.bin\n')
 "$jq" -e '.picked == 3 and .refused == 3 and .executed == 0 and .cached == 0 and
     all(.choices[]; (.refusal | contains("intentional cohort refusal")))' "$work/rust-shared-refusal.json" >/dev/null
+BLOOD_TEST_COHORT=1 BLOOD_B2R_REPORT_SHARED_ONLY=1 REPORT_TEST_BUILDS="$work/one-root.builds" \
+    run_report cohort 1 rust-one-root "$bir" "$fallible"
+cmp "$work/one-root.builds" <(printf 'cohort.bin\n')
+projection rust-one-root 1 1
+diff -u "$work/native-fail.verdict.json" "$work/rust-one-root.verdict.json"
+BLOOD_TEST_COHORT=1 BLOOD_B2R_REPORT_SHARED_ONLY=1 REPORT_TEST_REFUSE_COHORT=1 REPORT_TEST_BUILDS="$work/one-root-refusal.builds" \
+    run_report cohort 2 rust-one-root-refusal "$bir" "$fallible"
+cmp "$work/one-root-refusal.builds" <(printf 'cohort.bin\n')
+"$jq" -e '.picked == 1 and .refused == 1 and .executed == 0 and .cached == 0 and
+    (.choices[0].refusal | contains("intentional cohort refusal"))' "$work/rust-one-root-refusal.json" >/dev/null
 shasum -a 256 -c "$work/source.sha256"
 echo 'Rust reports match ordinary, named-failure, cohort, and singleton-fallback observations; shared-only groups preserve build refusals; native cache unchanged'
