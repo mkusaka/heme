@@ -15,8 +15,21 @@ fixtures="$here/tests/host_unit"
 shift 4
 export BLOOD_BACKTRACE=0
 
+compare_executions() {
+    local name=$1 want=$2 ref_rc=0 rs_rc=0
+    shift 2
+    bir_step ./reference "$@" > ref.out 2> ref.err || ref_rc=$?
+    bir_step ./rust/program "$@" > rs.out 2> rs.err || rs_rc=$?
+    diff -u ref.out rs.out
+    diff -u ref.err rs.err
+    if [[ $ref_rc != "$rs_rc" || $rs_rc != "$want" ]]; then
+        echo "$name: exit status Blood $ref_rc, Rust $rs_rc, expected $want" >&2; return 1
+    fi
+    echo "$name: status $rs_rc and stdout/stderr match"
+}
+
 run_case() {
-    local name=$1 want ref_rc=0 rs_rc=0 probe=std/host_bir_probe.blood rust_files
+    local name=$1 want probe=std/host_bir_probe.blood rust_files
     local -a probe_args=()
     case $name in
         host_memory) want=26;;
@@ -34,6 +47,7 @@ run_case() {
         host_cell_io) want=39;;
         host_cell_owned) want=41;;
         host_guarded_free) want=40;;
+        host_guarded_active) want=71;;
         host_clock) want=45;;
         host_arena_owned) want=48;;
         host_arena_pre_adopt) want=49;;
@@ -90,14 +104,13 @@ run_case() {
         "$here/inventory.sh" "$bir" bir-db probe.main coverage fragment
     fi
     "$here/convert.sh" "$bir" bir-db probe.main rust
-    bir_step ./reference ${probe_args[@]+"${probe_args[@]}"} > ref.out 2> ref.err || ref_rc=$?
-    bir_step ./rust/program ${probe_args[@]+"${probe_args[@]}"} > rs.out 2> rs.err || rs_rc=$?
-    diff -u ref.out rs.out
-    diff -u ref.err rs.err
-    if [[ $ref_rc != "$rs_rc" || $rs_rc != "$want" ]]; then
-        echo "$name: exit status Blood $ref_rc, Rust $rs_rc, expected $want" >&2; return 1
+    if [[ $name == host_guarded_active ]]; then
+        unset BLOOD_RT_GUARD BLOOD_RT_GUARD_UNDERFLOW BLOOD_RT_GUARD_QUARANTINE
+        compare_executions "$name (disabled)" 72
+        BLOOD_RT_GUARD=1 BLOOD_RT_GUARD_QUARANTINE=16 compare_executions "$name (enabled)" "$want"
+    else
+        compare_executions "$name" "$want" ${probe_args[@]+"${probe_args[@]}"}
     fi
-    echo "$name: status $rs_rc and stdout/stderr match"
 }
 
 # Retain the short aliases used by the scoped host probes.
