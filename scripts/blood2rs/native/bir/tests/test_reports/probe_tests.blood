@@ -1,0 +1,31 @@
+namespace probe;
+
+@inline(never)
+fn unequal_text(left: str, right: str) needs { std.test.Asserts } {
+    assert left == right
+}
+
+test "unsigned and signed comparison success" {
+    assert std.u64.black_box(42u64) == 42u64
+    assert std.i64.black_box(-7i64) < 8i64
+}
+
+test "failed comparison reports the actual signed operands" {
+    assert std.i64.black_box(-7i64) == std.i64.black_box(8i64)
+}
+
+test "failed Boolean condition keeps its source location" {
+    assert std.bool.black_box(false)
+}
+
+test "failed floating comparison preserves signed zero" {
+    assert std.f64.black_box(-0.0) < std.f64.black_box(0.0)
+}
+
+test "failed borrowed-text comparison preserves diagnostic byte escapes" {
+    unequal_text("a\\b\t\n\"left", "right")
+}
+
+test "skip does not become an ordinary assertion failure" {
+    std.test.skip("intentional diagnostic fixture")
+}

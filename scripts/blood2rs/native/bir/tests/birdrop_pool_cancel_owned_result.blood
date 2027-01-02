@@ -1,0 +1,36 @@
+namespace probe;
+
+struct MessageError { text: str }
+
+@inline(never)
+fn message(code: u32, bad: bool) -> std.Box<str> fails { MessageError } {
+    let prefix = std.text.from_scalar(code)
+    let text = std.text.concat(prefix, "abcdefghijklmnopqrstuvwxyz0123456789")
+    if bad { fail MessageError { text: move text } }
+    std.Box.new(move text)
+}
+
+@inline(never)
+fn check(code: u32, fail_cancelled: bool) -> bool needs { std.tasks.Tasks } {
+    scope(max_concurrency = 2) {
+        let keep = fork { message(code, false)? }
+        let discard = fork { message(code + 1u32, fail_cancelled)? }
+        let result = std.tasks.Task.join(move keep)
+        std.tasks.Task.cancel(move discard)
+        match result {
+            .Ok { value } => {
+                let text = std.Box.into_inner(move value)
+                text.byte(0u64).to_u32() == code && text.byte(36u64) == 57u8
+            }
+            .Err { .. } => false,
+        }
+    }
+}
+
+pub fn main() -> u8 {
+    let code = (65u32).black_box()
+    let okay = provide { std.tasks.PoolTasks } {
+        check(code, false) && check(code + 2u32, true)
+    }
+    if okay { 106u8 } else { 1u8 }
+}

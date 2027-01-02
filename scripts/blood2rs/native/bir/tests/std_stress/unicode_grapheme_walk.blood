@@ -1,0 +1,17 @@
+namespace probe;
+
+pub fn main() -> u8 {
+    let text = std.text.concat("á🇯🇵", "👩‍🚀\r\nz")
+    let offsets: [u64;6] = [0u64, 3u64, 11u64, 22u64, 24u64, 25u64]
+    if text.len() != 25u64 || std.text.grapheme_count(text) != 5u64 { return 1u8 }
+    let at = 0u64
+    for i in 1u64..6u64 {
+        at = std.text.next_grapheme(text, at)
+        if at != offsets[i] { return 2u8 }
+    }
+    for i in 0u64..5u64 {
+        at = std.text.prev_grapheme(text, at)
+        if at != offsets[4u64 - i] { return 3u8 }
+    }
+    if std.text.grapheme_count("") == 0u64 { 53u8 } else { 4u8 }
+}
