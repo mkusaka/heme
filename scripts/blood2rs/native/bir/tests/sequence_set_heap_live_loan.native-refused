@@ -1,0 +1,2 @@
+rejected live_view: cannot mutate or move `items` while view `saved` borrows it
+at src/probe.blood:13:5

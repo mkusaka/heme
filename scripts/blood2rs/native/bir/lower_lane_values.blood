@@ -28,7 +28,11 @@ priv fn rust_bir_lane_value_op(mut data: RustBirLayouts, u: RustBirUnit, f: comp
     let mask_sc: compiler.BirScalar = if n <= 32 { .U32 } else { .U64 }
     if kind is .Movemask | .ReduceAdd {
         let code = if kind is .Movemask && p.mask && n <= 64 && t0 == v && compiler.node_has_scalar(m.types[result_ty.to_u64()], mask_sc) {
-            "{ $slots let mut bits = 0u64; for i in 0..${n}usize { bits |= ($read as u64) << i; } bits as B2T$result_ty }"
+            if rust_bir_lane_movemask(mut data, v, p, site)? is .Some(pack) {
+                "{ $slots $pack as B2T$result_ty }"
+            } else {
+                "{ $slots let mut bits = 0u64; for i in 0..${n}usize { bits |= ($read as u64) << i; } bits as B2T$result_ty }"
+            }
         } else if kind is .ReduceAdd && !p.mask && n > 0 && t0 == v && rust_bir_lane_matches(p, m.types[result_ty.to_u64()]) {
             let op: compiler.BirBinOp = if compiler.is_float(p.lane) { .FloatAdd } else { .IntAddWrap }
             let add = rust_bir_numeric_binary(u, origin, op, "acc", read, .Scalar { scalar: p.lane })?

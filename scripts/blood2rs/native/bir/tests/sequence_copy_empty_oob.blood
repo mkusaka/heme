@@ -1,0 +1,16 @@
+namespace probe;
+
+@inline(never)
+fn copy_from(mut dst: buf<u16>, src: [u16], at: u64, from: u64, count: u64) {
+    std.buf.copy_from_slice(mut dst, at, src, from, count)
+}
+
+pub fn main() -> u8 {
+    let dst = std.buf.new<u16>()
+    let src: [u16; 1] = [0x1234u16]
+    // An empty copy at the end is valid. A start beyond the end still traps.
+    std.buf.copy_from_slice(mut dst, 0, src[0..1], (1u64).black_box(), (0u64).black_box())
+    if dst.len() != 0 { return 2 }
+    copy_from(mut dst, src[0..1], 0, (2u64).black_box(), (0u64).black_box())
+    1
+}
