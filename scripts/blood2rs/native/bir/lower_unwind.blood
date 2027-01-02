@@ -2,6 +2,18 @@
 /// the converted runtime. `tls` is the host lowerer's typed TLS base expression.
 namespace blood.drive;
 
+/// The same compiler-sized native slot used by `RtCellAddr` for TLS.
+priv fn rust_bir_unwind_tls() -> str {
+    let slot = compiler.rt_singleton(compiler.RtSingleton.Tls)
+    "rt::P::<()>::from_address(rt::memory::cells::thread_address::<${slot.bytes}, ${slot.align}>())"
+}
+
+priv fn rust_bir_unwind_program_inst(mut out: str, mode: compiler.RtMode, c: RustBirPlaceCtx, op: compiler.BirOp) -> bool fails { HostRefusal } {
+    if !(op is .UnwindBegin | .UnwindEnd | .InterruptTake) { return false }
+    if !(mode is .Program) { fail HostRefusal { text: "${c.site}: unwind operation requires the shared program TLS layout" } }
+    rust_bir_unwind_inst(mut out, op, rust_bir_unwind_tls(), c.f.signal_safe)
+}
+
 priv fn rust_bir_unwind_inst(mut out: str, op: compiler.BirOp, tls: str, signal_safe: bool) -> bool {
     match op {
         .UnwindBegin { dst } => {

@@ -150,6 +150,10 @@ priv fn rust_bir_thin_depth(types: Vec<compiler.BirTypeNode>, ty: u32, site: str
 /// All operands start as an address of their checked type. To pass a thin view, the
 /// address can itself be the view; to pass a referent by value, load through its views.
 priv fn rust_bir_arg(ctx: RustBirPlaceCtx, a: compiler.BirCallArg, formal_types: Vec<compiler.BirTypeNode>, formal: compiler.BirParam) -> str fails { HostRefusal } {
+    rust_bir_arg_sig(ctx, a, formal_types, formal.ty, formal.convention)?
+}
+
+priv fn rust_bir_arg_sig(ctx: RustBirPlaceCtx, a: compiler.BirCallArg, formal_types: Vec<compiler.BirTypeNode>, formal_ty: u32, formal_convention: compiler.ParamConvention) -> str fails { HostRefusal } {
     let site = ctx.site
     let types = ctx.types
     let (ptr, ty, convention) = match a {
@@ -161,8 +165,8 @@ priv fn rust_bir_arg(ctx: RustBirPlaceCtx, a: compiler.BirCallArg, formal_types:
             (ptr, ty, convention)
         }
     }
-    if convention != formal.convention { fail HostRefusal { text: "$site: contradictory linked call parameter convention" } }
-    let formal_node = formal_types[formal.ty.to_u64()]
+    if convention != formal_convention { fail HostRefusal { text: "$site: contradictory linked call parameter convention" } }
+    let formal_node = formal_types[formal_ty.to_u64()]
     let indirect = rust_bir_indirect(formal_node, convention)
     if !(convention is .Read) { return if indirect { ptr } else { "$ptr.read()" } }
     let actual_node = types[ty.to_u64()]
@@ -173,7 +177,7 @@ priv fn rust_bir_arg(ctx: RustBirPlaceCtx, a: compiler.BirCallArg, formal_types:
         return "rt::Slot::with(rt::Str::from_view($ptr.read(), ${std.rt.STR_CAP_BORROWED}u64)).ptr()"
     }
     let have = rust_bir_thin_depth(types, ty, site)?
-    let want = rust_bir_thin_depth(formal_types, formal.ty, site)?
+    let want = rust_bir_thin_depth(formal_types, formal_ty, site)?
     let depth = have + (if indirect { 0u64 } else { 1u64 })
     if want > depth { fail HostRefusal { text: "$site: read argument cannot reach the linked parameter's view depth" } }
     for step in want..depth {

@@ -92,6 +92,16 @@ fixture aggregate
 paired aggregate 3
 fixture physical_values
 paired physical_values 17
+fixture failure_rows
+paired failure_rows 41
+fixture function_value
+paired function_value 31
+fixture indirect_conventions
+paired indirect_conventions 27
+fixture unwind_defer
+paired unwind_defer 9
+refusal stack_closure 'needs checked captured-environment storage'
+refusal failure_owned 'requires typed drop glue'
 fixture baked_record
 paired baked_record 32
 "$here/layouts.sh" "$bir" "$PWD/bir-db" '' layouts > layouts.log 2>&1 || { tail -80 layouts.log; exit 1; }
