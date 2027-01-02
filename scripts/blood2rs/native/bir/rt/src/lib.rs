@@ -23,6 +23,8 @@ pub mod process;
 #[cfg(unix)]
 pub mod recursive_cell;
 pub mod recursive_drop;
+#[cfg(unix)]
+pub mod test_check;
 pub mod thread;
 pub mod unwind;
 pub mod volatile;
