@@ -1,0 +1,8 @@
+Package {
+    name: "probe"
+    entry: "probe.main"
+    ffi: Ffi {
+        symbols: ["native_blood_tag", "native_tag", "native_first", "native_set", "native_set_opt", "native_read_word"]
+        common: Link { c_sources: ["native/words.c"], c_flags: ["-std=c17"] }
+    }
+}

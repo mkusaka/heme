@@ -1,0 +1,16 @@
+namespace probe;
+
+enum Tree { Nil, Branch { head: u8, left: Tree, right: Tree } }
+
+@inline(never)
+fn branch(head: u8, move left: Tree, move right: Tree) -> Tree { .Branch { head, left, right } }
+
+pub fn main() -> u8 {
+    let left: Tree = .Nil
+    let right: Tree = .Nil
+    let tree = branch(7u8, move left, move right)
+    match tree {
+        .Nil => 0u8,
+        .Branch { head, left: _, right: _ } => head,
+    }
+}

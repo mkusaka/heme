@@ -1,0 +1,8 @@
+namespace probe;
+
+pub fn main() -> u8 {
+    provide { Arena } {
+        let words = std.slice.new<u64>(4u64, 37u64)
+        words[3].to_u8()
+    }
+}

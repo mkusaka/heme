@@ -1,0 +1,17 @@
+namespace probe;
+
+@c_fn("native_blood_handle")
+priv fn required(p: std.ffi.Ptr<u64>, zero: u8) -> std.ffi.Ptr<u64> {
+    if zero == 0u8 { p } else { std.ffi.Ptr.null<u64>() }
+}
+
+@c_fn("native_blood_optional_handle")
+priv fn optional(p: Option<std.ffi.Ptr<u64>>, zero: u8) -> Option<std.ffi.Ptr<u64>> {
+    if zero == 0u8 { p } else { .Some(std.ffi.Ptr.null<u64>()) }
+}
+
+shareable extern service Native {
+    fn roundtrip() -> u8 = "native_handle_roundtrip";
+}
+
+pub fn main() -> u8 { provide { Native } { Native.roundtrip() } }

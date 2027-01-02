@@ -14,14 +14,14 @@ priv fn rust_bir_value_gap(work: RustBirWork, id: blood.link.UnitId, f: compiler
 
 priv fn rust_bir_values_inst(mut out: str, mut work: RustBirWork, prog: blood.query.ClosedBundle, c: RustBirPlaceCtx, inst: compiler.BirInst) -> bool fails { HostRefusal } {
     if rust_bir_lanes_inst(mut out, mut work, c, inst)? { return true }
+    if rust_bir_enum_tag_inst(mut out, mut work, c, inst.op)? { return true }
     if rust_bir_aggregate_inst(mut out, mut work, c.u, c.f, inst.op, c.site)? { return true }
     if rust_bir_scalar_inst(c.types, c.f, c.u, inst, c.site)? is .Some((dst, code)) {
         out.push("            r$dst.ptr().write($code);\n")
         return true
     }
     if inst.op is .LoadConstDef { dst, def_hash } {
-        let lu = prog.units[c.u.row].unit
-        let code = rust_bir_load_const(mut work, prog, c.u, lu, c.f.reg_types[dst.to_u64()], def_hash, c.site)?
+        let code = rust_bir_load_const(mut work, prog, c, dst, def_hash)?
         out.push("            r$dst.ptr().write($code);\n")
         return true
     }

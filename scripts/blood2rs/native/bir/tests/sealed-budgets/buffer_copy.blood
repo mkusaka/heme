@@ -1,0 +1,34 @@
+namespace std.rt;
+
+@inline(never)
+@budget(max_buffer_copies: 1)
+fn bir_copy_word(source: u64) -> (u64, u64, u64) {
+    // Native charge-only site token, with no source note to dereference.
+    buf_copy_val_aligned(source, 1u64, 1u64, 8u64, 8u64, 1u64)
+}
+
+@inline(never)
+@budget(max_buffer_copies: 0)
+fn bir_refuse_copy(source: u64) -> (u64, u64, u64) {
+    buf_copy_val_aligned(source, 1u64, 1u64, 8u64, 8u64, 1u64)
+}
+
+fn bir_test_copy(exhaust: bool) -> u8 {
+    let source = rt_alloc_host(8u64)
+    if source == 0u64 { return 1u8 }
+    defer { rt_free_host(source) }
+    rt_store_u64(source, 0u64, std.u64.black_box(0xf001_1213_aabb_cdd5u64))
+    let before = std.perf.buffer_copies()
+    let (copy, len, cap) = if exhaust { bir_refuse_copy(source) } else { bir_copy_word(source) }
+    // This fixture copies an ordinary buffer block, not an arena/Box sentinel.
+    if cap == 0u64 || cap >= BUF_CAP_LIMIT { return 4u8 }
+    defer { buf_free_bytes(copy, cap * 8u64 + BUF_GUARD_BYTES) }
+    if len != 1u64 || std.perf.buffer_copies() - before != 1u64 { return 2u8 }
+    if rt_load_u64(copy, 0u64) != 0xf001_1213_aabb_cdd5u64 { return 3u8 }
+    if exhaust { 5u8 } else { 67u8 }
+}
+
+namespace std.host_probe;
+
+pub fn copy_once() -> u8 { std.rt.bir_test_copy(false) }
+pub fn exhaust_copy() -> u8 { std.rt.bir_test_copy(true) }

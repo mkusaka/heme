@@ -1,0 +1,9 @@
+namespace probe;
+
+@repr(C, union)
+priv struct Overlay { word: u64, narrow: u8 }
+
+pub fn main() -> u8 {
+    let value = Overlay { word: 9u64, narrow: 2u8 }
+    value.narrow
+}

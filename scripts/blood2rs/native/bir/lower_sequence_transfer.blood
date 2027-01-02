@@ -2,35 +2,42 @@
 /// counted position matters; different instructions may share one source origin.
 namespace blood.drive;
 
-priv fn rust_bir_sequence_ownership(c: RustBirPlaceCtx, at: compiler.InstPosition) -> compiler.InstOwnership fails { HostRefusal } {
-    let own = c.f.counted ?? fail HostRefusal { text: "${c.site}: missing solved sequence ownership" }
+priv fn rust_bir_sequence_last_use(c: RustBirPlaceCtx, own: compiler.FnOwnership, at: compiler.InstPosition, reg: u32) -> bool fails { HostRefusal } {
+    if own.regs.len() != c.f.reg_types.len() || own.blocks.len() != c.f.blocks.len() {
+        fail HostRefusal { text: "${c.site}: contradictory sequence frame ownership rows" }
+    }
     let block = for i in 0..c.f.blocks.len() { if c.f.blocks[i].id == at.block { break Option<u64>.Some(i) } } else { Option<u64>.None }
     let b = block ?? fail HostRefusal { text: "${c.site}: sequence instruction has no checked block" }
     if b >= own.blocks.len() || at.index >= own.blocks[b].insts.len() || own.blocks[b].insts.len() != c.f.blocks[b].insts.len() {
         fail HostRefusal { text: "${c.site}: missing or contradictory sequence ownership instruction row" }
     }
-    own.blocks[b].insts[at.index].clone()
+    own.blocks[b].insts[at.index].single_use_dead.contains(reg)
 }
 
-priv fn rust_bir_str_push(mut work: RustBirWork, prog: blood.query.ClosedBundle, c: RustBirPlaceCtx, place: compiler.BirPlace, src: u32, at: compiler.InstPosition) -> str fails { HostRefusal } {
-    let (ptr, ty) = rust_bir_place(c, place)?
+priv fn rust_bir_str_push(mut work: RustBirWork, prog: blood.query.ClosedBundle, c: RustBirPlaceCtx, place: compiler.BirPlace, src: u32, at: Option<compiler.InstPosition>) -> str fails { HostRefusal } {
+    let (ptr, ty) = rust_bir_mut_place(mut work, prog, c, place)?
     if !(c.types[ty.to_u64()] is .Str) { fail HostRefusal { text: "${c.site}: checked BIR string append needs a writable string header" } }
-    let (push, row, ret) = rust_bir_sequence_helper(prog, mut work, "std.rt.str_push_bytes", 4, .None, c.site)?
-    if !(prog.units[row].unit.unit.types[ret.to_u64()] is .Str) { fail HostRefusal { text: "${c.site}: contradictory string append runtime result" } }
+    let push = rust_bir_text_product(mut work, prog, c, "std.rt.str_push_bytes", [.Word, .Word, .Word, .Word])?
     let parts = rust_bir_text_reg(c, src)?
     let site = rust_bir_sequence_runtime_site(mut work, prog, c)?
-    let append = "let bytes = $parts; if bytes.len != 0 { home.write($push(home.expose_address(), bytes.data.expose_address(), bytes.len, $site)); }"
+    // LLVM keeps the heap fast path in the caller and uses memmove even if the
+    // source could alias. The slow helper receives a copy of the destination so
+    // an inline source view still points at the original bytes during the call.
+    let append = "let bytes = $parts; if bytes.len != 0 { let dest = home.read(); if (dest.cap as i64) > 0 && !dest.data.as_raw().is_null() && dest.len_word <= dest.cap && bytes.len <= dest.cap - dest.len_word { rt::memory::move_bytes(dest.data.expose_address(), dest.len_word, bytes.data.expose_address(), 0, bytes.len); home.set_len(dest.len_word + bytes.len); } else { let saved = rt::Slot::with(dest); home.write($push(saved.ptr().expose_address(), bytes.data.expose_address(), bytes.len, $site)); } }"
     let sty = c.f.reg_types[src.to_u64()]
-    let own = c.f.counted ?? fail HostRefusal { text: "${c.site}: missing solved string append ownership" }
-    let info = rust_bir_sequence_ownership(c, at)?
-    if !(c.types[sty.to_u64()] is .Str && !own.regs[src.to_u64()].borrowed && info.single_use_dead.contains(src)) || rust_bir_static_header(c.f, src) {
-        return "{ let home = $ptr; $append }"
-    }
+    let simple = "{ let home = $ptr; $append }"
+    if !(c.types[sty.to_u64()] is .Str) || rust_bir_static_header(c.f, src) { return simple }
+    let .Some(own) = c.f.counted else { fail HostRefusal { text: "${c.site}: missing solved string append ownership" } }
+    if src.to_u64() >= own.regs.len() { fail HostRefusal { text: "${c.site}: missing string append ownership row" } }
+    // The native last-use path cannot take a view, literal, or borrowed handle.
+    if own.regs[src.to_u64()].borrowed { return simple }
+    let position = at ?? fail HostRefusal { text: "${c.site}: owning BIR StrPush requires its counted instruction position" }
+    if !rust_bir_sequence_last_use(c, own, position, src)? { return simple }
     let drop = rust_bir_drop_header(prog, mut work, c, sty, "r$src.ptr()", c.site)?
     let moved = rust_bir_clear_header_reg(c, own, src)
     let empty_tag = compiler.SSO_TAG_BASE << compiler.SSO_TAG_SHIFT
     let ceil = std.rt.SSO_CEIL
-    "{ let home = $ptr; let dest = home.read(); let value = ${rust_bir_reg(src)}; if ((dest.len_word | dest.cap) == 0 || dest.cap == ${empty_tag}u64) && ((value.cap as i64) < (${ceil}u64 as i64) || (value.cap as i64) >= 0) { home.write(value); } else { $append $drop } $moved }"
+    "{ let home = $ptr; let dest = home.read(); let value = ${rust_bir_reg(src)}; if ((dest.len_word | dest.cap) == 0 || dest.cap == ${empty_tag}u64) && ((value.cap as i64) < (${ceil}u64 as i64) || (value.cap as i64) >= 0) { home.write(value); } else { $append if (value.cap as i64) > 0 { $drop } } $moved }"
 }
 
 priv fn rust_bir_buf_into_str(mut work: RustBirWork, prog: blood.query.ClosedBundle, c: RustBirPlaceCtx, src: u32, len: u32, bounds: compiler.Bounds, at: compiler.InstPosition) -> str fails { HostRefusal } {
@@ -38,13 +45,13 @@ priv fn rust_bir_buf_into_str(mut work: RustBirWork, prog: blood.query.ClosedBun
     if !(c.types[ty.to_u64()] is .Buf { elem } && c.types[elem.to_u64()] is .Scalar { scalar: .U8 }) {
         fail HostRefusal { text: "${c.site}: BIR BufIntoStr needs a checked owned byte buffer header" }
     }
-    let own = c.f.counted ?? fail HostRefusal { text: "${c.site}: missing solved BufIntoStr ownership" }
-    let info = rust_bir_sequence_ownership(c, at)?
+    let .Some(own) = c.f.counted else { fail HostRefusal { text: "${c.site}: missing solved BufIntoStr ownership" } }
+    let last = rust_bir_sequence_last_use(c, own, at, src)?
     let trap = rust_bir_trap(c.u, c.origin, .BoundsCheck)
     let guard = if bounds is .Proved { "" } else { "if len > header.len { $trap; }" }
     let start = "let header = ${rust_bir_reg(src)}; let len = ${rust_bir_reg(len)}; $guard"
     let view = "rt::Str { data: header.data, len_word: len, cap: header.cap }"
-    if !own.regs[src.to_u64()].borrowed && info.single_use_dead.contains(src) {
+    if last && !own.regs[src.to_u64()].borrowed {
         let drop = rust_bir_drop_header(prog, mut work, c, ty, "r$src.ptr()", c.site)?
         let moved = rust_bir_clear_header_reg(c, own, src)
         return "{ $start let result = if len == 0 { $drop rt::Str::empty() } else { $view }; $moved result }"

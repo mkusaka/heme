@@ -1,0 +1,18 @@
+namespace probe;
+
+enum List { Nil, Link { value: u8, payload: [u64; 4], tail: List } }
+
+@inline(never)
+fn prepend(value: u8, move tail: List) -> List {
+    .Link { value, payload: [1u64, 2u64, 3u64, 4u64], tail }
+}
+
+pub fn main() -> u8 {
+    let empty: List = .Nil
+    let first = prepend(9u8, move empty)
+    let second = prepend(27u8, move first)
+    match second {
+        .Nil => 1u8,
+        .Link { value, payload: _, tail: _ } => value,
+    }
+}

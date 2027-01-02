@@ -28,6 +28,13 @@ impl<T: Copy> Slot<T> {
         P(self.storage.get().cast())
     }
 
+    /// Read a checked initialized register without changing its presence flag.
+    // Preserve the direct pointer-read path even in an unoptimized generated build.
+    #[inline(always)]
+    pub fn read(&self) -> T {
+        self.ptr().read()
+    }
+
     pub fn write(&self, value: T) {
         self.ptr().write(value);
         self.set_present(true);
@@ -80,6 +87,16 @@ impl<T> P<T> {
     pub fn element(self, index: usize) -> Self {
         P(self.0.wrapping_add(index))
     }
+
+    /// Clear a moved-out cell without constructing or reading a Rust value.
+    pub fn clear_bytes(self) {
+        let len = core::mem::size_of::<T>();
+        if len != 0 {
+            // SAFETY: checked BIR has just moved out of this writable cell. Its
+            // physical layout is T's, and the vacant bytes are not read as a value.
+            unsafe { self.0.cast::<u8>().write_bytes(0, len) };
+        }
+    }
 }
 
 impl<T: Copy> P<T> {
@@ -126,6 +143,13 @@ mod tests {
     use super::{P, Slot};
 
     #[test]
+    fn clearing_cell_bytes_covers_only_the_typed_extent() {
+        let slot = Slot::with([1u64, 2, 3, 4]);
+        slot.ptr().project::<[u64; 2]>(8).clear_bytes();
+        assert_eq!(slot.ptr().read(), [1, 0, 0, 4]);
+    }
+
+    #[test]
     fn an_ownership_hole_is_not_read_as_an_initialized_slot() {
         let slot = Slot::<u64>::uninit();
         let p = slot.ptr();
@@ -137,6 +161,17 @@ mod tests {
         assert!(!slot.is_present());
         slot.write(9);
         assert_eq!(p.read(), 9);
+    }
+
+    #[test]
+    fn register_reads_leave_ownership_presence_unchanged() {
+        let slot = Slot::<[u64; 2]>::uninit();
+        slot.ptr().write([3, 7]);
+        assert_eq!(slot.read(), [3, 7]);
+        assert!(!slot.is_present());
+        slot.set_present(true);
+        assert_eq!(slot.read(), [3, 7]);
+        assert!(slot.is_present());
     }
 
     #[test]

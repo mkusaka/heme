@@ -1,0 +1,12 @@
+namespace probe;
+
+@inline(never)
+fn apply(f: |u64| -> u8) -> u8 {
+    f(1u64) + f(2u64)
+}
+
+pub fn main() -> u8 {
+    let values: [u8; 3] = [std.u8.black_box(4u8), 10u8, 28u8]
+    let lanes = std.simd.u8x16.splat(std.u8.black_box(7u8))
+    apply { i => values[i] + lanes.lane(i) }
+}

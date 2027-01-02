@@ -16,12 +16,7 @@ priv fn rust_bir_baked_buf_field(data: RustBirLayouts, ty: u32, field: u64, site
     }
 }
 
-priv fn rust_bir_baked_buf_get(mut work: RustBirWork, prog: blood.query.ClosedBundle, c: RustBirPlaceCtx, dst: u32, def: u32, fields: Vec<u64>, index: u32, bounds: compiler.Bounds) -> str fails { HostRefusal } {
-    let len = rust_bir_const_buf_len(prog, work, c.u, def, fields, c.site)?
-    let h = prog.units[c.u.row].unit.refs[def.to_u64()] ?? fail HostRefusal { text: "${c.site}: unresolved baked BIR buffer reference" }
-    let row = work.index.consts.get_cloned(h) ?? fail HostRefusal { text: "${c.site}: missing baked BIR buffer row" }
-    let dst_ty = c.f.reg_types[dst.to_u64()]
-    let data = work.physical ?? fail HostRefusal { text: "${c.site}: missing baked BIR buffer layout" }
+priv fn rust_bir_baked_buf_projection(data: RustBirLayouts, c: RustBirPlaceCtx, row: u64, fields: Vec<u64>, dst_ty: u32) -> (u32, u64) fails { HostRefusal } {
     let ty = data.consts[row]
     let off = 0u64
     for i in fields {
@@ -34,6 +29,18 @@ priv fn rust_bir_baked_buf_get(mut work: RustBirWork, prog: blood.query.ClosedBu
     }
     let .Buf { elem } = data.tables.module.types[ty.to_u64()] else { fail HostRefusal { text: "${c.site}: baked BIR projection is not a buffer" } }
     if elem != rust_bir_global_type(data, c.u.row, dst_ty) { fail HostRefusal { text: "${c.site}: baked BIR buffer element does not match destination" } }
+    (ty, off)
+}
+
+priv fn rust_bir_baked_buf_get(mut work: RustBirWork, prog: blood.query.ClosedBundle, c: RustBirPlaceCtx, dst: u32, def: u32, fields: Vec<u64>, index: u32, bounds: compiler.Bounds) -> str fails { HostRefusal } {
+    let len = rust_bir_const_buf_len(prog, work, c.u, def, fields, c.site)?
+    let h = prog.units[c.u.row].unit.refs[def.to_u64()] ?? fail HostRefusal { text: "${c.site}: unresolved baked BIR buffer reference" }
+    let row = work.index.consts.get_cloned(h) ?? fail HostRefusal { text: "${c.site}: missing baked BIR buffer row" }
+    let dst_ty = c.f.reg_types[dst.to_u64()]
+    let data = std.mem.take(mut work.physical) ?? fail HostRefusal { text: "${c.site}: missing baked BIR buffer layout" }
+    let projection: Result<(u32, u64), HostRefusal> = try { rust_bir_baked_buf_projection(data, c, row, fields, dst_ty)? }
+    work.physical = .Some(move data)
+    let (ty, off) = match move projection { .Ok(path) => path, .Err(why) => fail why }
     let baked = match work.baked.get_cloned(row) {
         .Some(known) => move known
         .None => {
@@ -44,7 +51,7 @@ priv fn rust_bir_baked_buf_get(mut work: RustBirWork, prog: blood.query.ClosedBu
         }
     }
     let guard = if bounds is .Proved { "" } else { rust_bir_index_guard(rust_bir_bounds_message(c), "idx", "${len}u64") }
-    let load = "base.project::<B2T$ty>($off).read().data.element(idx as usize).read()"
+    let load = rust_bir_read_address("base.project::<B2T$ty>($off).read().data.element(idx as usize)", c.types[dst_ty.to_u64()])
     let retain = rust_bir_sequence_element_glue(mut work, prog, c, dst_ty, "temp.ptr()", .Retain)?
     let value = if retain.len() == 0 { load.clone() } else { "let temp = rt::Slot::with($load); $retain temp.ptr().read()" }
     "{ let idx = ${rust_bir_reg(index)}; $guard let base = rt::P::from_raw((&raw const ${baked.name}).cast_mut()); $value }"

@@ -1,0 +1,35 @@
+/// Use the native startup scan for both process arguments and arena state.
+namespace blood.drive;
+
+/// Install argument access only when the checked native entry will initialize it.
+priv fn rust_bir_enable_native_entry(mut work: RustBirWork, prog: blood.query.ClosedBundle, site: str) fails { HostRefusal } {
+    if !(prog.entry_abi is .Program && prog.rt_mode is .Program) {
+        fail HostRefusal { text: "$site: native Rust startup requires the closed program ABI and runtime" }
+    }
+    if compiler.target_is_windows(work.index.target) || compiler.target_is_wasm(work.index.target) {
+        fail HostRefusal { text: "$site: native Rust program startup needs the POSIX C entry ABI" }
+    }
+    let plan = try { blood.emit.rust_bir_native_startup(prog)? } catch {
+        blood.emit.EmitFault.BodyGap { item, reason } => fail HostRefusal { text: "$site: native startup plan ($item): $reason" }
+        blood.emit.EmitFault.Unsupported { item, gap } => fail HostRefusal { text: "$site: native startup plan ($item): ${blood.feature_name(gap.feature)}" }
+        _ => fail HostRefusal { text: "$site: cannot construct the checked native startup plan" }
+    }
+    work.startup = .Some(plan)
+}
+
+/// Plan the executable wrapper and all its linked roots before draining any work.
+priv fn rust_bir_plan_checked_entry(mut work: RustBirWork, prog: blood.query.ClosedBundle, u: RustBirUnit, ret: str, site: str) -> RustBirEntryPlan fails { HostRefusal } {
+    let .Some(start) = work.startup else {
+        let call = "${rust_bir_name(u.row, u.label)}(${rust_bir_host_caller(work, u.row)})"
+        return rust_bir_entry_plan(mut work, prog, call, ret, site)?
+    }
+    let attributes = ""
+    rust_bir_native_entry_preamble(mut attributes)
+    let wrapper = ""
+    let f = rust_bir_read_target_fn(prog.units[u.row].unit, prog.target, site)?
+    let setup = rust_bir_program_host_setup(start, u)
+    let arena_tail = rust_bir_program_arena_tail(mut work, prog, start, site)?
+    let plan = rust_bir_prepare_entry_with_host(mut work, prog, u, f, ret, setup, arena_tail)?
+    rust_bir_emit_program_entry(mut wrapper, plan.body, plan.setup)
+    RustBirEntryPlan { attributes: move attributes, wrapper: move wrapper }
+}

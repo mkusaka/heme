@@ -1,0 +1,15 @@
+namespace probe;
+
+@inline(never)
+fn append(mut text: str, suffix: view str, start: u64, end: u64) {
+    std.text.push(mut text, suffix[start..end])
+}
+
+pub fn main() -> u8 {
+    let text = "head:"
+    append(mut text, "λ🙂z", 6, 6)
+    if text != "head:" { return 1 }
+    append(mut text, "λ🙂z", 2, 6)
+    if text != "head:🙂" { return 2 }
+    text.len().to_u8()
+}

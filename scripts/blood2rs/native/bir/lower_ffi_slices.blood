@@ -1,7 +1,7 @@
 /// C slice arguments lend checked storage, with a length only for the counted ABI form.
 namespace blood.drive;
 
-priv fn rust_bir_c_slice_parts(mut data: RustBirLayouts, ctx: RustBirPlaceCtx, target: compiler.LlvmTarget, arg: compiler.BirCallArg, writable: bool) -> str fails { HostRefusal } {
+priv fn rust_bir_c_slice_parts(mut data: RustBirLayouts, ctx: RustBirPlaceCtx, target: compiler.LlvmTarget, arg: compiler.BirCallArg, writable: bool, i: u64) -> (str, str) fails { HostRefusal } {
     let site = ctx.site
     let .ByPlace { place, convention } = arg else { fail HostRefusal { text: "$site: C slice requires a checked place" } }
     if (writable && !(convention is .Inout)) || (!writable && !(convention is .Read)) {
@@ -15,26 +15,26 @@ priv fn rust_bir_c_slice_parts(mut data: RustBirLayouts, ctx: RustBirPlaceCtx, t
     let gt = rust_bir_global_type(data, ctx.u.row, ty)
     try { compiler.check_c_layout_target_int(m, target, gt)? } catch { e => fail HostRefusal { text: "$site: ${e.reason}" } }
     if compiler.c_slice_elem(m, gt) is .Some(elem) {
-        // A writable foreign slice is not necessarily bit-valid after the call. Until
-        // tag checking and union-origin tracking exist, require neither fixup.
-        if writable && (compiler.has_foreign_tags(m, mut data.memo, elem, 0) || compiler.ty_contains_union(m, data.memo, elem, 0) || compiler.ty_may_have_padding(m, mut data.memo, elem, 0)) {
-            fail HostRefusal { text: "$site: writable C slice element requires post-call tag validation or union freeze" }
+        if writable && (compiler.ty_contains_union(m, data.memo, elem, 0) || compiler.ty_may_have_padding(m, mut data.memo, elem, 0)) {
+            fail HostRefusal { text: "$site: writable C slice element may require union freeze" }
         }
-        return "$ptr.read()"
+        let check = if writable { rust_bir_c_slice_tags(mut data, elem, i, rust_bir_trap(ctx.u, ctx.origin, .AssertionFailed), site)? } else { "" }
+        return ("$ptr.read()", check)
     }
     if writable { fail HostRefusal { text: "$site: writable C slice requires a mutable slice header" } }
-    rust_bir_text_parts(ptr, ctx.types, ty, site)?
+    (rust_bir_text_parts(ptr, ctx.types, ty, site)?, "")
 }
 
-priv fn rust_bir_c_slice_param(mut setup: str, mut decl: str, mut values: str, mut work: RustBirWork, ctx: RustBirPlaceCtx, target: compiler.LlvmTarget, cp: compiler.CParam, arg: compiler.BirCallArg, i: u64, fixed: bool) -> bool fails { HostRefusal } {
+priv fn rust_bir_c_slice_param(mut setup: str, mut decl: str, mut values: str, mut restores: str, mut work: RustBirWork, ctx: RustBirPlaceCtx, target: compiler.LlvmTarget, cp: compiler.CParam, arg: compiler.BirCallArg, i: u64, fixed: bool) -> bool fails { HostRefusal } {
     let writable = match cp {
         .Slice { writable } | .SlicePtr { writable, nullable: false } => writable
         _ => return false
     }
     let data = std.mem.take(mut work.physical) ?? fail HostRefusal { text: "${ctx.site}: C slice requires checked physical layouts" }
-    let result = try rust_bir_c_slice_parts(mut data, ctx, target, arg, writable)
+    let result = try rust_bir_c_slice_parts(mut data, ctx, target, arg, writable, i)
     work.physical = .Some(move data)
-    let parts = match move result { .Ok(parts) => move parts, .Err(why) => fail why }
+    let (parts, check) = match move result { .Ok(parts) => move parts, .Err(why) => fail why }
+    restores.push(check)
     let ptr = if writable { "*mut core::ffi::c_void" } else { "*const core::ffi::c_void" }
     setup.push("let c_slice_$i = $parts;\n")
     if fixed { decl.push("a$i:$ptr,") }

@@ -48,6 +48,11 @@ priv fn rust_bir_task_env(mut data: RustBirLayouts, c: RustBirPlaceCtx, row: u64
             setup.push("let view_$i = ${cell.addr}.read(); payload.project::<u64>($offset).write(view_$i.data.expose_address()); payload.project::<u64>(${offset + 8u64}).write(view_$i.len); ")
             args.push("rt::Slice { data: rt::P::from_address($word), len: rt::P::from_raw(_env).project::<u64>(${offset + 8u64}).read() }, ")
             continue
+        } else if layout.kind is .Str {
+            if !(m.types[ty.to_u64()] is .Str) || layout.size != 24u64 {
+                fail HostRefusal { text: "${c.site}: contradictory native task packet string layout" }
+            }
+            setup.push("payload.project::<[u64; 3]>($offset).write(${cell.addr}.read().task_words(${std.rt.SSO_CEIL}u64)); ")
         } else {
             if compiler.rust_bir_packet_carries_ptr(m, mut data.memo, ty) {
                 fail HostRefusal { text: "${c.site}: task packet value needs typed provenance transport through scheduler words" }

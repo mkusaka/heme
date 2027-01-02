@@ -1,0 +1,35 @@
+/// Dynamic state dispatch uses the same native cell table as constant accesses.
+namespace blood.drive;
+
+priv fn rust_bir_dynamic_state_inst(mut out: str, mut work: RustBirWork, prog: blood.query.ClosedBundle, c: RustBirPlaceCtx, op: compiler.BirOp, const_u8: [(u32, u8)], start: blood.emit.RustBirNativeStartup) -> bool fails { HostRefusal } {
+    let reg = match op {
+        .RtStateGet { slot, .. } | .RtStateSet { slot, .. } => slot
+        _ => return false
+    }
+    if blood.link.rust_bir_state_slot(c.f, reg, const_u8) is .Some { return false }
+    let tag = compiler.bir_op_name(op)
+    let target = compiler.target_from_triple(prog.target) ?? fail HostRefusal { text: "${c.site}: unrecognized closed target ${prog.target}" }
+    if !(prog.rt_mode is .Program) || (!compiler.target_is_darwin(target) && compiler.target_os_tag(target) != 0u8) {
+        fail HostRefusal { text: "${c.site}: $tag requires the native process state table" }
+    }
+    let set = op is .RtStateSet
+    if !set && !start.process_args {
+        // A dynamic read is conservatively marked as using process state by native close.
+        fail HostRefusal { text: "${c.site}: $tag requires the native process-entry argument setup" }
+    }
+    out.push("            match ${rust_bir_reg(reg)} {\n")
+    for cell in compiler.state_cells() {
+        if set && (cell.read_only || cell.owner is .Environment) { continue }
+        out.push("                ${cell.slot}u8 => {\n")
+        if !rust_bir_arena_known_state(mut out, mut work, prog, c, op, cell.slot, start)? {
+            // Args are native globals even in a setter-only program with no process read.
+            rust_bir_host_known_state(mut out, prog.target, op, c.site, cell, true)?
+        }
+        out.push("                }\n")
+    }
+    // LLVM marks unregistered (or unwritable) indices unreachable. Do not
+    // manufacture a value or perform a raw access for a violated slot contract.
+    let bad = rust_bir_quote("${c.site}: $tag received an invalid native state slot")
+    out.push("                _ => blood_trap($bad),\n            }\n")
+    true
+}
