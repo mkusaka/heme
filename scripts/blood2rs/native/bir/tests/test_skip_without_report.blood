@@ -1,0 +1,7 @@
+namespace probe;
+
+pub fn main() {
+    provide { std.test.RecordAsserts } {
+        std.test.skip("program entry has no test report")
+    }
+}

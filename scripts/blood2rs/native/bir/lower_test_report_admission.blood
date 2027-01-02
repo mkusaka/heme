@@ -17,6 +17,7 @@ fn rust_bir_test_report_refusals(prog: blood.query.ClosedBundle,
         _ => fail HostRefusal { text: "$site: cannot construct the checked native test startup plan" }
     }
     work.startup = .Some(start)
+    work.report_skip = true
     let survey = rust_bir_survey(mut work, prog, sources, "test dispatch", dispatch_unit)?
     let refused = Map.new<blood.ingest.Lineage, str>()
     for c in cases {
