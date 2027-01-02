@@ -73,6 +73,8 @@ fixture numeric_values
 paired numeric_values 17
 fixture array_values
 paired array_values 27
+fixture carry_values
+paired carry_values 30
 fixture lane_values
 paired lane_values 19
 fixture lane_operations

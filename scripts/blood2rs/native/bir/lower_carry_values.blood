@@ -1,0 +1,29 @@
+/// The two unsigned overflow flags are combined into the checked tuple's boolean field.
+namespace blood.drive;
+
+priv fn rust_bir_carry_value(mut data: RustBirLayouts, u: RustBirUnit, f: compiler.BirFunction, dst: u32,
+    scalar: compiler.BirScalar, op: compiler.BirCarryOp, lhs: u32, rhs: u32, carry: u32, site: str,
+) -> str fails { HostRefusal } {
+    let m = data.tables.module
+    let ty = rust_bir_global_type(data, u.row, f.reg_types[dst.to_u64()])
+    let .Tuple { items } = m.types[ty.to_u64()] else { fail HostRefusal { text: "$site: CarryArith result is not a tuple" } }
+    if !compiler.is_int(scalar) || compiler.is_signed_int(scalar) || items.len() != 2
+        || !compiler.node_has_scalar(m.types[items[0].to_u64()], scalar) || !(m.types[items[1].to_u64()] is .Bool) {
+        fail HostRefusal { text: "$site: CarryArith result must be (unsigned word, bool)" }
+    }
+    for reg in [lhs, rhs] {
+        let arg = rust_bir_global_type(data, u.row, f.reg_types[reg.to_u64()])
+        if arg != items[0] { fail HostRefusal { text: "$site: CarryArith word operand does not match the result word type" } }
+    }
+    if rust_bir_global_type(data, u.row, f.reg_types[carry.to_u64()]) != items[1] {
+        fail HostRefusal { text: "$site: CarryArith carry operand is not bool" }
+    }
+    let value_off = compiler.rust_bir_field_offset(m, mut data.memo, ty, 0) ?? fail HostRefusal { text: "$site: missing CarryArith word offset" }
+    let flag_off = compiler.rust_bir_field_offset(m, mut data.memo, ty, 1) ?? fail HostRefusal { text: "$site: missing CarryArith flag offset" }
+    let code = rust_bir_blank_aggregate(mut data, ty, false, site)?
+    let method = if op is .Add { "overflowing_add" } else { "overflowing_sub" }
+    code.push("let (partial, x) = ${rust_bir_reg(lhs)}.$method(${rust_bir_reg(rhs)}); ")
+    code.push("let (word, y) = partial.$method(${rust_bir_reg(carry)} as ${compiler.scalar_spelling(scalar)}); ")
+    code.push("rt::write_field(&mut result, $value_off, word); rt::write_field(&mut result, $flag_off, x | y); result }")
+    code
+}
