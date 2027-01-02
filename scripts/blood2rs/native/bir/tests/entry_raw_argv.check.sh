@@ -8,6 +8,8 @@ check_raw_argv() {
     diff -u arg-native.err arg-rust.err
 }
 
+# The runner already compared the no-argument invocation with native Blood.
+test "$rs_rc" = 17
 raw_word=$(printf '\377q')
 check_raw_argv 47 "$raw_word"
 check_raw_argv 19 q
