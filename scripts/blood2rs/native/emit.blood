@@ -1463,6 +1463,7 @@ priv fn fun_call(mut s: State, e: heme_b2r_wire.ExprRow, env: Vec<Binding>, expe
             return bad(mut s,e.start,e.end,"standard view adapter syntax or result disagrees with checked call: $adapter")
         }
         if rule.uses_rt {s.uses_rt=true}
+        if target_os_rule(adapter) is .Some(_) {return lower_target_os_value(mut s,e,adapter,result)}
         return lower_std_view(adapter,result,type_args,operands)
     }
     if picked is .Some(di) {

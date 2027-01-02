@@ -36,6 +36,7 @@ pub fn std_view_rule(definition:str) -> Option<StdViewRule> {
     if bytes_view_rule(definition) is .Some(rule) {return .Some(rule)}
     if numeric_parse_view_rule(definition) is .Some(rule) {return .Some(rule)}
     if vector_rule(definition) is .Some(rule) {return .Some(rule)}
+    if target_os_rule(definition) is .Some(rule) {return .Some(rule)}
     map_rule(definition)
 }
 
