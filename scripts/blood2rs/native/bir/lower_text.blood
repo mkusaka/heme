@@ -104,7 +104,7 @@ priv fn rust_bir_sequences_inst(mut out: str, mut work: RustBirWork, prog: blood
     let (dst, code) = match op {
         .StrConst { dst, value } => (dst, rust_bir_literal(mut work, value))
         .StrLen { dst, src } => (dst, "${rust_bir_text_reg(c, src)?}.len")
-        .StrEq { dst, lhs, rhs } => (dst, "${rust_bir_text_reg(c, lhs)?}.byte_eq(${rust_bir_text_reg(c, rhs)?})")
+        .StrEq { dst, lhs, rhs } => (dst, rust_bir_str_equal(work, c, dst, lhs, rhs, at)?)
         .StrByte { dst, src, index, bounds } => (dst, rust_bir_str_byte(c, src, index, bounds)?)
         .StrSlice { dst, src, start, end, bounds } => (dst, rust_bir_str_view_slice(c, dst, src, start, end, bounds)?)
         .StrFromUtf8Unchecked { dst, src } => (dst, rust_bir_utf8_unchecked(mut work, prog, c, dst, src)?)
