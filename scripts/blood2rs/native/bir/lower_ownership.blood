@@ -134,7 +134,7 @@ priv fn rust_bir_header_inst_done(mut out: str, mut work: RustBirWork, prog: blo
     for reg in [first, second] {
         if reg is .Some(r) && rust_bir_owned_value(c, c.f.reg_types[r.to_u64()]) {
             let header = rust_bir_managed_header(c.types, c.f.reg_types[r.to_u64()])
-            let owns_result = inst.op is .MakeStruct | .MakeTuple | .MakeEnum | .MakeArrayRepeat | .ExtractField | .ExtractEnumField | .TakeSlot | .TakeRec | .ConstructRec | .Call | .BufGet | .BufPop
+            let owns_result = inst.op is .MakeStruct | .MakeTuple | .MakeEnum | .MakeArrayRepeat | .ExtractField | .ExtractEnumField | .TakeSlot | .TakeRec | .ConstructRec | .Call | .CallFn | .BufGet | .BufPop
                 || (header && inst.op is .StrConst | .BufNew | .LoadConstDef | .StrSlice | .StrConcat | .StrFromChar | .StrFromUtf8Unchecked | .RtStrFromParts | .RtBufFromParts | .BufFilled | .BufStrView | .BufIntoStr)
             if !own.regs[r.to_u64()].borrowed && inst.ownership is .None && !owns_result {
                 fail HostRefusal { text: "${c.site}: BIR ${compiler.bir_op_name(inst.op)} lacks an owning result rule" }
@@ -183,28 +183,20 @@ priv fn rust_bir_header_inst_done(mut out: str, mut work: RustBirWork, prog: blo
             if change.state is .Uninit { out.push("            h${s.id}.set_present(false);\n") }
         }
     }
-    if inst.ownership is .None && inst.op is .Call { dst, args, .. } {
-        for arg in args {
-            if arg is .ByPlace { place, convention: .Move } && rust_bir_owned_value(c, compiler.place_ty(c.f, place)) {
-                fail HostRefusal { text: "${c.site}: managed by-place move requires call ownership staging" }
+    let call = if inst.ownership is .None {
+        match inst.op {
+            .Call { dst, args, .. } => {
+                rust_bir_call_cleanup(mut out, mut work, prog, c, own, info, dst, args, .None, checked_call_stage)?
+                true
             }
-            if arg is .ByValue { reg, convention: .Move } && rust_bir_owned_value(c, c.f.reg_types[reg.to_u64()]) {
-                if reg == dst { fail HostRefusal { text: "${c.site}: managed call output aliases its move operand" } }
-                if info.single_use_dead.contains(reg) && !own.regs[reg.to_u64()].borrowed {
-                    out.push("            ${rust_bir_clear_header_reg(c, own, reg)}\n")
-                } else if !checked_call_stage && !rust_bir_immortal_reg(c.f, reg) {
-                    // Only the same checked direct call's rendered staging prelude
-                    // can establish the extra owner. The original stays occupied.
-                    fail HostRefusal { text: "${c.site}: BIR call needs retain glue for a managed by-value argument" }
-                }
+            .CallFn { dst, args, callee } => {
+                rust_bir_call_cleanup(mut out, mut work, prog, c, own, info, dst, args, .Some(callee), checked_call_stage)?
+                true
             }
+            _ => false
         }
-        for reg in info.dead_uses {
-            if !info.single_use_dead.contains(reg) || compiler.only_lent_by_value(args, reg) {
-                rust_bir_kill_header_reg(mut out, mut work, prog, c, own, reg)?
-            }
-        }
-    } else {
+    } else { false }
+    if !call {
         for reg in info.dead_uses {
             if !rust_bir_owned_value(c, c.f.reg_types[reg.to_u64()]) || own.regs[reg.to_u64()].borrowed { continue }
             // The sequence emitter has already isolated any conditional element or
