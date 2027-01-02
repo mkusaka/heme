@@ -62,6 +62,7 @@ mv "$work/cargo with spaces" "$work/relocated cargo"
 (
     cd "$work/relocated cargo"
     if [[ -s macos-deployment-target.txt ]]; then export MACOSX_DEPLOYMENT_TARGET=11.0; fi
+    if [[ -s macos-sdk-root.txt ]]; then export SDKROOT="$work/nonexistent-sdk"; fi
     BLOOD2RS_BIR="$work/nonexistent-compiler" bir_step "${CARGO:-cargo}" build --offline --target-dir "$work/rebuild-target"
 )
 rebuild_rc=0
@@ -70,14 +71,20 @@ diff -u "$work/ref.out" "$work/rebuild.out"
 diff -u "$work/ref.err" "$work/rebuild.err"
 [[ $rebuild_rc == "$ref_rc" ]]
 
+macho_build_field() {
+    otool -l "$1" | awk -v field="$2" '$1 == "cmd" { build = ($2 == "LC_BUILD_VERSION") } build && $1 == field { print $2 }'
+}
 if [[ -s "$work/relocated cargo/macos-deployment-target.txt" ]]; then
-    macho_minos() {
-        otool -l "$1" | awk '$1 == "cmd" { build = ($2 == "LC_BUILD_VERSION") } build && $1 == "minos" { print $2 }'
-    }
-    native_minos=$(macho_minos "$work/reference")
-    cargo_minos=$(macho_minos "$work/rebuild-target/debug/blood2rs-output")
+    native_minos=$(macho_build_field "$work/reference" minos)
+    cargo_minos=$(macho_build_field "$work/rebuild-target/debug/blood2rs-output" minos)
     [[ -n $native_minos && $native_minos == "$cargo_minos" ]]
     printf 'Mach-O deployment floor matches: %s\n' "$native_minos"
+fi
+if [[ -s "$work/relocated cargo/macos-sdk-root.txt" ]]; then
+    native_sdk=$(macho_build_field "$work/reference" sdk)
+    cargo_sdk=$(macho_build_field "$work/rebuild-target/debug/blood2rs-output" sdk)
+    [[ -n $native_sdk && $native_sdk == "$cargo_sdk" ]]
+    printf 'Mach-O SDK version matches: %s\n' "$native_sdk"
 fi
 
 cargo=${CARGO:-cargo}
@@ -116,6 +123,15 @@ if [[ -s "$work/relocated cargo/macos-deployment-target.txt" ]]; then
         exit 1
     fi
     grep -F 'Cargo deployment target must match the checked native link receipt' "$work/wrong-deployment.log"
+fi
+if [[ -s "$work/relocated cargo/macos-sdk-root.txt" ]]; then
+    deployment=$(<"$work/relocated cargo/macos-deployment-target.txt")
+    if TARGET="$host" MACOSX_DEPLOYMENT_TARGET="$deployment" SDKROOT="$work/nonexistent-sdk" RUSTC_LINKER="$linker" \
+        CARGO_MANIFEST_DIR="$work/relocated cargo" "$build_script" > "$work/wrong-sdk.log" 2>&1; then
+        echo 'expected refusal: Cargo SDK differs from the checked native link plan' >&2
+        exit 1
+    fi
+    grep -F 'Cargo SDK root must match the checked native link receipt' "$work/wrong-sdk.log"
 fi
 
 if "$front" convert "$project" --entry no_such_entry.main --out "$work/unknown" --build > "$work/unknown.log" 2>&1; then

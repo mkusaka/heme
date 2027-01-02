@@ -5,7 +5,12 @@ namespace heme_b2r_native
 @derive(std.Json)
 priv struct ConvertBirReceipt {path:str,entry:str,emitted:u64,closed:u64,mode:str,view_clones:u64}
 @derive(std.Json)
-priv struct ConvertBirNative {linker:str,args:Vec<str>,macos_deployment_target:Option<str>=.None}
+priv struct ConvertBirNative {
+    linker:str
+    args:Vec<str>
+    macos_deployment_target:Option<str>=.None
+    macos_sdk_root:Option<str>=.None
+}
 @derive(std.Json)
 priv struct ConvertBirCompilerRefusal {route:str,ok:bool,error:str,message:str}
 
@@ -112,8 +117,22 @@ priv fn convert_bir_deployment(target:str,receipt:Option<str>) -> str fails {Con
     version.clone()
 }
 
+priv fn convert_bir_sdk_root(target:str,receipt:Option<str>) -> str needs {std.sys.Fs} fails {ConvertFault} {
+    let path=receipt ?? return ""
+    let mac=target.ends_with("-apple-darwin")
+    if !mac && path=="" {return ""}
+    if !mac || !path.starts_with("/") || path=="/" {
+        fail convert_fault("invalid macOS SDK root in the native link receipt: $path")
+    }
+    let resolved=std.sys.Fs.resolve(path) ?? fail convert_fault("cannot resolve the compiler-selected macOS SDK: $path")
+    let info=std.sys.Fs.lstat(resolved) ?? fail convert_fault("cannot inspect the compiler-selected macOS SDK: $resolved")
+    if !(info.kind is .Dir) || resolved=="/" {fail convert_fault("invalid compiler-selected macOS SDK: $resolved")}
+    resolved
+}
+
 priv fn convert_bir_native_cargo(out:str,workspace:str,target:str,manifest:ConvertBirNative) needs {std.sys.Fs,std.sys.Env} fails {ConvertFault} {
     let deployment=convert_bir_deployment(target,manifest.macos_deployment_target)?
+    let sdk=convert_bir_sdk_root(target,manifest.macos_sdk_root)?
     if manifest.linker=="" && manifest.args.len()!=0u64 {fail convert_fault("native link receipt has arguments without a linker")}
     let arguments=""
     for arg in manifest.args {
@@ -142,8 +161,10 @@ priv fn convert_bir_native_cargo(out:str,workspace:str,target:str,manifest:Conve
         config.push("[target.'cfg(all())']\nlinker = ${std.json.encode(linker)}\n")
         cargo_linker=linker.clone()
     }
-    if deployment!="" {
-        config.push("[env]\nMACOSX_DEPLOYMENT_TARGET = { value = ${std.json.encode(deployment)}, force = true }\n")
+    if deployment!="" || sdk!="" {
+        config.push("[env]\n")
+        if deployment!="" {config.push("MACOSX_DEPLOYMENT_TARGET = { value = ${std.json.encode(deployment)}, force = true }\n")}
+        if sdk!="" {config.push("SDKROOT = { value = ${std.json.encode(sdk)}, force = true }\n")}
     }
     if config!="" {
         convert_bir_dir("$out/.cargo")?
@@ -151,6 +172,7 @@ priv fn convert_bir_native_cargo(out:str,workspace:str,target:str,manifest:Conve
     }
     convert_bir_write("$out/bir-target.txt",target)?
     convert_bir_write("$out/macos-deployment-target.txt",deployment)?
+    convert_bir_write("$out/macos-sdk-root.txt",sdk)?
     convert_bir_write("$out/native-linker.txt",cargo_linker)?
     convert_bir_write("$out/native-link.txt",arguments)?
     let build="#![forbid(unsafe_code)]
@@ -163,6 +185,12 @@ fn main() {
     let deployment = include_str!(\"macos-deployment-target.txt\");
     if !deployment.is_empty() {
         assert_eq!(std::env::var(\"MACOSX_DEPLOYMENT_TARGET\").as_deref(), Ok(deployment), \"Cargo deployment target must match the checked native link receipt\");
+    }
+    println!(\"cargo::rerun-if-changed=macos-sdk-root.txt\");
+    println!(\"cargo::rerun-if-env-changed=SDKROOT\");
+    let sdk = include_str!(\"macos-sdk-root.txt\");
+    if !sdk.is_empty() {
+        assert_eq!(std::env::var(\"SDKROOT\").as_deref(), Ok(sdk), \"Cargo SDK root must match the checked native link receipt\");
     }
     println!(\"cargo::rerun-if-changed=native-link.txt\");
     println!(\"cargo::rerun-if-changed=native-linker.txt\");
@@ -243,8 +271,13 @@ priv fn convert_bir_project(options:ConvertOptions) -> u8 needs {std.sys.Fs,std.
     if !(emitted.kind is .File) || emitted.len==0u64 {fail convert_fault("invalid emitted Rust crate root: $main_path")}
     let native_text=std.sys.Fs.read_text("$main_path.native.json") ?? fail convert_fault("missing native link receipt for $main_path")
     let native=(try std.json.decode<ConvertBirNative>(native_text)).ok() ?? fail convert_fault("invalid native link receipt for $main_path")
-    if target.ends_with("-apple-darwin") && native.macos_deployment_target is .None {
-        std.sys.Stdio.eprintln("warning: this BIR compiler did not record the macOS deployment target; Cargo will use its own deployment default or environment")
+    if target.ends_with("-apple-darwin") {
+        if native.macos_deployment_target is .None {
+            std.sys.Stdio.eprintln("warning: this BIR compiler did not record the macOS deployment target; Cargo will use its own deployment default or environment")
+        }
+        if native.macos_sdk_root is .None {
+            std.sys.Stdio.eprintln("warning: this BIR compiler did not record the macOS SDK root; Cargo will use its own SDK discovery or SDKROOT")
+        }
     }
     convert_bir_native_cargo(out,root,target,native)?
     convert_bir_dir("$out/rt")?
