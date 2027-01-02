@@ -1,0 +1,33 @@
+namespace probe;
+
+struct Row {
+    label: str,
+    score: u64,
+    weights: [u64; 76],
+}
+
+@inline(never)
+fn build(n: u64) -> Vec<Row> {
+    let rows: Vec<Row> = Vec.new()
+    for i: u64 in 0..n {
+        let label = if (i & 1u64) == 0 { "short-$i" } else { "a-heap-backed-label-for-entry-$i" }
+        rows.insert_top_k(move Row { label: move label, score: i, weights: [i; 76] }, 32,
+                          |a: Row, b: Row| -> bool { a.score > b.score })
+    }
+    rows
+}
+
+@inline(never)
+fn live_score(rows: Vec<Row>, i: u64) -> u64 {
+    let row = rows[i]
+    row.score + row.label.len()
+}
+
+pub fn main() -> u8 {
+    let rows = build((256u64).black_box())
+    if rows.len() != 32 { return 1 }
+    if rows[0].label != "a-heap-backed-label-for-entry-255" { return 2 }
+    if rows[31].label != "short-224" || rows[31].weights[75] != 224 { return 3 }
+    if live_score(rows, (31u64).black_box()) != 233 { return 4 }
+    110
+}

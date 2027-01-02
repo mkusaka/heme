@@ -82,6 +82,8 @@ priv fn rust_bir_locals(mut work: RustBirWork, f: compiler.BirFunction, types: V
             _ => ()
         }
     }
+    // This includes terminators, hidden TestCheck operands, and Through indices.
+    work.unread_registers = [uses.get(i) == RUST_BIR_LOCAL_UNSEEN for i in 0..n]
     let result: Vec<bool> = Vec.with_capacity(n)
     for i in 0..n {
         let d = defs.get(i)

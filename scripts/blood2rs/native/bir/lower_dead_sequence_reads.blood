@@ -1,0 +1,43 @@
+/// Retain the checked address evaluation without copying an unread element.
+namespace blood.drive;
+
+priv fn rust_bir_dead_sequence_read(mut out: str, mut work: RustBirWork, ctx: RustBirPlaceCtx, inst: compiler.BirInst) -> bool fails { HostRefusal } {
+    let .LoadPlace { dst, place } = inst.op else { return false }
+    if dst.to_u64() >= work.unread_registers.len() || !work.unread_registers[dst.to_u64()] { return false }
+    let count = place.projections.len()
+    if count == 0u64 { return false }
+    let .Index { elem_ty, .. } = place.projections[count - 1] else { return false }
+    for i in 0..count - 1 {
+        // Do not bypass a dereference, recursive cell or variant read.
+        if !(place.projections[i] is .Field) { return false }
+    }
+    let f = ctx.f
+    let seq_ty = if count == 1u64 { f.slots[place.root.to_u64()].ty } else { compiler.proj_ty(place.projections[count - 2]) }
+    let seq_elem = match ctx.types[seq_ty.to_u64()] {
+        .Buf { elem } | .Slice { elem } | .Array { elem, .. } => elem
+        _ => return false
+    }
+    if seq_elem != elem_ty || f.reg_types[dst.to_u64()] != elem_ty {
+        fail HostRefusal { text: "${ctx.site}: contradictory BIR indexed read result type" }
+    }
+    let own = f.counted ?? fail HostRefusal { text: "${ctx.site}: missing solved BIR ownership for indexed read" }
+    let reg = own.regs[dst.to_u64()]
+    if reg.needs_zero { return false }
+    if inst.ownership is .Some(op) {
+        if !(op is .Read { dst: checked, access: .Root { at }, .. } && checked == dst && at == place && reg.borrowed) { return false }
+    } else {
+        rust_bir_plain_place(ctx, place, elem_ty, "unannotated load")?
+    }
+    let data = std.mem.take(mut work.physical) ?? return false
+    let global = rust_bir_global_type(data, ctx.u.row, elem_ty)
+    let plain_read = global != std.u32.MAX && !compiler.inline_interior_mut_in(data.tables.module, mut data.memo, global)
+    work.physical = .Some(move data)
+    if !plain_read { return false }
+    // Evaluate the exact original address, including the checked index and its site.
+    // No register definition, retain, or rehome is needed to use a separate place.
+    let (ptr, ty) = rust_bir_read_place(ctx, place)?
+    if ty != elem_ty { fail HostRefusal { text: "${ctx.site}: contradictory BIR indexed read address type" } }
+    out.push("            let _ = $ptr;\n")
+    work.dead_sequence_read = .Some(dst)
+    true
+}
