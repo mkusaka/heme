@@ -1,0 +1,10 @@
+namespace probe;
+
+@inline(never)
+fn store(offset: u64) -> u8 {
+    let bytes = std.buf.filled<u8>(8, 0u8)
+    std.bytes.store_u64_le(mut bytes, offset, 0x0102030405060708u64)
+    std.buf.get(bytes, 0)
+}
+
+pub fn main() -> u8 { store(1) }

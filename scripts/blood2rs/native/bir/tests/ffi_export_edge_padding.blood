@@ -1,0 +1,16 @@
+namespace probe;
+
+@repr(C) @derive(Copy)
+priv struct Padded { prefix: u8, payload: u64 }
+
+@c_fn("native_closed_padded")
+priv fn padded(move value: Padded) -> u64 { value.payload }
+
+shareable extern service Native {
+    @c_symbol("native_closed_padded") fn addr() -> std.ffi.CFn<u64>;
+}
+
+pub fn main() -> u8 {
+    let address = provide { Native } { Native.addr() }
+    if address.is_null() { 1u8 } else { 47u8 }
+}

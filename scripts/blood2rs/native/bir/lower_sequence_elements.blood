@@ -2,7 +2,7 @@
 namespace blood.drive;
 
 priv fn rust_bir_sequence_owns(c: RustBirPlaceCtx, elem: u32) -> bool fails { HostRefusal } {
-    let layout = c.layout ?? fail HostRefusal { text: "${c.site}: missing checked sequence ownership layout" }
+    let .Some(layout) = c.layout else { fail HostRefusal { text: "${c.site}: missing checked sequence ownership layout" } }
     if elem.to_u64() >= layout.own.len() { fail HostRefusal { text: "${c.site}: sequence element ownership type is out of range" } }
     layout.own[elem.to_u64()]
 }
@@ -15,11 +15,11 @@ priv fn rust_bir_sequence_element_glue(mut work: RustBirWork, prog: blood.query.
 priv fn rust_bir_sequence_consume(c: RustBirPlaceCtx, reg: u32, at: Option<compiler.InstPosition>) -> Option<str> fails { HostRefusal } {
     let ty = c.f.reg_types[reg.to_u64()]
     if !rust_bir_sequence_owns(c, ty)? { return .None }
-    let own = c.f.counted ?? fail HostRefusal { text: "${c.site}: missing sequence operand ownership" }
+    let .Some(own) = c.f.counted else { fail HostRefusal { text: "${c.site}: missing sequence operand ownership" } }
+    if reg.to_u64() >= own.regs.len() { fail HostRefusal { text: "${c.site}: missing checked sequence operand ownership row" } }
     if own.regs[reg.to_u64()].borrowed { return .None }
     let position = at ?? fail HostRefusal { text: "${c.site}: owning sequence operand requires its counted instruction position" }
-    let info = rust_bir_sequence_ownership(c, position)?
-    if !info.single_use_dead.contains(reg) { return .None }
+    if !rust_bir_sequence_last_use(c, own, position, reg)? { return .None }
     if rust_bir_managed_header(c.types, ty) { return .Some(rust_bir_clear_header_reg(c, own, reg)) }
     if own.regs[reg.to_u64()].needs_zero { fail HostRefusal { text: "${c.site}: owning sequence element move requires typed aggregate hole clearing" } }
     .Some("r$reg.set_present(false);")
@@ -28,7 +28,8 @@ priv fn rust_bir_sequence_consume(c: RustBirPlaceCtx, reg: u32, at: Option<compi
 /// A borrowed string can be transported as an owner only when all its definitions
 /// form a single borrowed slice chain rooted in an immortal literal.
 priv fn rust_bir_sequence_static_text(c: RustBirPlaceCtx, reg: u32) -> bool fails { HostRefusal } {
-    let own = c.f.counted ?? fail HostRefusal { text: "${c.site}: missing checked static-text ownership" }
+    if !(c.types[c.f.reg_types[reg.to_u64()].to_u64()] is .Str) { return false }
+    let .Some(own) = c.f.counted else { fail HostRefusal { text: "${c.site}: missing checked static-text ownership" } }
     let current = reg
     for _ in 0..c.f.reg_types.len() {
         let i = current.to_u64()
@@ -53,9 +54,16 @@ priv fn rust_bir_sequence_static_text(c: RustBirPlaceCtx, reg: u32) -> bool fail
     false
 }
 
-priv fn rust_bir_sequence_pop(mut work: RustBirWork, prog: blood.query.ClosedBundle, c: RustBirPlaceCtx, place: compiler.BirPlace, bounds: compiler.Bounds) -> str fails { HostRefusal } {
-    let (ptr, elem) = rust_bir_buf_place(c, place, false)?
-    if !rust_bir_sequence_owns(c, elem)? { return rust_bir_buf_pop(c, place, bounds)? }
+priv fn rust_bir_sequence_buffer_result(c: RustBirPlaceCtx, dst: u32, elem: u32) -> () fails { HostRefusal } {
+    if !(c.types[c.f.reg_types[dst.to_u64()].to_u64()] is .Buf { elem: item } && item == elem) {
+        fail HostRefusal { text: "${c.site}: contradictory BIR buffer constructor result type" }
+    }
+}
+
+priv fn rust_bir_sequence_pop(mut work: RustBirWork, prog: blood.query.ClosedBundle, c: RustBirPlaceCtx, dst: u32, place: compiler.BirPlace, bounds: compiler.Bounds) -> str fails { HostRefusal } {
+    let (ptr, elem) = rust_bir_mut_buffer_place(mut work, prog, c, place)?
+    if elem != c.f.reg_types[dst.to_u64()] { fail HostRefusal { text: "${c.site}: contradictory BIR buffer pop result type" } }
+    if !rust_bir_sequence_owns(c, elem)? { return rust_bir_buf_pop(c, ptr, elem, bounds)? }
     let guard = if bounds is .Proved { "" } else { rust_bir_index_guard(rust_bir_bounds_message(c), "0u64", "header.len") }
     let copy = rust_bir_buf_detach(mut work, prog, c, elem, "keep")?
     let retain = rust_bir_sequence_element_glue(mut work, prog, c, elem, "last.ptr()", .Retain)?
@@ -63,8 +71,8 @@ priv fn rust_bir_sequence_pop(mut work: RustBirWork, prog: blood.query.ClosedBun
 }
 
 priv fn rust_bir_sequence_truncate(mut work: RustBirWork, prog: blood.query.ClosedBundle, c: RustBirPlaceCtx, place: compiler.BirPlace, len: u32) -> str fails { HostRefusal } {
-    let (ptr, elem) = rust_bir_buf_place(c, place, false)?
-    if !rust_bir_sequence_owns(c, elem)? { return rust_bir_buf_truncate(c, place, len)? }
+    let (ptr, elem) = rust_bir_mut_buffer_place(mut work, prog, c, place)?
+    if !rust_bir_sequence_owns(c, elem)? { return rust_bir_buf_truncate(c, ptr, elem, len)? }
     let copy = rust_bir_buf_detach(mut work, prog, c, elem, "keep")?
     let drop = rust_bir_sequence_element_glue(mut work, prog, c, elem, "item", .Drop)?
     "{ let home = $ptr; let mut header = home.read(); let keep = ${rust_bir_reg(len)}; if keep < header.len { if header.cap == 0 { if keep == 0 { home.write(rt::Buf::empty()); } else { $copy } } else { for i in keep..header.len { let item = header.data.element(i as usize); $drop } home.set_len(keep); } } }"
@@ -79,8 +87,8 @@ priv fn rust_bir_sequence_take_mode(prog: blood.query.ClosedBundle, c: RustBirPl
 }
 
 priv fn rust_bir_sequence_drop_from(mut work: RustBirWork, prog: blood.query.ClosedBundle, c: RustBirPlaceCtx, place: compiler.BirPlace, start: u32) -> str fails { HostRefusal } {
-    let (ptr, elem) = rust_bir_buf_place(c, place, false)?
-    if !rust_bir_sequence_owns(c, elem)? { return rust_bir_buf_drop_from(c, place)? }
+    let (ptr, elem) = rust_bir_mut_buffer_place(mut work, prog, c, place)?
+    if !rust_bir_sequence_owns(c, elem)? { return rust_bir_buf_drop_from(c, ptr, elem)? }
     rust_bir_sequence_take_mode(prog, c)?
     let drop = rust_bir_sequence_element_glue(mut work, prog, c, elem, "item", .Drop)?
     "{ let home = $ptr; let header = home.read(); if header.cap != 0 && !header.data.as_raw().is_null() { for i in ${rust_bir_reg(start)}..header.len { let item = header.data.element(i as usize); $drop } home.set_len(0); } }"

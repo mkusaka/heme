@@ -1,0 +1,23 @@
+namespace probe;
+
+@inline(never)
+fn check(bytes: [u8], expected: view str) -> bool {
+    try { std.bytes.to_str_ascii(bytes)? == expected } catch {
+        std.Malformed { at: _ } => false
+    }
+}
+
+pub fn main() -> u8 {
+    let input: [u8; 25] = [0xffu8, 65u8, 66u8, 67u8, 68u8, 69u8, 70u8, 71u8,
+        72u8, 73u8, 74u8, 75u8, 76u8, 77u8, 78u8, 79u8, 80u8, 81u8, 82u8, 83u8,
+        84u8, 85u8, 86u8, 87u8, 88u8]
+    if !check(input[1..1], "") { return 1 }
+    if !check(input[1..8], "ABCDEFG") { return 2 }
+    if !check(input[1..9], "ABCDEFGH") { return 3 }
+    if !check(input[1..16], "ABCDEFGHIJKLMNO") { return 4 }
+    if !check(input[1..17], "ABCDEFGHIJKLMNOP") { return 5 }
+    if !check(input[1..24], "ABCDEFGHIJKLMNOPQRSTUVW") { return 6 }
+    if !check(input[1..25], "ABCDEFGHIJKLMNOPQRSTUVWX") { return 7 }
+    if check(input[0..1], "") { return 8 }
+    29
+}

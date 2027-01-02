@@ -1,0 +1,32 @@
+namespace probe;
+
+@derive(Copy)
+enum Flag { Off, On }
+
+@derive(Copy)
+enum Tagged { Low(u64), High(u64) }
+
+@inline(never)
+fn flags(first: view Flag, second: view Flag) -> u8 {
+    if first is .Off && second is .On { 3u8 } else { 0u8 }
+}
+
+@inline(never)
+fn options(first: view Option<bool>, second: view Option<bool>) -> u8 {
+    if first is .Some && second is .None { 5u8 } else { 0u8 }
+}
+
+@inline(never)
+fn tagged(first: view Tagged, second: view Tagged) -> u8 {
+    if first is .Low && second is .High { 7u8 } else { 0u8 }
+}
+
+pub fn main() -> u8 {
+    let off = Flag.Off
+    let on = Flag.On
+    let some = Option.Some(false)
+    let none = Option<bool>.None
+    let low = Tagged.Low(12u64)
+    let high = Tagged.High(24u64)
+    flags(off, on) + options(some, none) + tagged(low, high)
+}

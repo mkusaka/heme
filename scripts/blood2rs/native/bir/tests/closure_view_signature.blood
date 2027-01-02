@@ -1,0 +1,15 @@
+namespace probe;
+
+@derive(Copy)
+struct Context { value: u8 }
+
+@inline(never)
+fn read(cell: view Context) -> u8 { cell.value }
+
+@inline(never)
+fn invoke(body: fn(view Context) -> u8) -> u8 {
+    let cell = Context { value: std.u8.black_box(33u8) }
+    body(cell)
+}
+
+pub fn main() -> u8 { invoke(read) }

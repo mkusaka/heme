@@ -65,7 +65,11 @@ run_case() (
             printf '%s: conversion failed (%s)\n' "$name" "$build/convert.log"
             exit 1
         fi
-        ln -s "$build/rust/target/debug/blood2rs-output" "$work/bin/$name"
+        if ! binary=$(bash "$here/cargo-artifact.sh" "$build/rust" 2>> "$build/convert.log"); then
+            printf '%s: invalid Cargo executable receipt (%s)\n' "$name" "$build/convert.log"
+            exit 1
+        fi
+        ln -s "$binary" "$work/bin/$name"
     else
         for input in "$fixture/"*; do
             if [[ -f $input ]]; then cp "$input" "$build/"; fi
