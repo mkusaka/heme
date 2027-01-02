@@ -1,0 +1,30 @@
+/// Address-coded diagnostic sites for native runtime operations. Intern by
+/// native blame identity and line (or expression), as the native emitter does.
+namespace blood.drive;
+
+priv struct RustBirSitePool {
+    rows: Map<str, u64> = Map.new()
+    defs: str = ""
+}
+
+priv fn rust_bir_site_word(mut pool: RustBirSitePool, prog: blood.query.ClosedBundle, u: RustBirUnit, origin: Option<u32>) -> str fails { HostRefusal } {
+    let linked = prog.units[u.row]
+    let fallback = try { blood.link.unit_id_sym(linked.id)? } catch {
+        _ => fail HostRefusal { text: "${rust_bir_site(u, origin)}: no native trap site owner for the closed function" }
+    }
+    let owner = compiler.symbol_hex(compiler.symbol_blame_hash(linked.unit.symbol, fallback), 64)
+    let loc = rust_bir_trap_location(u, origin)
+    let expr = compiler.site_expr_word(origin)
+    let suffix = match loc { .Some(text) => "line:$text", .None => "expr:$expr" }
+    let key = "$owner:$suffix"
+    if pool.rows.get_cloned(key) is .Some(row) { return "B2_SITE_$row.word()" }
+    let row = pool.rows.len()
+    pool.rows.insert(key, row)
+    let owner_len = u.blame.len() + 1
+    let owner_text = rust_bir_quote(u.blame)
+    match loc {
+        .Some(text) => pool.defs.push("static B2_SITE_$row: rt::process::LocatedSite<$owner_len, ${text.len() + 1}> = rt::process::LocatedSite::new(${compiler.SITE_LOCATED_EXPR}, $owner_text, ${rust_bir_quote(text)});\n")
+        .None => pool.defs.push("static B2_SITE_$row: rt::process::Site<$owner_len> = rt::process::Site::new($expr, $owner_text);\n")
+    }
+    "B2_SITE_$row.word()"
+}

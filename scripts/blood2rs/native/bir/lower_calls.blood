@@ -2,25 +2,10 @@
 namespace blood.drive;
 
 priv fn rust_bir_callee(mut work: RustBirWork, prog: blood.query.ClosedBundle, u: RustBirUnit, ref_id: u32, site: str) -> u64 fails { HostRefusal } {
-    // Import validated the unit index and the BIR frame reader checked ref range.
     let id = prog.units[u.row].unit.refs[ref_id.to_u64()] ?? fail HostRefusal { text: "$site: call ref $ref_id is unresolved" }
     let row = prog.unit_by_hash.get_cloned(id) ?? fail HostRefusal { text: "$site: ref $ref_id has no closed function" }
     rust_bir_enqueue(mut work, row)
     row
-}
-
-priv fn rust_bir_call_args(args: Vec<compiler.BirCallArg>, site: str) -> str fails { HostRefusal } {
-    let out = ""
-    for arg in args {
-        let code = match arg {
-            .ByValue { reg, convention: .Read | .Move } => rust_bir_reg(reg)
-            .ByPlace { place, convention: .Read } => rust_bir_slot(rust_bir_place(place, site)?)
-            .ByPlace { convention: .Inout, .. } => fail HostRefusal { text: "$site: inout call argument requires a typed place address" }
-            .ByValue { convention: .Inout, .. } | .ByPlace { convention: .Move, .. } => fail HostRefusal { text: "$site: call argument storage contradicts its convention" }
-        }
-        out.push("$code, ")
-    }
-    out
 }
 
 priv struct RustBirCallHeader { params: Vec<compiler.BirParam>, caller_site: bool }
@@ -31,7 +16,11 @@ priv fn rust_bir_call_header(f: compiler.BirFunction) -> RustBirCallHeader {
 
 priv fn rust_bir_callee_header(mut work: RustBirWork, unit: blood.link.LinkUnit, row: u64, site: str) -> RustBirCallHeader fails { HostRefusal } {
     if work.call_headers.get_cloned(row) is .Some(header) { return header }
-    let header = rust_bir_call_header(rust_bir_read_fn(unit, site)?)
+    // Target folding can remove the last requires trap. The definition's
+    // hidden caller-site ABI is derived from the same pruned frame.
+    let f = rust_bir_read_fn(unit, site)?
+    if compiler.needs_target_prune(f) { compiler.rust_bir_prune_target(mut f, unit.unit.types, work.index.target) }
+    let header = rust_bir_call_header(f)
     work.call_headers.insert(row, header.clone())
     header
 }
@@ -40,15 +29,26 @@ priv fn rust_bir_host_caller(work: RustBirWork, row: u64) -> str {
     if work.call_headers.get_cloned(row) is .Some(header) && header.caller_site { "\"<host>\", -1i32, " } else { "" }
 }
 
-priv fn rust_bir_direct_call(mut work: RustBirWork, prog: blood.query.ClosedBundle, u: RustBirUnit, callee: u32, args: Vec<compiler.BirCallArg>, origin: Option<u32>, site: str) -> str fails { HostRefusal } {
-    let row = rust_bir_callee(mut work, prog, u, callee, site)?
+priv fn rust_bir_direct_call(mut work: RustBirWork, prog: blood.query.ClosedBundle, ctx: RustBirPlaceCtx, callee: u32, args: Vec<compiler.BirCallArg>) -> str fails { HostRefusal } {
+    let row = rust_bir_callee(mut work, prog, ctx.u, callee, ctx.site)?
     let target = prog.units[row].unit
     let name = rust_bir_name(row, rust_bir_label(target))
-    let header = rust_bir_callee_header(mut work, target, row, site)?
-    if args.len() != header.params.len() { fail HostRefusal { text: "$site: contradictory linked call parameter count" } }
-    let arg_text = rust_bir_call_args(args, site)?
-    let caller = if header.caller_site {
-        "${rust_bir_quote(u.blame)}, ${compiler.origin_id(origin)}i32, "
-    } else { "" }
-    "$name($arg_text$caller)"
+    let header = rust_bir_callee_header(mut work, target, row, ctx.site)?
+    if args.len() != header.params.len() { fail HostRefusal { text: "${ctx.site}: contradictory linked call parameter count" } }
+    let text = "$name("
+    for i in 0..args.len() { text.push("${rust_bir_arg(ctx, args[i], target.unit.types, header.params[i])?}, ") }
+    if header.caller_site { text.push("${rust_bir_quote(ctx.u.blame)}, ${compiler.origin_id(ctx.origin)}i32, ") }
+    text.push(")")
+    text
+}
+
+priv fn rust_bir_calls_inst(mut out: str, mut work: RustBirWork, prog: blood.query.ClosedBundle, ctx: RustBirPlaceCtx, op: compiler.BirOp) -> bool fails { HostRefusal } {
+    match op {
+        .Call { dst, callee, args } => {
+            let text = rust_bir_direct_call(mut work, prog, ctx, callee, args)?
+            out.push("            r$dst.ptr().write($text);\n")
+            true
+        }
+        _ => false
+    }
 }

@@ -52,3 +52,61 @@ pub fn try_one(n: u64) -> Result<u64, TooBig> {
 pub fn default_user(n: u64) -> u64 {
     checked(n) ?? return 7u64
 }
+
+pub fn catch_both(n: u64) -> u64 {
+    try {
+        let x = checked(n)?
+        checked(x + 2u64)?
+    } catch { TooBig { number } => number, _ => 10u64 }
+}
+
+pub fn catch_one(n: u64) -> u64 fails { TooSmall } {
+    try { checked(n)? } catch { TooBig { number } => number, _ => ? }
+}
+
+pub fn catch_local(n: u64) -> u64 {
+    try { if n > 100u64 { fail TooBig { number: n } }; n + 1u64 } catch { e => e.number }
+}
+
+pub fn try_block(n: u64) -> Option<u64> {
+    try { checked(n)? + 1u64 }
+}
+
+pub fn catch_loop(n: u64) -> u64 {
+    let total=0u64
+    for i in 0u64..n {
+        total += try { if i == 50u64 { break }; checked(i)? } catch { TooSmall { .. } => continue, TooBig { .. } => 100u64 }
+    }
+    total
+}
+
+fn maybe_value(n: u64) -> Option<u64> fails { TooSmall } {
+    if n < 10u64 { fail TooSmall { number: n } }
+    if n == 10u64 { .None } else { .Some(n) }
+}
+
+pub fn mixed_default(n: u64) -> u64 {
+    let opt = maybe_value(n) ?? .Some(7u64)
+    opt ?? 8u64
+}
+
+pub fn nested_option(n: u64) -> Option<u64> {
+    let wrapped = try maybe_value(n)
+    let opt = wrapped.ok()?
+    .Some(opt ?? 8u64)
+}
+
+pub enum MaybeNumber { Empty, Present { value: u64 } }
+
+pub fn structural_default(opt: MaybeNumber) -> u64 {
+    opt ?? 6u64
+}
+
+pub fn clone_option(opt: Option<str>) -> str {
+    let selected = opt ?? "fallback"
+    selected.clone()
+}
+
+pub fn remove_or_return(mut values: Vec<u64>, i: u64) -> u64 {
+    (try values.remove(i)).ok() ?? return 70u64
+}

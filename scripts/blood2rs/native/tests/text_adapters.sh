@@ -39,10 +39,12 @@ roots=(text_adapters.split_owned text_adapters.join_owned text_adapters.uppercas
   text_adapters.signed_default text_adapters.signed_bytes_default text_adapters.radix_default
   text_adapters.small_unsigned_default text_adapters.float_default text_adapters.bool_default
   text_adapters.nested_vec text_adapters.reserved_vec text_adapters.shrink_words text_adapters.clear_words
-  text_adapters.swap_words text_adapters.reverse_numbers text_adapters.vec_size)
+  text_adapters.swap_words text_adapters.reverse_numbers text_adapters.vec_size
+  text_adapters.empty_map text_adapters.reserve_map text_adapters.insert_map text_adapters.insert_view_map text_adapters.put_map
+  text_adapters.has_map text_adapters.has_bytes_map text_adapters.remove_map text_adapters.size_map text_adapters.clear_map)
 manifest "$out/facts.json" "$out/manifest.json"
 "$native" --audit "$out/manifest.json" "$out/audit.json" "${roots[@]}"
-jq -e '.emission_ok and (.emitted | length == 29) and (.diagnostics == []) and (.runtime_crates == ["heme-rt"])' "$out/audit.json"
+jq -e '.emission_ok and (.emitted | length == 39) and (.diagnostics == []) and (.runtime_crates == ["heme-rt"])' "$out/audit.json"
 "$native" --manifest "$out/manifest.json" "$out/converted.rs" "${roots[@]}"
 
 mkdir "$out/src"
@@ -146,6 +148,23 @@ fn generic_vectors_preserve_types_and_mutations() {
     reverse_numbers(&mut values);
     assert_eq!(values, [3, 2, 1]);
 }
+
+#[test]
+fn generic_maps_preserve_owned_keys_and_borrowed_probes() {
+    assert!(empty_map().is_empty());
+    let mut m = reserve_map(3);
+    insert_map(&mut m, String::from("é"), 1);
+    insert_view_map(&mut m, "a\0b", 3);
+    let _ = put_map(&mut m, String::from("é"), 2);
+    assert_eq!(size_map(&m), 2);
+    assert!(has_map(&m, "é") && !has_map(&m, "e"));
+    assert!(has_bytes_map(&m, &[97, 0, 98]) && !has_bytes_map(&m, &[255]));
+    assert_eq!(remove_map(&mut m, "é"), Some(2));
+    assert_eq!(size_map(&m), 1);
+    assert!(!has_map(&m, "é"));
+    clear_map(&mut m);
+    assert_eq!(size_map(&m), 0);
+}
 RS
 cargo test --offline --release --manifest-path "$out/Cargo.toml"
 
@@ -207,3 +226,12 @@ fi
 test ! -e "$out/wrong-swap-effect.rs"
 range=$(jq -r '.expressions[] | select(.caller == "text_adapters.swap_words" and .intrinsic == "buf_swap" and .phase == "checked") | "\(.start)..\(.end)"' "$out/facts.json")
 grep -F "$file:$range: invalid checked call evidence for buf_swap" "$out/wrong-swap-effect.stderr"
+
+jq '.expressions |= map(if .caller == "text_adapters.insert_map" and .callee == "std.Map.insert" and .phase == "checked" then .args[1].release = "read" else . end)' "$out/facts.json" > "$out/wrong-map-key-move.json"
+manifest "$out/wrong-map-key-move.json" "$out/wrong-map-key-move.manifest.json"
+if "$native" --manifest "$out/wrong-map-key-move.manifest.json" "$out/wrong-map-key-move.rs" text_adapters.insert_map 2> "$out/wrong-map-key-move.stderr"; then
+  echo 'accepted a map insertion with contradictory moved-key evidence' >&2; exit 1
+fi
+test ! -e "$out/wrong-map-key-move.rs"
+range=$(jq -r '.expressions[] | select(.caller == "text_adapters.insert_map" and .callee == "std.Map.insert" and .phase == "checked" and .kind == "call") | "\(.start)..\(.end)"' "$out/facts.json")
+grep -F "$file:$range: invalid checked call evidence for std.Map.insert" "$out/wrong-map-key-move.stderr"

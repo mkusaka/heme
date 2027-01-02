@@ -1,0 +1,14 @@
+namespace probe;
+
+fn next(value: u8) -> u8 {
+    value + 1u8
+}
+
+@budget(max_steps: 4)
+fn bounded(value: u8) -> u8 {
+    next(value)
+}
+
+pub fn main() -> u8 {
+    bounded(std.u8.black_box(8u8))
+}

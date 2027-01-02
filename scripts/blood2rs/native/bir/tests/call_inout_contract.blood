@@ -1,0 +1,14 @@
+namespace probe;
+
+fn replenish(mut balance: u8, amount: u8) -> u8
+requires amount != 0u8
+{
+    balance += amount
+    balance
+}
+
+pub fn main() -> u8 {
+    let balance = 5u8
+    let observed = replenish(mut balance, std.u8.black_box(4u8))
+    observed + balance
+}

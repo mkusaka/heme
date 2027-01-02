@@ -1,0 +1,80 @@
+/// Layout-only use of the native linker's type interner. The Rust backend gets exactly
+/// the LLVM backend's canonical type and nominal rows without taking its physical call ABI.
+namespace blood.link;
+
+pub struct RustLayoutBuilder {
+    priv state: DirectState = DirectState {}
+    priv env: DirectEmitEnv
+}
+
+/// `types[k]` maps a used local type id to the Rust build's global type id. The
+/// unused entries are not linked layout dependencies and are left unmapped.
+pub struct RustUnitTypes { types: Vec<u32> }
+
+pub struct RustLayoutTables {
+    module: compiler.BirModule
+    layouts: Vec<LayoutId>
+}
+
+pub fn RustLayoutBuilder.new(nominals: Map<LayoutId, NominalLayout>) -> RustLayoutBuilder {
+    RustLayoutBuilder { env: DirectEmitEnv.of_nominals(nominals) }
+}
+
+/// The constructor above deliberately supplies no runtime ABI table. The Direct type walk
+/// still visits every transitive nominal and field; its optional glue-helper lookups stay off.
+priv fn rust_layout_refs(lu: LinkUnit) -> Vec<Option<DefRef>> {
+    // Only checked type and layout operands consume these refs.
+    [match h { .Some(id) => .Some(.Layout(layout_id_content(id))), .None => .None } for h in lu.refs]
+}
+
+/// The native direct worker registers its callee result layouts before walking callers.
+pub fn RustLayoutBuilder.register_failure(mut b: RustLayoutBuilder, lu: LinkUnit, f: compiler.BirFunction) fails { compiler.BodyGap } {
+    if f.fails is .None { return }
+    let refs = rust_layout_refs(lu)
+    let types = lu.unit.types
+    let failure = failure_set_of(f, refs, types)? ?? fail compiler.BodyGap { reason: "missing checked failure row" }
+    if f.return_type.to_u64() >= types.len() { fail compiler.BodyGap { reason: "failure ABI return type is out of range" } }
+    let .Enum { def } = types[f.return_type.to_u64()] else { fail compiler.BodyGap { reason: "failure ABI must return its checked result enum" } }
+    if db_src_layout(refs, def)? != failure.result_layout { fail compiler.BodyGap { reason: "failure ABI return enum differs from the checked result row" } }
+    let nominal = NominalLayout.Enum { id: failure.result_layout, variants: failure_set_variants(failure), group: failure.group.clone(), types: failure.types.clone(), defs: failure.defs.clone() }
+    if !direct_env_register_callback_nominal(mut b.env.nominal_by_id, nominal) {
+        fail compiler.BodyGap { reason: "contradictory checked result layouts for one linked failure row" }
+    }
+}
+
+pub fn RustLayoutBuilder.unit(mut b: RustLayoutBuilder, lu: LinkUnit, f: compiler.BirFunction) -> RustUnitTypes fails { compiler.BodyGap } {
+    let refs = rust_layout_refs(lu)
+    let types = lu.unit.types
+    b.state.unit_ty_map = Vec.filled(types.len(), Option<u32>.None)
+    b.state.unit_ty_memo = []
+    db_unit_ty(mut b.state, b.env, types, refs, f.return_type)?
+    for p in f.params { db_unit_ty(mut b.state, b.env, types, refs, p.ty)? }
+    for s in f.slots { db_unit_ty(mut b.state, b.env, types, refs, s.ty)? }
+    for t in f.reg_types { db_unit_ty(mut b.state, b.env, types, refs, t)? }
+    let operands: Vec<compiler.OpOperand> = []
+    for block in f.blocks {
+        for inst in block.insts {
+            if inst.ownership is .Some(op) {
+                operands.truncate(0)
+                compiler.BirIds.push_operands(op, mut operands)
+            } else { compiler.bir_op_operands(inst.op, mut operands) }
+            for operand in operands {
+                if operand is .Type(id) { db_unit_ty(mut b.state, b.env, types, refs, id)? }
+            }
+        }
+    }
+    let out: Vec<u32> = [t ?? std.u32.MAX for t in b.state.unit_ty_map]
+    RustUnitTypes { types: move out }
+}
+
+pub fn RustLayoutBuilder.constant(mut b: RustLayoutBuilder, c: UnitConstSlice) -> u32 fails { compiler.BodyGap } {
+    let memo: Vec<DbTyMemo> = []
+    db_ty_with(mut b.state, b.env, c.types, .Layouts { rows: c.defs.view_of() }, c.ty, .Direct, 0u32, false, mut memo)?
+}
+
+pub fn RustLayoutBuilder.finish(mut b: RustLayoutBuilder) -> RustLayoutTables fails { compiler.BodyGap } {
+    let (structs, enums) = direct_finish_nominals(mut b.state, b.env)?
+    let layouts = db_compact_layouts(b.state)?
+    let module = compiler.nominal_unit_module(b.state.layout.types, structs, enums, layouts.len())
+    RustLayoutTables { module: move module, layouts: move layouts }
+}

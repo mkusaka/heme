@@ -1,0 +1,27 @@
+namespace probe;
+
+@derive(Copy)
+struct Point {
+    x: u16
+    y: u8
+}
+
+fn transfer(move point: Point) -> Point {
+    move point
+}
+
+fn sum(point: Point) -> u16 {
+    point.x + point.y.to_u16()
+}
+
+fn through_view(point: view Point) -> u16 {
+    sum(point)
+}
+
+fn increment(mut value: u8) { value += 1u8 }
+
+pub fn main() -> u8 {
+    let point = transfer(Point { x: 15u16, y: 5u8 })
+    increment(mut point.y)
+    through_view(point).to_u8()
+}

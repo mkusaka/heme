@@ -1,0 +1,8 @@
+namespace probe;
+
+@derive(Copy)
+struct Rejected {}
+
+pub fn main() -> () fails { Rejected } {
+    if !std.bool.black_box(true) { fail Rejected {} }
+}

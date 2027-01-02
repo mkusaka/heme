@@ -1,0 +1,109 @@
+/// Register-only LaneOp lowering. Keep lane-order folds and checked mask/storage distinctions.
+namespace blood.drive;
+
+priv fn rust_bir_lane_value_op(mut data: RustBirLayouts, u: RustBirUnit, f: compiler.BirFunction, ty: u32,
+    kind: compiler.LaneOpKind, dst: Option<u32>, args: Vec<u32>, origin: Option<u32>, bounds: compiler.Bounds, site: str,
+) -> Option<(u32, str)> fails { HostRefusal } {
+    let arity: u64 = match kind {
+        .Movemask | .FromBitmask | .PopCount | .ReduceAdd | .WidenU8 | .WidenI8 | .Bitcast => 1u64
+        .SatAdd | .SatSub | .Swizzle | .Compress | .Madd => 2u64
+        .Select | .Alignr | .Fma | .UDot | .SDot | .UsDot => 3u64
+        .Load | .LoadSlice | .Store | .StoreSlice => return .None
+    }
+    let d = dst ?? fail HostRefusal { text: "$site: LaneOp has no destination" }
+    if args.len() != arity { fail HostRefusal { text: "$site: LaneOp operand count contradicts its kind" } }
+    let m = data.tables.module
+    let v = rust_bir_global_type(data, u.row, ty)
+    let result_ty = rust_bir_global_type(data, u.row, f.reg_types[d.to_u64()])
+    let t0 = rust_bir_global_type(data, u.row, f.reg_types[args[0].to_u64()])
+    let t1 = if arity >= 2 { rust_bir_global_type(data, u.row, f.reg_types[args[1].to_u64()]) } else { v }
+    let t2 = if arity >= 3 { rust_bir_global_type(data, u.row, f.reg_types[args[2].to_u64()]) } else { v }
+    let p = rust_bir_lanes(m.types, v, site)?
+    let slots = ""
+    for i in 0..arity { slots.push("let a$i = ${rust_bir_reg(args[i])}; ") }
+    let read = rust_bir_lane_read(p, "a0", "i")
+    let step = rust_bir_lane_stride(p)
+    let n = p.count.to_u64()
+    let mask = RustBirLanes { lane: .U8, count: p.count, mask: true }
+    let mask_sc: compiler.BirScalar = if n <= 32 { .U32 } else { .U64 }
+    if kind is .Movemask | .ReduceAdd {
+        let code = if kind is .Movemask && p.mask && n <= 64 && t0 == v && compiler.node_has_scalar(m.types[result_ty.to_u64()], mask_sc) {
+            "{ $slots let mut bits = 0u64; for i in 0..${n}usize { bits |= ($read as u64) << i; } bits as B2T$result_ty }"
+        } else if kind is .ReduceAdd && !p.mask && n > 0 && t0 == v && rust_bir_lane_matches(p, m.types[result_ty.to_u64()]) {
+            let op: compiler.BirBinOp = if compiler.is_float(p.lane) { .FloatAdd } else { .IntAddWrap }
+            let add = rust_bir_numeric_binary(u, origin, op, "acc", read, .Scalar { scalar: p.lane })?
+            "{ $slots let mut acc = ${rust_bir_lane_read(p, "a0", "0usize")}; for i in 1..${n}usize { acc = $add; } acc }"
+        } else { fail HostRefusal { text: "$site: lane reduction has contradictory operand or result types" } }
+        return .Some((d, move code))
+    }
+    if v != result_ty { fail HostRefusal { text: "$site: LaneOp vector result contradicts its type" } }
+    let code = rust_bir_blank_aggregate(mut data, v, kind is .Compress, site)?
+    code.push(slots)
+    let other = rust_bir_lane_read(p, "a1", "i")
+    let value = match kind {
+        .FromBitmask if p.mask && n <= 64 && compiler.node_has_scalar(m.types[t0.to_u64()], mask_sc) => "(((a0 as u64) >> i) & 1) != 0"
+        .Select if t1 == v && t2 == v && rust_bir_lane_mask(m.types, t0, p.count) =>
+            "if ${rust_bir_lane_read(mask, "a0", "i")} { $other } else { ${rust_bir_lane_read(p, "a2", "i")} }"
+        .SatAdd | .SatSub if t0 == v && t1 == v && !p.mask && compiler.is_int(p.lane) => {
+            let method = if kind is .SatAdd { "saturating_add" } else { "saturating_sub" }
+            "$read.$method($other)"
+        }
+        .PopCount if t0 == v && !p.mask && compiler.is_int(p.lane) => "$read.count_ones() as ${compiler.scalar_spelling(p.lane)}"
+        .Fma if t0 == v && t1 == v && t2 == v && !p.mask && compiler.is_float(p.lane) => {
+            let c = rust_bir_lane_read(p, "a2", "i")
+            if p.lane is .F16 { "rt::numeric::half_truncate(rt::numeric::half_extend($read).mul_add(rt::numeric::half_extend($other), rt::numeric::half_extend($c)))" }
+            else { "$read.mul_add($other, $c)" }
+        }
+        .Swizzle if t0 == v && t1 == v && !p.mask && p.lane is .U8 =>
+            "{ let j = $other as usize; if j < ${n}usize { ${rust_bir_lane_read(p, "a0", "j")} } else { 0u8 } }"
+        .Alignr if t0 == v && t1 == v && !p.mask && p.lane is .U8 && compiler.node_has_scalar(m.types[t2.to_u64()], .U32) => {
+            if !(bounds is .Proved) { code.push("if a2 as u64 > ${n}u64 { ${rust_bir_trap(u, origin, .BoundsCheck)}; } ") }
+            "{ let j = i + a2 as usize; if j < ${n}usize { ${rust_bir_lane_read(p, "a0", "j")} } else { ${rust_bir_lane_read(p, "a1", "(j - ${n}usize)")} } }"
+        }
+        .WidenU8 | .WidenI8 if !p.mask && p.lane is .I16 => {
+            let src = rust_bir_lanes(m.types, t0, site)?
+            let want: compiler.BirScalar = if kind is .WidenU8 { .U8 } else { .I8 }
+            if src.mask || src.lane != want || src.count != p.count { fail HostRefusal { text: "$site: lane widen source shape mismatch" } }
+            "${rust_bir_lane_read(src, "a0", "i")} as i16"
+        }
+        .Compress if t0 == v && !p.mask && rust_bir_lane_mask(m.types, t1, p.count) => {
+            code.push("let mut j = 0usize; for i in 0..${n}usize { if ${rust_bir_lane_read(mask, "a1", "i")} { rt::write_field(&mut result, j * $step, $read); j += 1; } } result }")
+            return .Some((d, move code))
+        }
+        .Bitcast if !p.mask => {
+            let src = rust_bir_lanes(m.types, t0, site)?
+            if src.mask || src.count.to_u64() * rust_bir_lane_stride(src) != n * step { fail HostRefusal { text: "$site: lane bitcast size mismatch" } }
+            code.push("for i in 0..${n * step}usize { rt::write_field(&mut result, i, rt::read_field::<_, u8>(&a0, i)); } result }")
+            return .Some((d, move code))
+        }
+        .UDot | .SDot | .UsDot | .Madd if !p.mask => rust_bir_lane_products(m.types, p, v, t0, t1, t2, kind, site)?
+        _ => fail HostRefusal { text: "$site: LaneOp has contradictory lane, mask or scalar operands" }
+    }
+    code.push("for i in 0..${n}usize { rt::write_field(&mut result, i * $step, $value); } result }")
+    .Some((d, move code))
+}
+
+priv fn rust_bir_lane_mask(types: Vec<compiler.BirTypeNode>, ty: u32, count: u32) -> bool {
+    types[ty.to_u64()] is .Array { elem, len } && len == count && types[elem.to_u64()] is .Bool
+}
+
+priv fn rust_bir_lane_products(types: Vec<compiler.BirTypeNode>, dst: RustBirLanes, v: u32, t0: u32, t1: u32, t2: u32,
+    kind: compiler.LaneOpKind, site: str,
+) -> str fails { HostRefusal } {
+    let pair = kind is .Madd
+    let a = rust_bir_lanes(types, if pair { t0 } else { t1 }, site)?
+    let b = rust_bir_lanes(types, if pair { t1 } else { t2 }, site)?
+    let size = if pair { 2u32 } else { 4u32 }
+    let sa: compiler.BirScalar = if pair { .I16 } else if kind is .SDot { .I8 } else { .U8 }
+    let sb: compiler.BirScalar = if pair { .I16 } else if kind is .UDot { .U8 } else { .I8 }
+    let want: compiler.BirScalar = if kind is .UDot { .U32 } else { .I32 }
+    if (t0 != v && !pair) || dst.lane != want || a.mask || b.mask || a.lane != sa || b.lane != sb
+        || a.count != dst.count * size || a.count != b.count {
+        fail HostRefusal { text: "$site: lane dot product has contradictory group or scalar types" }
+    }
+    let a0 = if pair { "a0" } else { "a1" }
+    let b0 = if pair { "a1" } else { "a2" }
+    let init = if pair { "0i32" } else { rust_bir_lane_read(dst, "a0", "i") }
+    let ty = compiler.scalar_spelling(dst.lane)
+    "{ let mut acc = $init; for j in i * $size..(i + 1) * $size { acc = acc.wrapping_add((${rust_bir_lane_read(a, a0, "j")} as $ty) * (${rust_bir_lane_read(b, b0, "j")} as $ty)); } acc }"
+}
