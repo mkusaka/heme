@@ -1,0 +1,10 @@
+namespace probe;
+
+@inline(never)
+fn check(cp: u32, expected: view str) -> u8 {
+    let s = std.text.from_scalar(cp)
+    if s != expected { return 90u8 }
+    s.len().to_u8()
+}
+
+pub fn main() -> u8 { check(0x2603u32, "☃") + check(0x110000u32, "�") }

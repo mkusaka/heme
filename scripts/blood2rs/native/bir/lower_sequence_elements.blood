@@ -2,7 +2,7 @@
 namespace blood.drive;
 
 priv fn rust_bir_sequence_owns(c: RustBirPlaceCtx, elem: u32) -> bool fails { HostRefusal } {
-    let layout = c.layout ?? fail HostRefusal { text: "${c.site}: missing checked sequence ownership layout" }
+    let .Some(layout) = c.layout else { fail HostRefusal { text: "${c.site}: missing checked sequence ownership layout" } }
     if elem.to_u64() >= layout.own.len() { fail HostRefusal { text: "${c.site}: sequence element ownership type is out of range" } }
     layout.own[elem.to_u64()]
 }
@@ -15,11 +15,11 @@ priv fn rust_bir_sequence_element_glue(mut work: RustBirWork, prog: blood.query.
 priv fn rust_bir_sequence_consume(c: RustBirPlaceCtx, reg: u32, at: Option<compiler.InstPosition>) -> Option<str> fails { HostRefusal } {
     let ty = c.f.reg_types[reg.to_u64()]
     if !rust_bir_sequence_owns(c, ty)? { return .None }
-    let own = c.f.counted ?? fail HostRefusal { text: "${c.site}: missing sequence operand ownership" }
+    let .Some(own) = c.f.counted else { fail HostRefusal { text: "${c.site}: missing sequence operand ownership" } }
+    if reg.to_u64() >= own.regs.len() { fail HostRefusal { text: "${c.site}: missing checked sequence operand ownership row" } }
     if own.regs[reg.to_u64()].borrowed { return .None }
     let position = at ?? fail HostRefusal { text: "${c.site}: owning sequence operand requires its counted instruction position" }
-    let info = rust_bir_sequence_ownership(c, position)?
-    if !info.single_use_dead.contains(reg) { return .None }
+    if !rust_bir_sequence_last_use(c, own, position, reg)? { return .None }
     if rust_bir_managed_header(c.types, ty) { return .Some(rust_bir_clear_header_reg(c, own, reg)) }
     if own.regs[reg.to_u64()].needs_zero { fail HostRefusal { text: "${c.site}: owning sequence element move requires typed aggregate hole clearing" } }
     .Some("r$reg.set_present(false);")
@@ -28,7 +28,8 @@ priv fn rust_bir_sequence_consume(c: RustBirPlaceCtx, reg: u32, at: Option<compi
 /// A borrowed string can be transported as an owner only when all its definitions
 /// form a single borrowed slice chain rooted in an immortal literal.
 priv fn rust_bir_sequence_static_text(c: RustBirPlaceCtx, reg: u32) -> bool fails { HostRefusal } {
-    let own = c.f.counted ?? fail HostRefusal { text: "${c.site}: missing checked static-text ownership" }
+    if !(c.types[c.f.reg_types[reg.to_u64()].to_u64()] is .Str) { return false }
+    let .Some(own) = c.f.counted else { fail HostRefusal { text: "${c.site}: missing checked static-text ownership" } }
     let current = reg
     for _ in 0..c.f.reg_types.len() {
         let i = current.to_u64()

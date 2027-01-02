@@ -21,40 +21,63 @@ priv fn rust_bir_growth_helper(key: str, size: u64, align: u64) -> (str, str) {
     if (a > 16 || derived > 16) && a != derived { ("${key}_aligned", "${a}u64, ") } else { (key.clone(), "") }
 }
 
-priv fn rust_bir_sequence_helper(prog: blood.query.ClosedBundle, mut work: RustBirWork, key: str, params: u64, flag: Option<u64>, site: str) -> (str, u64, u32) fails { HostRefusal } {
+priv enum RustBirSequenceParam { Word, CodePoint, Flag, TextRead }
+
+priv fn rust_bir_sequence_signature(prog: blood.query.ClosedBundle, mut work: RustBirWork, key: str, params: Vec<RustBirSequenceParam>, site: str) -> (str, u64, u32) fails { HostRefusal } {
     let sym = rust_bir_runtime_name(prog, mut work, key, site)?
     let id = prog.rt_by_name.get_cloned(key) ?? fail HostRefusal { text: "$site: missing runtime product $key" }
     let row = prog.unit_by_id.get_cloned(id) ?? fail HostRefusal { text: "$site: unresolved runtime product $key" }
     let target = prog.units[row].unit
-    let f = rust_bir_read_fn(target, site)?
-    if f.params.len() != params || compiler.checks_requires(f) {
+    let f = rust_bir_read_target_fn(target, prog.target, site)?
+    if f.params.len() != params.len() || f.fails is .Some || compiler.checks_requires(f) {
         fail HostRefusal { text: "$site: contradictory runtime calling convention $key" }
     }
-    for i in 0..params {
+    for i in 0..params.len() {
         let p = f.params[i]
         let node = target.unit.types[p.ty.to_u64()]
-        let valid = if flag == .Some(i) { node is .Bool } else { node is .Scalar { scalar: .U64 } }
-        if !valid || rust_bir_indirect(node, p.convention) { fail HostRefusal { text: "$site: contradictory runtime parameter $i in $key" } }
+        let indirect = rust_bir_indirect(node, p.convention)
+        let valid = match params[i] {
+            .Word => !indirect && node is .Scalar { scalar: .U64 }
+            .CodePoint => !indirect && node is .Scalar { scalar: .U32 }
+            .Flag => !indirect && node is .Bool
+            .TextRead => indirect && p.convention is .Read && node is .Str
+        }
+        if !valid { fail HostRefusal { text: "$site: contradictory runtime parameter $i in $key" } }
     }
     (sym, row, f.return_type)
 }
 
+priv fn rust_bir_sequence_helper(prog: blood.query.ClosedBundle, mut work: RustBirWork, key: str, params: u64, flag: Option<u64>, site: str) -> (str, u64, u32) fails { HostRefusal } {
+    let types: Vec<RustBirSequenceParam> = [if flag == .Some(i) { RustBirSequenceParam.Flag } else { RustBirSequenceParam.Word } for i in 0..params]
+    rust_bir_sequence_signature(prog, mut work, key, types, site)?
+}
+
 priv fn rust_bir_growth_tuple(prog: blood.query.ClosedBundle, mut work: RustBirWork, key: str, count: u64, params: u64, flag: Option<u64>, site: str) -> (str, Vec<u64>) fails { HostRefusal } {
     let (sym, row, ret) = rust_bir_sequence_helper(prog, mut work, key, params, flag, site)?
-    let data = work.physical ?? fail HostRefusal { text: "$site: missing checked runtime tuple layout" }
+    // The audit keeps walking after a refusal. Temporarily move the table out and
+    // restore it on both branches; unpacking the borrowed Option copies all units.
+    let data = std.mem.take(mut work.physical) ?? fail HostRefusal { text: "$site: missing checked runtime tuple layout" }
+    let result: Result<Vec<u64>, HostRefusal> = try { rust_bir_growth_offsets(data, row, ret, key, count, site)? }
+    work.physical = .Some(move data)
+    match move result {
+        .Ok(offsets) => (sym, move offsets)
+        .Err(why) => fail why
+    }
+}
+
+priv fn rust_bir_growth_offsets(data: RustBirLayouts, row: u64, ret: u32, key: str, count: u64, site: str) -> Vec<u64> fails { HostRefusal } {
     let ty = rust_bir_global_type(data, row, ret)
-    let m = data.tables.module
-    let .Tuple { items } = m.types[ty.to_u64()] else { fail HostRefusal { text: "$site: contradictory runtime result $key: expected tuple" } }
+    let .Tuple { items } = data.tables.module.types[ty.to_u64()] else { fail HostRefusal { text: "$site: contradictory runtime result $key: expected tuple" } }
     if items.len() != count { fail HostRefusal { text: "$site: contradictory runtime tuple length $key" } }
     let offsets: Vec<u64> = []
     let fields = data.shapes[ty.to_u64()].fields
     if fields.len() != count { fail HostRefusal { text: "$site: missing runtime tuple layout $key" } }
     for i in 0..count {
-        if !(m.types[items[i].to_u64()] is .Scalar { scalar: .U64 }) { fail HostRefusal { text: "$site: contradictory runtime tuple field $key" } }
+        if !(data.tables.module.types[items[i].to_u64()] is .Scalar { scalar: .U64 }) { fail HostRefusal { text: "$site: contradictory runtime tuple field $key" } }
         let offset = fields[i] ?? fail HostRefusal { text: "$site: missing runtime tuple field offset $key" }
         offsets.push(offset)
     }
-    (sym, move offsets)
+    offsets
 }
 
 priv fn rust_bir_buf_grow(mut work: RustBirWork, prog: blood.query.ClosedBundle, c: RustBirPlaceCtx, place: compiler.BirPlace, used: u32, new_cap: u32, bounds: compiler.Bounds) -> str fails { HostRefusal } {

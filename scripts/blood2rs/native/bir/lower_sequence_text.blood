@@ -29,7 +29,7 @@ priv fn rust_bir_buf_str_view(mut work: RustBirWork, prog: blood.query.ClosedBun
             let own = c.f.counted ?? fail HostRefusal { text: "${c.site}: missing solved buffer string view ownership" }
             if own.regs[dst.to_u64()].borrowed { "rt::Str::from_view(seq, ${std.rt.STR_CAP_BORROWED}u64)" }
             else {
-                let copy = rust_bir_runtime_name(prog, mut work, "std.rt.str_copy_bytes", c.site)?
+                let copy = rust_bir_text_copy_product(mut work, prog, c)?
                 "$copy(seq.data.expose_address(), seq.len, ${rust_bir_sequence_runtime_site(mut work, prog, c)?})"
             }
         }
@@ -47,7 +47,7 @@ priv fn rust_bir_utf8_unchecked(mut work: RustBirWork, prog: blood.query.ClosedB
     if !(c.types[ty.to_u64()] is .Slice { elem } && c.types[elem.to_u64()] is .Scalar { scalar: .U8 }) {
         fail HostRefusal { text: "${c.site}: BIR unchecked UTF-8 construction requires a byte slice" }
     }
-    let copy = rust_bir_runtime_name(prog, mut work, "std.rt.str_copy_bytes", c.site)?
+    let copy = rust_bir_text_copy_product(mut work, prog, c)?
     let args = "let seq = ${rust_bir_reg(src)};"
     let site = rust_bir_sequence_runtime_site(mut work, prog, c)?
     let heap = "$copy(seq.data.expose_address(), seq.len, $site)"
