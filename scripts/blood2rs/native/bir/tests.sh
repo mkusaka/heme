@@ -3,11 +3,11 @@
 set -euo pipefail
 source "$(dirname "$0")/steps.sh"
 if (( $# < 4 || $# > 5 )); then
-    echo 'usage: tests.sh OFFICIAL_BLOOD BLOOD_BIR PINNED_STD_SOURCE NEW_SCRATCH [all|traps|checked]' >&2
+    echo 'usage: tests.sh OFFICIAL_BLOOD BLOOD_BIR PINNED_STD_SOURCE NEW_SCRATCH [all|traps|checked|shape|refusals]' >&2
     exit 2
 fi
 case ${5:-all} in
-    all|traps|checked) ;;
+    all|traps|checked|shape|refusals) ;;
     *) echo "unknown BIR test group: $5" >&2; exit 2;;
 esac
 blood=$(realpath "$1")
@@ -66,65 +66,95 @@ entry_refusal() {
     [[ -z $(find rust -mindepth 1 -print -quit) ]]
 }
 
-traps() {
-    local test_name
-    for test_name in trap_overflow trap_division trap_requires trap_ensures utf8_boundary; do
-        fixture "$test_name"
-        paired "$test_name" 101
-    done
+frame_shape() {
+    # Inspect just the fixture function: a linked startup helper may have its own shell.
+    awk -v fn="^pub[(]crate[)] fn f_[0-9]+_probe_probe_$1[(]" -v wanted="$2" '
+        $0 ~ fn { seen++; inside = 1 }
+        /^}/ { inside = 0 }
+        inside && /let mut bb = 0u32;/ { dispatch++ }
+        END { exit !(seen == 1 && dispatch == wanted) }
+    ' rust/*.rs || { echo "$1: unexpected generated Rust frame shell" >&2; return 1; }
 }
 
-checked_arithmetic() {
-    fixture arithmetic_checked
-    paired arithmetic_checked 39
-    fixture trap_negation
-    paired trap_negation 101
-    fixture trap_signed_division
-    paired trap_signed_division 101
+run_case() {
+    local name=$1
+    if (( jobs > 1 )); then
+        export BLOOD_CACHE_DIR="$work/$name-cache" TMPDIR="$work/$name-tmp"
+        mkdir "$TMPDIR"
+    fi
+    case $name in
+        entry_param) entry_refusal "$name" "program parameters: a program's entry takes none"; return;;
+        sequence_growth) refusal "$name" 'requires typed drop glue'; return;;
+    esac
+    fixture "$name"
+    case $name in
+        unit)
+            paired "$name" 0
+            frame_shape main 0
+            if RUSTC=/usr/bin/false "$here/convert.sh" "$bir" "$PWD/bir-db" '' rust-build-failed > rust-build-failed.log 2>&1; then
+                echo 'expected Rust compiler failure' >&2
+                return 1
+            fi
+            grep -F 'Rust program for probe.main' rust-build-failed.log
+            [[ -z $(find rust-build-failed -mindepth 1 -print -quit) ]];;
+        arithmetic) paired "$name" 45; frame_shape triangular 1;;
+        generic)
+            paired "$name" 7
+            "$here/inventory.sh" "$bir" "$PWD/bir-db" '' coverage fragment > inventory.log 2>&1 || { tail -80 inventory.log; return 1; }
+            jq -e '.entry_linked_ready and .linked_ready > 0' coverage/coverage.json
+            [[ -s coverage/libblood_fragment.rlib ]];;
+        constants) paired "$name" 19;;
+        places) paired "$name" 42;;
+        wide_view) paired "$name" 4;;
+        call_inout) paired "$name" 11;;
+        linked_service) paired "$name" 24;;
+        aggregate) paired "$name" 3;;
+        physical_values) paired "$name" 17;;
+        baked_record)
+            paired "$name" 32
+            "$here/layouts.sh" "$bir" "$PWD/bir-db" '' layouts > layouts.log 2>&1 || { tail -80 layouts.log; return 1; };;
+        sequence_headers) paired "$name" 5;;
+        mixed_headers) paired "$name" 35;;
+        arithmetic_checked) paired "$name" 39;;
+        trap_*|utf8_boundary) paired "$name" 101;;
+        *) echo "unknown BIR test case: $name" >&2; return 2;;
+    esac
 }
 
+jobs=${BLOOD_BIR_TEST_JOBS:-1}
+if [[ ! $jobs =~ ^[1-9][0-9]?$ ]]; then
+    echo 'BLOOD_BIR_TEST_JOBS must be an integer from 1 to 99' >&2
+    exit 2
+fi
+traps=(trap_overflow trap_division trap_requires trap_ensures utf8_boundary)
+checked=(arithmetic_checked trap_negation trap_signed_division)
 case ${5:-all} in
-    traps) traps; exit;;
-    checked) checked_arithmetic; exit;;
+    traps) cases=("${traps[@]}");;
+    checked) cases=("${checked[@]}");;
+    shape) cases=(unit arithmetic);;
+    refusals) cases=(entry_param sequence_growth);;
+    all) cases=(unit arithmetic generic constants places wide_view call_inout linked_service aggregate
+        physical_values baked_record sequence_headers mixed_headers "${checked[@]}" "${traps[@]}"
+        entry_param sequence_growth);;
 esac
 
-fixture unit
-paired unit 0
-if RUSTC=/usr/bin/false "$here/convert.sh" "$bir" "$PWD/bir-db" '' rust-build-failed > rust-build-failed.log 2>&1; then
-    echo 'expected Rust compiler failure' >&2
-    exit 1
-fi
-grep -F 'Rust program for probe.main' rust-build-failed.log
-[[ -z $(find rust-build-failed -mindepth 1 -print -quit) ]]
-fixture arithmetic
-paired arithmetic 45
-fixture generic
-paired generic 7
-"$here/inventory.sh" "$bir" "$PWD/bir-db" '' coverage fragment > inventory.log 2>&1 || { tail -80 inventory.log; exit 1; }
-jq -e '.entry_linked_ready and .linked_ready > 0' coverage/coverage.json
-[[ -s coverage/libblood_fragment.rlib ]]
-fixture constants
-paired constants 19
-fixture places
-paired places 42
-fixture wide_view
-paired wide_view 4
-fixture call_inout
-paired call_inout 11
-fixture linked_service
-paired linked_service 24
-fixture aggregate
-paired aggregate 3
-fixture physical_values
-paired physical_values 17
-fixture baked_record
-paired baked_record 32
-"$here/layouts.sh" "$bir" "$PWD/bir-db" '' layouts > layouts.log 2>&1 || { tail -80 layouts.log; exit 1; }
-fixture sequence_headers
-paired sequence_headers 5
-fixture mixed_headers
-paired mixed_headers 35
-checked_arithmetic
-traps
-entry_refusal entry_param 'program entry takes no parameters'
-refusal sequence_growth 'requires typed drop glue'
+# Start each case outside a conditional so failure inside it is still subject to errexit.
+# Wait and collect all results even if one fixture refuses or produces different output.
+failed=0
+for ((i = 0; i < ${#cases[@]}; i += jobs)); do
+    pids=()
+    for ((j = i; j < i + jobs && j < ${#cases[@]}; j++)); do
+        (run_case "${cases[j]}") > "$work/${cases[j]}.log" 2>&1 &
+        pids+=("$!")
+    done
+    for ((k = 0; k < ${#pids[@]}; k++)); do
+        name=${cases[i+k]}
+        if ! wait "${pids[k]}"; then
+            printf '%s: failed (see %s/%s.log)\n' "$name" "$work" "$name" >&2
+            failed=$((failed + 1))
+        fi
+        cat "$work/$name.log"
+    done
+done
+printf 'BIR probes: %s/%s passed, %s failed\n' "$((${#cases[@]} - failed))" "${#cases[@]}" "$failed"
+(( failed == 0 ))
