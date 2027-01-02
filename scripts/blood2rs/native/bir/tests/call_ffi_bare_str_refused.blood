@@ -1,0 +1,10 @@
+namespace probe;
+
+shareable extern service Environment {
+    fn setenv(key: str, value: std.ffi.CStr, overwrite: i32) -> i32 = "setenv";
+}
+
+pub fn main() -> u8 {
+    let rc = provide { Environment } { Environment.setenv("BLOOD_BIR_FFI_TEST", c"value", 1i32) }
+    if rc == 0i32 { 26u8 } else { 91u8 }
+}

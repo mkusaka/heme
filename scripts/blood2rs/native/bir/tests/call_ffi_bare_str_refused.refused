@@ -1,0 +1,2 @@
+[check] rejected extern_signature: setenv parameter 1: bare `str` and `view str` cannot cross C ABI;
+(in src/probe.blood:3:1)
