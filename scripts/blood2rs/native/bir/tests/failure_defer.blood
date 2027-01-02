@@ -1,0 +1,23 @@
+namespace probe;
+
+@derive(Copy)
+struct Rejected { amount: u8 }
+
+@inline(never)
+fn cleanup(mut amount: u8) { amount += 3u8 }
+
+@inline(never)
+fn settle(mut amount: u8, reject: bool) -> u8 fails { Rejected } {
+    defer cleanup(mut amount)
+    if reject { fail Rejected { amount: amount + 4u8 } }
+    amount
+}
+
+pub fn main() -> u8 {
+    let total = 1u8
+    let rejected = try { settle(mut total, std.bool.black_box(true))? } catch {
+        Rejected { amount } => amount
+    }
+    let accepted = settle(mut total, std.bool.black_box(false)) ?? 99u8
+    rejected + accepted + total
+}
