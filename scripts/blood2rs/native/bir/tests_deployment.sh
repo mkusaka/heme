@@ -1,0 +1,50 @@
+#!/usr/bin/env bash
+# Preserve the compiler's deployment target even without package C inputs.
+set -euo pipefail
+source "$(dirname "$0")/steps.sh"
+if (( $# != 4 )); then echo 'usage: tests_deployment.sh OFFICIAL_BLOOD BLOOD_BIR PINNED_STD_SOURCE NEW_SCRATCH' >&2; exit 2; fi
+if [[ $(uname -s) != Darwin ]]; then printf 'deployment: skipped (not macOS)\n'; exit 0; fi
+blood=$(realpath "$1")
+bir=$(realpath "$2")
+std=$(realpath "$3")
+mkdir "$4"
+work=$(realpath "$4")
+here=$(cd "$(dirname "$0")" && pwd)
+export BLOOD_CACHE_DIR="$work/cache" TMPDIR="$work/tmp"
+mkdir "$TMPDIR"
+
+fixture() {
+    cd "$work/$1"
+    git init -q
+    printf 'Workspace { toolchain: "0.0.28", members: ["std", "."] }\n' > workspace.blood
+    cp -R "$std" ./std
+}
+
+minos() { bir_step otool -l "$1" | awk '$1 == "minos" && !printed++ { print $2 }'; }
+
+paired() {
+    local label=$1 expected_status=$2 expected_minos=$3 ref_rc=0 rs_rc=0 native_minos rust_minos
+    bir_step "$blood" build --offline --dev --db ref-db probe.main -o reference
+    "$here/convert.sh" "$bir" bir-db probe.main rust
+    native_minos=$(minos reference)
+    rust_minos=$(minos rust/program)
+    [[ $native_minos == "$expected_minos" && $rust_minos == "$native_minos" ]]
+    ./reference >ref.out 2>ref.err || ref_rc=$?
+    ./rust/program >rs.out 2>rs.err || rs_rc=$?
+    diff -u ref.out rs.out
+    diff -u ref.err rs.err
+    [[ $ref_rc == "$expected_status" && $rs_rc == "$expected_status" ]]
+    printf 'deployment (%s): native and Rust minos=%s, status=%s, and streams match\n' "$label" "$native_minos" "$rs_rc"
+}
+
+mkdir -p "$work/default/src"
+printf 'Package { name: "probe", entry: "probe.main" }\n' > "$work/default/package.blood"
+cp "$here/tests/unit.blood" "$work/default/src/probe.blood"
+fixture default
+unset MACOSX_DEPLOYMENT_TARGET
+paired no-native-inputs 0 15.0
+
+cp -R "$here/tests/host_ffi" "$work/override"
+fixture override
+export MACOSX_DEPLOYMENT_TARGET=14.5.1
+paired native-inputs 47 "$MACOSX_DEPLOYMENT_TARGET"

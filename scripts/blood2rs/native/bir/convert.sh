@@ -23,14 +23,17 @@ jq=${JQ:-jq}
 "$jq" -j '
     def arg: if (type == "string") and (index("\u0000") == null) then ., "\u0000"
              else error("invalid native link argument") end;
-    (.linker | arg), (.args[] | arg)
+    (.linker | arg), (.macos_deployment_target | arg), (.args[] | arg)
 ' "$manifest" > "$tmp/link-args"
 link_flags=()
 {
     IFS= read -r -d '' linker
+    IFS= read -r -d '' deployment
     if [[ -n $linker ]]; then link_flags+=(-C "linker=$linker"); fi
     while IFS= read -r -d '' arg; do link_flags+=(-C "link-arg=$arg"); done
 } < "$tmp/link-args"
+# Keep Rust objects and the final link on the same deployment target as Blood's C objects.
+if [[ -n $deployment ]]; then export MACOSX_DEPLOYMENT_TARGET="$deployment"; fi
 bir_runtime_rlib "$tmp/libblood_bir_rt.rlib"
 bir_step "${RUSTC:-rustc}" --crate-name blood_program --edition=2024 -D unsafe-code \
     --extern "rt=$tmp/libblood_bir_rt.rlib" ${link_flags[@]+"${link_flags[@]}"} "$tmp/main.rs" -o "$tmp/program"
