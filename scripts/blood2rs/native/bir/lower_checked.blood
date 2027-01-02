@@ -16,6 +16,7 @@ priv struct RustBirWork {
     arena_init_receipt: Option<RustBirArenaInitReceipt> = .None
     try_push_receipt: Option<RustBirTryPushReceipt> = .None
     baked_sequence_loaded: Option<u32> = .None
+    sequence_read_pairs: Map<u32, compiler.InstPosition> = Map.new()
     literals: Map<str, u64> = Map.new()
     literal_defs: str = ""
     sites: RustBirSitePool = RustBirSitePool {}
@@ -126,6 +127,7 @@ priv fn rust_bir_emit_inst(mut out: str, mut work: RustBirWork, prog: blood.quer
 priv fn rust_bir_emit_fn(mut out: str, mut work: RustBirWork, prog: blood.query.ClosedBundle,
     sources: Map<blood.link.UnitId, compiler.UnitSource>, row: u64, as_entry: bool = false,
 ) -> str fails { HostRefusal } {
+    work.sequence_read_pairs = Map.new()
     let lu = prog.units[row]
     let u = rust_bir_context(lu, row, sources)
     let site = rust_bir_site(u, .None)
@@ -171,6 +173,8 @@ priv fn rust_bir_emit_fn(mut out: str, mut work: RustBirWork, prog: blood.query.
     let cells = rust_bir_frame_host_cells(mut work, prog, u, f)
     let frame = RustBirPlaceCtx { f, types, site, u, origin: .None, layout }
     let baked_projections = rust_bir_baked_projection_plan(mut work, prog, frame)?
+    let sequence_read_pairs = rust_bir_sequence_read_pairs(mut work, frame)?
+    work.sequence_read_pairs = move sequence_read_pairs
     rust_bir_ownership_frame(mut out, frame)
     rust_bir_failure_frame(mut out, mut work, prog, f, u, layout)?
     if counted { rust_bir_step_enter(mut out, f) }
@@ -233,6 +237,7 @@ priv fn rust_bir_emit_fn(mut out: str, mut work: RustBirWork, prog: blood.query.
     }
     rust_bir_frame_shell_end(mut out, dispatch)
     rust_bir_emit_c_export(mut out, mut work, name, u, f, prog.target)?
+    work.sequence_read_pairs = Map.new()
     ret
 }
 
