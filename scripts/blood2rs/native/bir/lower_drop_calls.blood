@@ -1,0 +1,36 @@
+/// Owning by-value call operands acquire their native argument homes before
+/// other arguments evaluate trapping projections. The call still takes plain bits.
+namespace blood.drive;
+
+priv struct RustBirStagedArgs {
+    prelude: str = ""
+    values: Map<u64, str> = Map.new()
+}
+
+priv fn rust_bir_call_move_stage(prog: blood.query.ClosedBundle, mut work: RustBirWork,
+    c: RustBirPlaceCtx, at: compiler.InstPosition, args: Vec<compiler.BirCallArg>,
+) -> Option<RustBirStagedArgs> fails { HostRefusal } {
+    let own = c.f.counted ?? fail HostRefusal { text: "${c.site}: call has no solved BIR ownership" }
+    let mut_idx = 0u64
+    while mut_idx < c.f.blocks.len() && c.f.blocks[mut_idx].id != at.block { mut_idx += 1 }
+    if mut_idx >= c.f.blocks.len() || at.index >= c.f.blocks[mut_idx].insts.len() {
+        fail HostRefusal { text: "${c.site}: missing solved BIR call position" }
+    }
+    let inst = c.f.blocks[mut_idx].insts[at.index]
+    if !(inst.op is .Call { args: actual, .. } && actual.len() == args.len() && inst.origin == at.origin) {
+        fail HostRefusal { text: "${c.site}: contradictory BIR call position or argument count" }
+    }
+    let info = own.blocks[mut_idx].insts[at.index]
+    let stage = RustBirStagedArgs {}
+    for i in 0..args.len() {
+        let .ByValue { reg, convention: .Move } = args[i] else { continue }
+        if reg.to_u64() >= c.f.reg_types.len() { fail HostRefusal { text: "${c.site}: missing BIR Move argument register $reg" } }
+        let ty = c.f.reg_types[reg.to_u64()]
+        if !rust_bir_owned_value(c, ty) || rust_bir_immortal_reg(c.f, reg) { continue }
+        if info.single_use_dead.contains(reg) && !own.regs[reg.to_u64()].borrowed { continue }
+        let retain = rust_bir_slot_glue(prog, mut work, c, ty, "arg_hold_$i.ptr()", c.site, .Retain)?
+        stage.prelude.push("let arg_hold_$i = rt::Slot::with(${rust_bir_reg(reg)}); $retain ")
+        stage.values.insert(i, "arg_hold_$i.ptr().read()")
+    }
+    if stage.values.len() == 0 { .None } else { .Some(move stage) }
+}
