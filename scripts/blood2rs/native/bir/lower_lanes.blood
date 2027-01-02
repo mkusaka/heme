@@ -1,0 +1,155 @@
+/// Scalarize lanes without making the Rust compiler choose the aggregate ABI.
+namespace blood.drive;
+
+@derive(Copy)
+priv struct RustBirLanes { lane: compiler.BirScalar, count: u32, mask: bool }
+
+priv fn rust_bir_lanes(types: Vec<compiler.BirTypeNode>, ty: u32, site: str) -> RustBirLanes fails { HostRefusal } {
+    if ty.to_u64() >= types.len() { fail HostRefusal { text: "$site: lane type id is out of range" } }
+    match types[ty.to_u64()] {
+        .Simd { lane, width } => RustBirLanes { lane, count: width, mask: false }
+        .Array { elem, len } if elem.to_u64() < types.len() && types[elem.to_u64()] is .Bool =>
+            RustBirLanes { lane: .U8, count: len, mask: true }
+        _ => fail HostRefusal { text: "$site: lane operation expects SIMD or a boolean lane array" }
+    }
+}
+
+priv fn rust_bir_is_lane_type(types: Vec<compiler.BirTypeNode>, ty: u32) -> bool {
+    match types[ty.to_u64()] {
+        .Simd => true
+        .Array { elem } => types[elem.to_u64()] is .Bool
+        _ => false
+    }
+}
+
+priv fn rust_bir_lane_matches(p: RustBirLanes, item: compiler.BirTypeNode) -> bool {
+    if p.mask { item is .Bool } else { compiler.node_has_scalar(item, p.lane) }
+}
+
+priv fn rust_bir_lane_stride(p: RustBirLanes) -> u64 { compiler.bit_width(p.lane) / 8u64 }
+
+priv fn rust_bir_lane_read(p: RustBirLanes, blob: str, i: str) -> str {
+    let t = rust_bir_lane_rust_type(p)
+    "rt::read_field::<_, $t>(&$blob, $i * ${rust_bir_lane_stride(p)})"
+}
+
+priv fn rust_bir_lanes_inst(mut out: str, mut work: RustBirWork, c: RustBirPlaceCtx, inst: compiler.BirInst) -> bool fails { HostRefusal } {
+    if inst.op is .LaneOp { dst, ty, kind, args, place, bounds } && kind.stores_place() {
+        if dst is .Some { fail HostRefusal { text: "${c.site}: SIMD store also defines a register" } }
+        rust_bir_lane_store(mut out, c, ty, args, place, kind is .Store, bounds)?
+        return true
+    }
+    if !(inst.op is .LaneSplat | .LaneGet | .LaneBinary | .LaneOp)
+        && !(inst.op is .Unary { src } && rust_bir_is_lane_type(c.types, c.f.reg_types[src.to_u64()]))
+        && !(inst.op is .Binary { op, operand_ty } && (op is .RotateLeft | .RotateRight) && c.types[operand_ty.to_u64()] is .Simd) { return false }
+    let data = std.mem.take(mut work.physical) ?? fail HostRefusal { text: "${c.site}: lane operation requires physical layouts" }
+    let result: Result<Option<(u32, str)>, HostRefusal> = try { rust_bir_basic_lane(mut data, c, inst)? }
+    work.physical = .Some(move data)
+    match move result {
+        .Ok(.Some((dst, code))) => { out.push("            r$dst.ptr().write($code);\n"); true }
+        .Ok(.None) => false
+        .Err(why) => fail why
+    }
+}
+
+priv fn rust_bir_basic_lane(mut data: RustBirLayouts, c: RustBirPlaceCtx, inst: compiler.BirInst) -> Option<(u32, str)> fails { HostRefusal } {
+    let u = c.u; let f = c.f; let site = c.site
+    let types = data.tables.module.types
+    match inst.op {
+        .LaneOp { dst, ty, kind, args, place, bounds } => {
+            if place is .Some { fail HostRefusal { text: "$site: SIMD value operation records a destination place" } }
+            if kind is .Load | .LoadSlice {
+                let d = dst ?? fail HostRefusal { text: "$site: SIMD load does not define a destination" }
+                .Some((d, rust_bir_lane_load(mut data, c, d, ty, args, kind is .Load, bounds)?))
+            } else { rust_bir_lane_value_op(mut data, u, f, ty, kind, dst, args, inst.origin, bounds, site)? }
+        }
+        .LaneSplat { dst, ty, src } => {
+            let v = rust_bir_global_type(data, u.row, ty)
+            let p = rust_bir_lanes(types, v, site)?
+            let item = rust_bir_global_type(data, u.row, f.reg_types[src.to_u64()])
+            if f.reg_types[dst.to_u64()] != ty || !rust_bir_lane_matches(p, types[item.to_u64()]) {
+                fail HostRefusal { text: "$site: contradictory LaneSplat source or destination" }
+            }
+            let code = rust_bir_blank_aggregate(mut data, v, false, site)?
+            code.push("let lane = ${rust_bir_reg(src)}; for i in 0..${p.count}usize { rt::write_field(&mut result, i * ${rust_bir_lane_stride(p)}, lane); } result }")
+            .Some((dst, move code))
+        }
+        .LaneGet { dst, ty, src, index, bounds } => {
+            let v = rust_bir_global_type(data, u.row, ty)
+            let p = rust_bir_lanes(types, v, site)?
+            let item = rust_bir_global_type(data, u.row, f.reg_types[dst.to_u64()])
+            let source = rust_bir_global_type(data, u.row, f.reg_types[src.to_u64()])
+            if source != v || !rust_bir_lane_matches(p, types[item.to_u64()]) {
+                fail HostRefusal { text: "$site: contradictory LaneGet source or destination" }
+            }
+            let guard = if bounds is .Proved { "" } else {
+                rust_bir_index_guard(rust_bir_bounds_message(c), "idx", "${p.count}u64")
+            }
+            let get = rust_bir_lane_read(p, "vec", "idx as usize")
+            .Some((dst, "{ let idx = ${rust_bir_reg(index)} as u64; $guard let vec = ${rust_bir_reg(src)}; $get }"))
+        }
+        .Unary { dst, op, src } if rust_bir_is_lane_type(c.types, f.reg_types[src.to_u64()]) => {
+            let ty = rust_bir_global_type(data, u.row, f.reg_types[dst.to_u64()])
+            if ty != rust_bir_global_type(data, u.row, f.reg_types[src.to_u64()]) { fail HostRefusal { text: "$site: vector Unary source and destination types differ" } }
+            let p = rust_bir_lanes(types, ty, site)?
+            let node: compiler.BirTypeNode = if p.mask { .Bool } else { .Scalar { scalar: p.lane } }
+            let value = rust_bir_numeric_unary(u, inst.origin, op, "lane", rust_bir_lane_rust_type(p), node)
+            let out = rust_bir_blank_aggregate(mut data, ty, false, site)?
+            out.push("let lanes = ${rust_bir_reg(src)}; for i in 0..${p.count}usize { let lane = ${rust_bir_lane_read(p, "lanes", "i")}; rt::write_field(&mut result, i * ${rust_bir_lane_stride(p)}, $value); } result }")
+            .Some((dst, move out))
+        }
+        .LaneBinary { dst, ty, op, lhs, rhs } =>
+            .Some((dst, rust_bir_lane_binary(mut data, u, f, inst.origin, ty, op, dst, lhs, rhs, false, site)?))
+        .Binary { dst, operand_ty, op, lhs, rhs }
+            if (op is .RotateLeft | .RotateRight) && types[rust_bir_global_type(data, u.row, operand_ty).to_u64()] is .Simd =>
+            .Some((dst, rust_bir_lane_binary(mut data, u, f, inst.origin, operand_ty, op, dst, lhs, rhs, true, site)?))
+        _ => .None
+    }
+}
+
+priv fn rust_bir_lane_binary(mut data: RustBirLayouts, u: RustBirUnit, f: compiler.BirFunction,
+    origin: Option<u32>, ty: u32, op: compiler.BirBinOp, dst: u32, lhs: u32, rhs: u32, scalar_rhs: bool, site: str,
+) -> str fails { HostRefusal } {
+    let types = data.tables.module.types
+    let v = rust_bir_global_type(data, u.row, ty)
+    let result_ty = rust_bir_global_type(data, u.row, f.reg_types[dst.to_u64()])
+    let p = rust_bir_lanes(types, v, site)?
+    let q = rust_bir_lanes(types, result_ty, site)?
+    if p.count != q.count || (if compiler.is_comparison(op) { !q.mask } else { result_ty != v })
+        || f.reg_types[lhs.to_u64()] != ty || (!scalar_rhs && f.reg_types[rhs.to_u64()] != ty) {
+        fail HostRefusal { text: "$site: contradictory vector binary operands or destination" }
+    }
+    let a = rust_bir_lane_read(p, "left", "i")
+    let b = if scalar_rhs { "right" } else { rust_bir_lane_read(p, "right", "i") }
+    let node: compiler.BirTypeNode = if p.mask { .Bool } else { .Scalar { scalar: p.lane } }
+    let value = rust_bir_numeric_binary(u, origin, op, a, b, node)?
+    let code = rust_bir_blank_aggregate(mut data, result_ty, false, site)?
+    code.push("let left = ${rust_bir_reg(lhs)}; let right = ${rust_bir_reg(rhs)}; ")
+    // LLVM checks every divisor for zero before considering any MIN / -1 overflow.
+    if op is .IntDivChecked | .IntRemChecked {
+        code.push("for i in 0..${p.count}usize { if $b == 0 { ${rust_bir_trap(u, origin, .DivisionByZero)}; } } ")
+    }
+    code.push("for i in 0..${p.count}usize { rt::write_field(&mut result, i * ${rust_bir_lane_stride(q)}, $value); } result }")
+    code
+}
+
+/// Typed register copies may cross precisely the compiler's `[scalar; N]`/SIMD
+/// storage bridge. The logical lane extent is copied; source/dest alignment and
+/// aggregate padding may differ. Byte reads avoid any float NaN conversion.
+priv fn rust_bir_lane_copy(c: RustBirPlaceCtx, dst: u32, src: u32) -> Option<str> fails { HostRefusal } {
+    let st = c.f.reg_types[src.to_u64()]
+    let dt = c.f.reg_types[dst.to_u64()]
+    let v = match (c.types[st.to_u64()], c.types[dt.to_u64()]) {
+        (.Simd { lane, width }, .Array { elem, len }) | (.Array { elem, len }, .Simd { lane, width }) => {
+            if width != len || !compiler.node_has_scalar(c.types[elem.to_u64()], lane) {
+                fail HostRefusal { text: "${c.site}: Copy has contradictory SIMD and array storage" }
+            }
+            width.to_u64() * (compiler.bit_width(lane) / 8u64)
+        }
+        _ => return .None
+    }
+    let layout = c.layout ?? fail HostRefusal { text: "${c.site}: SIMD/array copy requires checked physical layouts" }
+    let dest = layout.ids[dt.to_u64()]
+    if dest == std.u32.MAX { fail HostRefusal { text: "${c.site}: missing SIMD/array destination layout" } }
+    .Some("{ let source = ${rust_bir_reg(src)}; let mut result = B2T$dest { bytes: [core::mem::MaybeUninit::uninit(); core::mem::size_of::<B2T$dest>()] }; for i in 0..${v}usize { rt::write_field(&mut result, i, rt::read_field::<_, u8>(&source, i)); } result }")
+}

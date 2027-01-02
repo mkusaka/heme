@@ -1,0 +1,33 @@
+/// Scalar `BufFilled` keeps Blood's separate zeroed and exact allocation paths.
+namespace blood.drive;
+
+priv fn rust_bir_fill_allocator(mut work: RustBirWork, prog: blood.query.ClosedBundle, c: RustBirPlaceCtx, name: str, size: u64, align: u64) -> str fails { HostRefusal } {
+    let (key, align_arg) = rust_bir_growth_helper(name, size, align)
+    let (sym, row, ret) = rust_bir_sequence_helper(prog, mut work, key, if align_arg.len() == 0 { 3u64 } else { 4u64 }, .None, c.site)?
+    if !(prog.units[row].unit.unit.types[ret.to_u64()] is .Scalar { scalar: .U64 }) {
+        fail HostRefusal { text: "${c.site}: contradictory buffer allocator return type $key" }
+    }
+    "$sym(count, ${size}u64, $align_arg${rust_bir_sequence_runtime_site(c)})"
+}
+
+priv fn rust_bir_buf_filled(mut work: RustBirWork, prog: blood.query.ClosedBundle, c: RustBirPlaceCtx, count: u32, elem_ty: u32, elem: u32) -> str fails { HostRefusal } {
+    if c.f.reg_types[elem.to_u64()] != elem_ty {
+        fail HostRefusal { text: "${c.site}: contradictory BIR fill element type" }
+    }
+    let (size, align) = rust_bir_growth_layout(mut work, c, elem_ty)?
+    let zero = match c.types[elem_ty.to_u64()] {
+        .Unit => ""
+        .Bool => "!value"
+        .Scalar { scalar: .F32 | .F64 } => "value.to_bits() == 0"
+        .Scalar { scalar } if !(scalar is .F16) => "value == 0"
+        _ => fail HostRefusal { text: "${c.site}: BIR fill requires aggregate initialization and retain rules" }
+    }
+    let exact_alloc = rust_bir_fill_allocator(mut work, prog, c, "std.rt.buf_alloc_exact_buf", size, align)?
+    let init = if size == 0 { "" } else { "for i in 0..count { ptr.element(i as usize).write(value); }" }
+    let exact = "{ let ptr = rt::P::from_address($exact_alloc); $init ptr }"
+    let setup = if zero.len() == 0 { exact } else {
+        let zero_alloc = rust_bir_fill_allocator(mut work, prog, c, "std.rt.buf_alloc_zeroed_buf", size, align)?
+        "if $zero { rt::P::from_address($zero_alloc) } else { $exact }"
+    }
+    "{ let count = ${rust_bir_reg(count)}; if count == 0 { rt::Buf::empty() } else { let value = ${rust_bir_reg(elem)}; let data = $setup; rt::Buf { data, len: count, cap: count } } }"
+}

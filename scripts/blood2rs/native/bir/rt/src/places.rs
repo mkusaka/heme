@@ -175,6 +175,33 @@ mod tests {
     }
 
     #[test]
+    fn variant_projection_loads_cell_before_adding_field_offset() {
+        use std::mem::{offset_of, size_of};
+
+        #[repr(C)]
+        #[derive(Clone, Copy)]
+        struct Tagged {
+            tag: u8,
+            cell: P<u8>,
+        }
+
+        let payload = Slot::with([11u32, 23u32]);
+        let root = Slot::with(Tagged {
+            tag: 1,
+            cell: payload.ptr().project(0),
+        });
+        let field = root
+            .ptr()
+            .project::<P<u8>>(offset_of!(Tagged, cell))
+            .read()
+            .project::<u32>(size_of::<u32>());
+        assert_eq!(field.read(), 23);
+        field.write(31);
+        assert_eq!(payload.ptr().read(), [11, 31]);
+        assert_eq!(root.ptr().read().tag, 1);
+    }
+
+    #[test]
     fn packed_storage_does_not_require_alignment() {
         let slot = Slot::<[u8; 9]>::uninit();
         let p = slot.ptr();

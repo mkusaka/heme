@@ -4,6 +4,7 @@ namespace blood.drive;
 priv fn rust_bir_bits(sc: compiler.BirScalar, bits: u64) -> str {
     let ty = compiler.scalar_spelling(sc)
     match sc {
+        .F16 => "(${bits}u64 as u16)"
         .F32 => "f32::from_bits(${bits}u64 as u32)"
         .F64 => "f64::from_bits(${bits}u64)"
         _ => "(${bits}u64 as $ty)"
@@ -14,7 +15,7 @@ priv fn rust_bir_bin(u: RustBirUnit, origin: Option<u32>, op: compiler.BirBinOp,
     match op {
         .IntAddChecked | .IntSubChecked | .IntMulChecked => {
             let method = if op is .IntAddChecked { "add" } else if op is .IntSubChecked { "sub" } else { "mul" }
-            "$l.checked_$method($r).unwrap_or_else(|| ${rust_bir_trap(u, origin, .IntegerOverflow)})"
+            rust_bir_checked_arithmetic("$l.checked_$method($r)", rust_bir_trap(u, origin, .IntegerOverflow))
         }
         // NoWrap results are equal on the compiler-proved in-range domain. Explicit wrapping
         // avoids making the Rust build profile a second independent overflow policy.
@@ -27,7 +28,8 @@ priv fn rust_bir_bin(u: RustBirUnit, origin: Option<u32>, op: compiler.BirBinOp,
             let m = if op is .IntDivChecked { "div" } else { "rem" }
             let zero = rust_bir_trap(u, origin, .DivisionByZero)
             let overflow = rust_bir_trap(u, origin, .IntegerOverflow)
-            "{ let lhs = $l; let rhs = $r; if rhs == 0 { $zero } lhs.checked_$m(rhs).unwrap_or_else(|| $overflow) }"
+            let checked = rust_bir_checked_arithmetic("lhs.checked_$m(rhs)", overflow)
+            "{ let lhs = $l; let rhs = $r; if rhs == 0 { $zero } $checked }"
         }
         .ShlChecked | .ShrChecked => {
             let .Scalar { scalar } = lhs_ty else { fail HostRefusal { text: "${rust_bir_site(u, origin)}: shift operand is not scalar" } }
@@ -77,38 +79,27 @@ priv fn rust_bir_scalar_inst(types: Vec<compiler.BirTypeNode>, f: compiler.BirFu
             .Bool { value } => if value { "true" } else { "false" }
             .Scalar { scalar, bits } => rust_bir_bits(scalar, bits)
         }))
-        .Binary { dst, op, operand_ty, lhs, rhs } => .Some((dst,
-            rust_bir_bin(u, inst.origin, op, rust_bir_reg(lhs), rust_bir_reg(rhs), types[operand_ty.to_u64()])?))
+        .Binary { dst, op, operand_ty, lhs, rhs } => {
+            let ty = types[operand_ty.to_u64()]
+            .Some((dst, rust_bir_numeric_binary(u, inst.origin, op, rust_bir_reg(lhs), rust_bir_reg(rhs), ty)?))
+        }
         .Unary { dst, op, src } => {
             let x = rust_bir_reg(src)
             let ty = rust_bir_type(types, f.reg_types[dst.to_u64()], site)?
-            .Some((dst, match op {
-                .IntNegChecked => "$x.checked_neg().unwrap_or_else(|| ${rust_bir_trap(u, inst.origin, .IntegerOverflow)})"
-                .IntNegNoWrap | .IntNegWrap => "$x.wrapping_neg()"
-                .FloatNeg => "-$x"
-                .BoolNot | .BitNot => "!$x"
-                .LeadingZeros => "$x.leading_zeros() as $ty"
-                .TrailingZeros => "$x.trailing_zeros() as $ty"
-                .PopCount => "$x.count_ones() as $ty"
-                .SwapBytes => "$x.swap_bytes()"
-            }))
+            .Some((dst, rust_bir_numeric_unary(u, inst.origin, op, x, ty, types[f.reg_types[dst.to_u64()].to_u64()])))
         }
         .Cast { dst, src_ty, dst_ty, kind, src } => {
-            let x = rust_bir_reg(src)
-            let ty = rust_bir_type(types, dst_ty, site)?
-            let code = if kind is .Bitcast {
-                let sty = rust_bir_type(types, src_ty, site)?
-                if ty == sty { x.clone() }
-                else if sty == "f32" || sty == "f64" { "$x.to_bits() as $ty" }
-                else if ty == "f32" { "f32::from_bits($x as u32)" }
-                else if ty == "f64" { "f64::from_bits($x as u64)" }
-                else { "$x as $ty" }
-            } else { "$x as $ty" }
-            .Some((dst, move code))
+            if f.reg_types[src.to_u64()] != src_ty || f.reg_types[dst.to_u64()] != dst_ty {
+                fail HostRefusal { text: "$site: Cast register types contradict its operand types" }
+            }
+            .Some((dst, rust_bir_cast(types, src_ty, dst_ty, kind, rust_bir_reg(src), site)?))
         }
-        .MathUnary { dst, op, src } => {
-            let method = match op { .Sqrt => "sqrt", .Abs => "abs", .Floor => "floor", .Ceil => "ceil", .Trunc => "trunc" }
-            .Some((dst, "${rust_bir_reg(src)}.$method()"))
+        .MathUnary { dst, scalar, op, src } => {
+            if !compiler.node_has_scalar(types[f.reg_types[src.to_u64()].to_u64()], scalar)
+                || !compiler.node_has_scalar(types[f.reg_types[dst.to_u64()].to_u64()], scalar) {
+                fail HostRefusal { text: "$site: MathUnary register types contradict its scalar type" }
+            }
+            .Some((dst, rust_bir_math_unary(scalar, op, rust_bir_reg(src), site)?))
         }
         .BlackBox { dst, src } => .Some((dst, "std::hint::black_box(${rust_bir_reg(src)})"))
         _ => .None

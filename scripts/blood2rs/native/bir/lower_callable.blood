@@ -1,0 +1,76 @@
+/// A callable is a closed code pointer plus an environment pointer, never a Rust
+/// closure trait object. A generated thunk has the signature carried by the BIR type.
+namespace blood.drive;
+
+priv fn rust_bir_callable_sig(types: Vec<compiler.BirTypeNode>, ty: u32, site: str) -> (Vec<compiler.BirFnParam>, u32) fails { HostRefusal } {
+    match types[ty.to_u64()] {
+        .Fn { params, ret } | .Closure { params, ret } => (params.clone(), ret)
+        _ => fail HostRefusal { text: "$site: BIR callable operand does not have a function type" }
+    }
+}
+
+priv fn rust_bir_thunk_type(work: RustBirWork, ctx: RustBirPlaceCtx, param: compiler.BirFnParam) -> str fails { HostRefusal } {
+    let ty = rust_bir_frame_type(work, ctx.u, ctx.types, param.ty, ctx.site)?
+    rust_bir_param_type(ty, ctx.types[param.ty.to_u64()], param.convention)
+}
+
+priv fn rust_bir_make_callable(mut out: str, mut work: RustBirWork, prog: blood.query.ClosedBundle, ctx: RustBirPlaceCtx, dst: u32, code: u32, captures: Vec<compiler.BirCallArg>, env_name: str, declare: bool = false) fails { HostRefusal } {
+    let (params, ret) = rust_bir_callable_sig(ctx.types, ctx.f.reg_types[dst.to_u64()], ctx.site)?
+    let row = rust_bir_callee(mut work, prog, ctx.u, code, ctx.site)?
+    let target = prog.units[row].unit
+    let header = rust_bir_callee_header(mut work, target, row, ctx.site)?
+    if params.len() + captures.len() != header.params.len() { fail HostRefusal { text: "${ctx.site}: contradictory callable parameter and capture count" } }
+    let env = rust_bir_stack_env(mut work, ctx, row, target, header.params, params.len(), dst, captures, env_name)?
+    if declare { out.push(env.decls); return }
+    let target_name = rust_bir_name(row, rust_bir_label(target))
+    let ret_ty = rust_bir_frame_type(work, ctx.u, ctx.types, ret, ctx.site)?
+    let declarations = ""
+    let args = ""
+    for i in 0..params.len() {
+        let p = params[i]
+        if p.convention != header.params[i].convention { fail HostRefusal { text: "${ctx.site}: contradictory callable parameter convention" } }
+        declarations.push("a$i: ${rust_bir_thunk_type(work, ctx, p)?}, ")
+        args.push("a$i, ")
+    }
+    args.push(env.args)
+    // LLVM's callable thunk supplies the host sentinel to a target with requires.
+    if header.caller_site { args.push("\"<host>\", -1i32, ") }
+    out.push("            r$dst.ptr().write({ fn thunk(_env: *mut (), $declarations) -> $ret_ty { ${env.thunk_setup}$target_name($args) } ${env.setup}rt::calls::FnValue { code: thunk as *const (), env: ${env.raw} } });\n")
+}
+
+priv fn rust_bir_callable_inst(mut out: str, mut work: RustBirWork, prog: blood.query.ClosedBundle, ctx: RustBirPlaceCtx, op: compiler.BirOp, at: Option<compiler.InstPosition>) -> bool fails { HostRefusal } {
+    match op {
+        .MakeFn { dst, code, captures } => {
+            if captures.len() != 0 { fail HostRefusal { text: "${ctx.site}: MakeFn cannot capture; captured callables require MakeStackFn" } }
+            rust_bir_make_callable(mut out, mut work, prog, ctx, dst, code, [], "")?
+        }
+        .MakeStackFn { dst, code, captures } => {
+            let env_name = if captures.len() == 0 { "" } else {
+                let pos = at ?? fail HostRefusal { text: "${ctx.site}: callable needs checked captured-environment storage and ownership" }
+                rust_bir_capture_name(pos)
+            }
+            rust_bir_make_callable(mut out, mut work, prog, ctx, dst, code, captures, env_name)?
+        }
+        .CallFn { dst, callee, args } => {
+            let (params, ret) = rust_bir_callable_sig(ctx.types, ctx.f.reg_types[callee.to_u64()], ctx.site)?
+            if args.len() != params.len() { fail HostRefusal { text: "${ctx.site}: contradictory indirect call parameter count" } }
+            let ret_ty = rust_bir_frame_type(work, ctx.u, ctx.types, ret, ctx.site)?
+            let types = ""
+            let operands = ""
+            for i in 0..params.len() {
+                let p = params[i]
+                if p.convention is .Move {
+                    let layout = ctx.layout ?? fail HostRefusal { text: "${ctx.site}: missing indirect argument ownership layout" }
+                    if layout.own[p.ty.to_u64()] {
+                        fail HostRefusal { text: "${ctx.site}: indirect managed move requires the checked call transfer plan" }
+                    }
+                }
+                types.push("${rust_bir_thunk_type(work, ctx, p)?}, ")
+                operands.push("${rust_bir_arg_sig(ctx, args[i], ctx.types, p.ty, p.convention)?}, ")
+            }
+            out.push("            r$dst.ptr().write({ let callable = ${rust_bir_reg(callee)}; let thunk: fn(*mut (), $types) -> $ret_ty = callable.thunk(); thunk(callable.env, $operands) });\n")
+        }
+        _ => return false
+    }
+    true
+}

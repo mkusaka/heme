@@ -1,0 +1,6 @@
+/// Expose the native ABI pointer predicate to the Rust task-packet writer.
+namespace compiler;
+
+pub fn rust_bir_packet_carries_ptr(m: BirModule, mut memo: AbiMemo, ty: u32) -> bool {
+    ty_carries_ptr(m, mut memo, ty)
+}

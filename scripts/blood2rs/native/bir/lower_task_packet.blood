@@ -1,0 +1,71 @@
+/// The task packet is the native zero-argument/unit callable environment, not
+/// the address table used by other closures. The scheduler copies its payload
+/// using the size word immediately before the environment pointer.
+namespace blood.drive;
+
+priv fn rust_bir_task_env(mut data: RustBirLayouts, c: RustBirPlaceCtx, row: u64, target: blood.link.LinkUnit, first: u64, caps: Vec<compiler.BirCallArg>, name: str) -> RustBirStackEnv fails { HostRefusal } {
+    let m = data.tables.module
+    let f = rust_bir_read_fn(target, c.site)?
+    let formals = f.params.clone()
+    f.return_type = rust_bir_global_type(data, row, f.return_type)
+    for p in mut f.params { p.ty = rust_bir_global_type(data, row, p.ty) }
+    let args = [(p.ty, p.convention) for p in f.params]
+    let abi = compiler.for_signature(m, mut data.memo, args, f.return_type, compiler.checks_requires(f))
+    let plan = try { compiler.plan_task_packet_layout(m, mut data.memo, f, abi, caps.len())? } catch {
+        e => fail HostRefusal { text: "${c.site}: ${e.reason}" }
+    }
+    let header = if plan.align > 8u64 { plan.align } else { 8u64 }
+    let bytes = header + plan.pay_size
+    let storage = "${name}_packet"
+    let decls = "    #[repr(C, align(${plan.align}))] #[derive(Clone, Copy)] struct $storage([u8; $bytes]);\n    let ${name}_env = rt::Slot::<$storage>::uninit();\n"
+    let setup = "let payload = rt::calls::task_packet_payload(${name}_env.ptr().project::<[u8; $bytes]>(0), $header, ${plan.pay_size}); "
+    let args = ""
+    let thunk_setup = ""
+    let types = target.unit.types
+    for i in 0..caps.len() {
+        let p = formals[first + i]
+        let layout = plan.caps[i]
+        let ty = f.params[first + i].ty
+        let cell = rust_bir_capture_cell(mut data, c, row, types, p, caps[i], "${name}_$i")?
+        let indirect = rust_bir_indirect(types[p.ty.to_u64()], p.convention)
+        decls.push(cell.decls)
+        setup.push(cell.setup)
+        let offset = layout.at
+        let word = "rt::P::from_raw(_env).project::<u64>($offset).read()"
+        let address = "rt::P::from_raw(_env).project::<B2T$ty>($offset)"
+        if layout.kind is .Ptr {
+            // The deque can copy this slot through integer atomics, unlike a
+            // synchronous address table. Publish and recover exposed addresses.
+            setup.push("payload.project::<u64>($offset).write(${cell.addr}.expose_address()); ")
+            address = "rt::P::<B2T$ty>::from_address($word)"
+        } else if layout.kind is .ThinPtr {
+            if indirect { fail HostRefusal { text: "${c.site}: unexpected addressed task-packet thin view" } }
+            setup.push("payload.project::<u64>($offset).write(${cell.addr}.read().expose_address()); ")
+            args.push("B2T${ty}::from_address($word), ")
+            continue
+        } else if layout.kind is .Slice {
+            if indirect { fail HostRefusal { text: "${c.site}: unexpected addressed task-packet slice" } }
+            setup.push("let view_$i = ${cell.addr}.read(); payload.project::<u64>($offset).write(view_$i.data.expose_address()); payload.project::<u64>(${offset + 8u64}).write(view_$i.len); ")
+            args.push("rt::Slice { data: rt::P::from_address($word), len: rt::P::from_raw(_env).project::<u64>(${offset + 8u64}).read() }, ")
+            continue
+        } else {
+            if compiler.rust_bir_packet_carries_ptr(m, mut data.memo, ty) {
+                fail HostRefusal { text: "${c.site}: task packet value needs typed provenance transport through scheduler words" }
+            }
+            // Packet gaps were zero-initialized. A typed copy cannot freeze
+            // *internal* padding in an aggregate or inactive union bytes.
+            if compiler.ty_may_have_padding(m, mut data.memo, ty, 0) || compiler.ty_contains_union(m, data.memo, ty, 0) {
+                fail HostRefusal { text: "${c.site}: by-value task packet field needs native internal padding freeze" }
+            }
+            let size = compiler.type_layout(m, mut data.memo, ty) ?? fail HostRefusal { text: "${c.site}: missing linked task packet field layout" }
+            if size.size > layout.size { fail HostRefusal { text: "${c.site}: task packet field is smaller than its linked value" } }
+            setup.push("payload.project::<B2T$ty>(${layout.at}).write(${cell.addr}.read()); ")
+            if layout.kind is .Plain { align, pkt_align } && align > pkt_align && indirect {
+                thunk_setup.push("let aligned_$i = rt::Slot::with($address.read()); ")
+                address = "aligned_$i.ptr()"
+            }
+        }
+        args.push(if indirect { "$address, " } else { "$address.read(), " })
+    }
+    RustBirStackEnv { decls: move decls, setup: move setup, thunk_setup: move thunk_setup, args: move args, raw: "payload.as_raw()" }
+}

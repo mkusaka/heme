@@ -1,0 +1,11 @@
+namespace probe;
+
+@inline(never)
+fn run(lo: u64, hi: u64) -> u8 {
+    let a: [u8; 4] = [10u8; 4]
+    a[1] = 20u8
+    let s = a[lo..hi]
+    s[0] + s.len().to_u8()
+}
+
+pub fn main() -> u8 { run(1, 3) }

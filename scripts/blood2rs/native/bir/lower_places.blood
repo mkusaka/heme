@@ -69,7 +69,10 @@ priv fn rust_bir_check_len(ctx: RustBirPlaceCtx, ptr: str, ty: u32) -> str fails
     }
 }
 
-priv fn rust_bir_indexed_place(ctx: RustBirPlaceCtx, ptr: str, ty: u32, index: u32, elem_ty: u32, bounds: compiler.Bounds) -> str fails { HostRefusal } {
+@derive(Copy)
+priv enum RustBirPlaceAccess { Read, Write }
+
+priv fn rust_bir_indexed_place(ctx: RustBirPlaceCtx, ptr: str, ty: u32, index: u32, elem_ty: u32, bounds: compiler.Bounds, access: RustBirPlaceAccess) -> str fails { HostRefusal } {
     let idx = rust_bir_reg(index)
     let check = !(bounds is .Proved)
     match ctx.types[ty.to_u64()] {
@@ -78,15 +81,25 @@ priv fn rust_bir_indexed_place(ctx: RustBirPlaceCtx, ptr: str, ty: u32, index: u
             let guard = if check { rust_bir_index_guard(rust_bir_bounds_message(ctx), "idx", "${len}u64") } else { "" }
             "{ let array = $ptr; let idx = $idx; $guard array.project::<$elem>(0).element(idx as usize) }"
         }
-        .Slice => {
+        .Slice | .Buf if ctx.types[ty.to_u64()] is .Slice || access is .Read => {
             let guard = if check { rust_bir_index_guard(rust_bir_bounds_message(ctx), "idx", "seq.len") } else { "" }
             "{ let seq = $ptr.read(); let idx = $idx; $guard seq.data.element(idx as usize) }"
         }
-        _ => fail HostRefusal { text: "${ctx.site}: BIR index requires an array or slice layout, or buffer ownership lowering" }
+        .Buf => fail HostRefusal { text: "${ctx.site}: a mutable BIR buffer element address requires copy-on-write" }
+        _ => fail HostRefusal { text: "${ctx.site}: BIR index requires an array, slice or buffer layout" }
     }
 }
 
+/// The legacy entry is conservative because its caller may write through the result.
 priv fn rust_bir_place(ctx: RustBirPlaceCtx, place: compiler.BirPlace) -> (str, u32) fails { HostRefusal } {
+    rust_bir_place_address(ctx, place, .Write)?
+}
+
+priv fn rust_bir_read_place(ctx: RustBirPlaceCtx, place: compiler.BirPlace) -> (str, u32) fails { HostRefusal } {
+    rust_bir_place_address(ctx, place, .Read)?
+}
+
+priv fn rust_bir_place_address(ctx: RustBirPlaceCtx, place: compiler.BirPlace, access: RustBirPlaceAccess) -> (str, u32) fails { HostRefusal } {
     let ptr = "s${place.root}"
     let ty = ctx.f.slots[place.root.to_u64()].ty
     for step in place.projections {
@@ -117,7 +130,7 @@ priv fn rust_bir_place(ctx: RustBirPlaceCtx, place: compiler.BirPlace) -> (str, 
                 ty = field_ty
             }
             .Index { index, elem_ty, bounds } => {
-                ptr = rust_bir_indexed_place(ctx, ptr, ty, index, elem_ty, bounds)?
+                ptr = rust_bir_indexed_place(ctx, ptr, ty, index, elem_ty, bounds, access)?
                 ty = elem_ty
             }
         }
@@ -150,6 +163,10 @@ priv fn rust_bir_thin_depth(types: Vec<compiler.BirTypeNode>, ty: u32, site: str
 /// All operands start as an address of their checked type. To pass a thin view, the
 /// address can itself be the view; to pass a referent by value, load through its views.
 priv fn rust_bir_arg(ctx: RustBirPlaceCtx, a: compiler.BirCallArg, formal_types: Vec<compiler.BirTypeNode>, formal: compiler.BirParam) -> str fails { HostRefusal } {
+    rust_bir_arg_sig(ctx, a, formal_types, formal.ty, formal.convention)?
+}
+
+priv fn rust_bir_arg_sig(ctx: RustBirPlaceCtx, a: compiler.BirCallArg, formal_types: Vec<compiler.BirTypeNode>, formal_ty: u32, formal_convention: compiler.ParamConvention) -> str fails { HostRefusal } {
     let site = ctx.site
     let types = ctx.types
     let (ptr, ty, convention) = match a {
@@ -157,12 +174,12 @@ priv fn rust_bir_arg(ctx: RustBirPlaceCtx, a: compiler.BirCallArg, formal_types:
             fail HostRefusal { text: "$site: call argument storage contradicts its convention" }
         .ByValue { reg, convention } => ("r$reg.ptr()", ctx.f.reg_types[reg.to_u64()], convention)
         .ByPlace { place, convention } => {
-            let (ptr, ty) = rust_bir_place(ctx, place)?
+            let (ptr, ty) = if convention is .Read { rust_bir_read_place(ctx, place)? } else { rust_bir_place(ctx, place)? }
             (ptr, ty, convention)
         }
     }
-    if convention != formal.convention { fail HostRefusal { text: "$site: contradictory linked call parameter convention" } }
-    let formal_node = formal_types[formal.ty.to_u64()]
+    if convention != formal_convention { fail HostRefusal { text: "$site: contradictory linked call parameter convention" } }
+    let formal_node = formal_types[formal_ty.to_u64()]
     let indirect = rust_bir_indirect(formal_node, convention)
     if !(convention is .Read) { return if indirect { ptr } else { "$ptr.read()" } }
     let actual_node = types[ty.to_u64()]
@@ -173,7 +190,7 @@ priv fn rust_bir_arg(ctx: RustBirPlaceCtx, a: compiler.BirCallArg, formal_types:
         return "rt::Slot::with(rt::Str::from_view($ptr.read(), ${std.rt.STR_CAP_BORROWED}u64)).ptr()"
     }
     let have = rust_bir_thin_depth(types, ty, site)?
-    let want = rust_bir_thin_depth(formal_types, formal.ty, site)?
+    let want = rust_bir_thin_depth(formal_types, formal_ty, site)?
     let depth = have + (if indirect { 0u64 } else { 1u64 })
     if want > depth { fail HostRefusal { text: "$site: read argument cannot reach the linked parameter's view depth" } }
     for step in want..depth {
@@ -211,10 +228,10 @@ priv fn rust_bir_places_inst(mut out: str, ctx: RustBirPlaceCtx, op: compiler.Bi
     let (dst, code) = match op {
         .Copy { dst, src } => {
             rust_bir_plain(ctx, f.reg_types[dst.to_u64()], "unannotated copy")?
-            (dst, rust_bir_reg(src))
+            (dst, rust_bir_lane_copy(ctx, dst, src)? ?? rust_bir_reg(src))
         }
         .LoadPlace { dst, place } => {
-            let (ptr, ty) = rust_bir_place(ctx, place)?
+            let (ptr, ty) = rust_bir_read_place(ctx, place)?
             rust_bir_plain_place(ctx, place, ty, "unannotated load")?
             (dst, rust_bir_read_address(ptr, types[ty.to_u64()]))
         }
@@ -227,7 +244,7 @@ priv fn rust_bir_places_inst(mut out: str, ctx: RustBirPlaceCtx, op: compiler.Bi
         .LendPlace { dst, place } => {
             if rust_bir_text_pair(ctx, place)? is .Some(pair) { (dst, "$pair.read()") }
             else {
-                let (ptr, ty) = rust_bir_place(ctx, place)?
+                let (ptr, ty) = rust_bir_read_place(ctx, place)?
                 (dst, match types[ty.to_u64()] {
                     .Slice => "$ptr.read()"
                     .Str => rust_bir_text_parts(ptr, types, ty, site)?
@@ -243,13 +260,13 @@ priv fn rust_bir_places_inst(mut out: str, ctx: RustBirPlaceCtx, op: compiler.Bi
             return true
         }
         .CheckBounds { place, index } => {
-            let (ptr, ty) = rust_bir_place(ctx, place)?
+            let (ptr, ty) = rust_bir_read_place(ctx, place)?
             let len = rust_bir_check_len(ctx, "base", ty)?
             out.push("            { let base = $ptr; let len = $len; let idx = ${rust_bir_reg(index)}; ${rust_bir_index_guard(rust_bir_bounds_message(ctx), "idx", "len")} }\n")
             return true
         }
         .SliceLen { dst, place } => {
-            let (ptr, _) = rust_bir_place(ctx, place)?
+            let (ptr, _) = rust_bir_read_place(ctx, place)?
             (dst, "$ptr.read().len")
         }
         .SliceSub { dst, src, start, end, bounds } => (dst, rust_bir_slice_sub(ctx, src, start, end, bounds)?)
@@ -296,7 +313,7 @@ priv fn rust_bir_emit_ownership(mut out: str, ctx: RustBirPlaceCtx, op: compiler
             let value = if rust_bir_text_pair(ctx, place)? is .Some(pair) {
                 "rt::Str::from_view($pair.read(), ${std.rt.STR_CAP_BORROWED}u64)"
             } else {
-                let (ptr, ty) = rust_bir_place(ctx, place)?
+                let (ptr, ty) = rust_bir_read_place(ctx, place)?
                 if types[ty.to_u64()] is .Str { rust_bir_rehome_text(ptr) }
                 else if rust_bir_may_hold_inline_text(types, ty) {
                     fail HostRefusal { text: "$site: borrowed BIR aggregate requires inline text relocation through its checked layout" }
@@ -306,14 +323,15 @@ priv fn rust_bir_emit_ownership(mut out: str, ctx: RustBirPlaceCtx, op: compiler
         }
         .Copy { dst, access } | .Take { dst, access } => {
             let place = compiler.access_place(access)
-            let (ptr, ty) = rust_bir_place(ctx, place)?
+            let (ptr, ty) = if op is .Copy { rust_bir_read_place(ctx, place)? } else { rust_bir_place(ctx, place)? }
             rust_bir_plain_place(ctx, place, ty, if op is .Copy { "copy" } else { "take" })?
             out.push("            r$dst.ptr().write(${rust_bir_read_address(ptr, types[ty.to_u64()])});\n")
         }
         .CopyReg { dst, src } => {
             let reg = compiler.operand_reg(src)
             if src is .Acquire && !rust_bir_static_header(f, reg) { rust_bir_plain(ctx, f.reg_types[reg.to_u64()], "acquire")? }
-            out.push("            r$dst.ptr().write(${rust_bir_reg(reg)});\n")
+            let value = rust_bir_lane_copy(ctx, dst, reg)? ?? rust_bir_reg(reg)
+            out.push("            r$dst.ptr().write($value);\n")
         }
         .Fill { access, src } | .Replace { access, src } => {
             let place = compiler.access_place(access)

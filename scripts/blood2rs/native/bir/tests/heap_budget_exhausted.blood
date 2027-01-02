@@ -1,0 +1,11 @@
+namespace probe;
+
+@budget(max_heap_allocs: 0, runtime: true)
+fn limited(left: str, right: str) -> u8 {
+    let joined = std.text.concat(left, right)
+    joined.byte(0)
+}
+
+pub fn main() -> u8 {
+    limited("left text that cannot fit in inline storage", "right text that cannot fit in inline storage")
+}
