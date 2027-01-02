@@ -71,6 +71,37 @@ mod tests {
     }
 
     #[test]
+    fn taking_an_interrupt_only_resets_the_calling_threads_native_tls() {
+        // Pinned native singleton and continuation-state ABI used by generated code.
+        const OFFSET: u64 = 288;
+        const RUNNING: u64 = 0;
+        const PARKING: u64 = u64::MAX - 1;
+        const INTERRUPTED: u64 = u64::MAX;
+
+        let parent = crate::memory::cells::thread_address::<512, 16>();
+        crate::memory::store_u64(parent, OFFSET, INTERRUPTED);
+        std::thread::spawn(|| {
+            let child = crate::memory::cells::thread_address::<512, 16>();
+            let state = crate::P::<()>::from_address(child).project::<u64>(OFFSET as usize);
+            assert_eq!(crate::memory::load_u64(child, OFFSET), RUNNING);
+            assert!(!take_interrupt(state, INTERRUPTED, RUNNING));
+            crate::memory::store_u64(child, OFFSET, PARKING);
+            assert!(!take_interrupt(state, INTERRUPTED, RUNNING));
+            assert_eq!(crate::memory::load_u64(child, OFFSET), PARKING);
+            crate::memory::store_u64(child, OFFSET, INTERRUPTED);
+            assert!(take_interrupt(state, INTERRUPTED, RUNNING));
+            assert!(!take_interrupt(state, INTERRUPTED, RUNNING));
+        })
+        .join()
+        .unwrap();
+
+        let state = crate::P::<()>::from_address(parent).project::<u64>(OFFSET as usize);
+        assert_eq!(crate::memory::load_u64(parent, OFFSET), INTERRUPTED);
+        assert!(take_interrupt(state, INTERRUPTED, RUNNING));
+        assert_eq!(crate::memory::load_u64(parent, OFFSET), RUNNING);
+    }
+
+    #[test]
     fn only_interrupted_state_is_taken_and_reset() {
         let slot = Slot::with(u64::MAX);
         let state = slot.ptr();
