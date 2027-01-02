@@ -22,6 +22,8 @@ export BLOOD_BACKTRACE=0
 paired_budget() (
     local name=$1 expected=$2 diagnostic=$3 group=${4:-sealed}
     export BLOOD_CACHE_DIR="$work/$name-cache" TMPDIR="$work/$name-tmp"
+    export BLOOD_PKG_CACHE="${BLOOD_PKG_CACHE:-$BLOOD_CACHE_DIR/pkgs}"
+    export BLOOD_OBJ_CACHE="${BLOOD_OBJ_CACHE:-$BLOOD_CACHE_DIR/objects}"
     mkdir -p "$TMPDIR" "$work/$name/src"
     cd "$work/$name"
     git init -q
