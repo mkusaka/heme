@@ -68,7 +68,7 @@ priv fn rust_bir_survey(mut work: RustBirWork, prog: blood.query.ClosedBundle, s
         let issues = Map.new<str, str>()
         let seen = Set.new<u32>()
         for gap in rust_bir_fn_gaps(f) { rust_bir_issue(mut issues, "fn:$gap", site) }
-        try { rust_bir_emit_c_export(mut scratch, rust_bir_name(row, u.label), u, f, types, prog.target)? } catch {
+        try { rust_bir_emit_c_export(mut scratch, mut work, rust_bir_name(row, u.label), u, f, prog.target)? } catch {
             reason => rust_bir_issue(mut issues, "fn:C export ABI", reason.text)
         }
         std.text.clear(mut scratch)

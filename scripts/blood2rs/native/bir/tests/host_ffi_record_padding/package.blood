@@ -1,0 +1,8 @@
+Package {
+    name: "probe"
+    entry: "probe.main"
+    ffi: Ffi {
+        symbols: ["native_padded_roundtrip", "native_blood_padded"]
+        common: Link { c_sources: ["native/records.c"], c_flags: ["-std=c17"] }
+    }
+}

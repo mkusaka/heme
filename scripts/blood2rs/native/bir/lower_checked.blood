@@ -159,7 +159,7 @@ priv fn rust_bir_emit_fn(mut out: str, mut work: RustBirWork, prog: blood.query.
         out.push("        }\n")
     }
     out.push("        _ => unreachable!(\"verified BIR block\"),\n    }}\n}\n\n")
-    rust_bir_emit_c_export(mut out, name, u, f, types, prog.target)?
+    rust_bir_emit_c_export(mut out, mut work, name, u, f, prog.target)?
     ret
 }
 

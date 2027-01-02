@@ -73,6 +73,16 @@ priv fn rust_bir_ffi_inst(mut out: str, mut work: RustBirWork, target: str, plac
     let fixed = match sig.variadic_from { .Some(i) => i.to_u64(), .None => args.len() }
     for i in first..args.len() {
         if rust_bir_c_slice_param(mut setup, mut decl, mut values, mut work, places, on, sig.params[i], args[i], i, i < fixed)? { continue }
+        if sig.params[i] is .StructVal { def } {
+            if i >= fixed { fail HostRefusal { text: "$site: variadic C by-value record requires a target-specific call plan" } }
+            let (value, ty) = rust_bir_c_record_value(args[i], places)?
+            let mirror = "CAbiArg$i"
+            let _ = rust_bir_c_call_record(mut setup, mut work, places, on, ty, def, mirror)?
+            setup.push("let c_record_$i = rt::read_field::<_, $mirror>(&($value), 0);\n")
+            decl.push("a$i:$mirror,")
+            values.push("c_record_$i,")
+            continue
+        }
         if sig.params[i] is .CStr {
             let bytes = rust_bir_c_bytes(args[i], places)?
             setup.push("let c_text_$i = $bytes;\n")
@@ -117,19 +127,27 @@ priv fn rust_bir_ffi_inst(mut out: str, mut work: RustBirWork, target: str, plac
         }
     }
     if sig.variadic_from is .Some { decl.push("...") }
+    if errno is .Some && !compiler.c_ret_supports_errno(sig.ret) { fail HostRefusal { text: "$site: contradictory C result and errno register" } }
+    let dst_id = f.reg_types[dst.to_u64()]
+    let record_result: Option<u32> = .None
     let ret = match sig.ret {
+        .StructVal { def } => {
+            let mirror = "CAbiResult"
+            record_result = .Some(rust_bir_c_call_record(mut setup, mut work, places, on, dst_id, def, mirror)?)
+            mirror
+        }
         .Void => "()"
         .Int { scalar } | .Float { scalar } => rust_bir_c_scalar(scalar, site)?
         .TargetInt { kind, signed } => rust_bir_c_scalar(compiler.c_target_int_scalar(on, kind, signed), site)?
         _ => fail HostRefusal { text: "$site: CCall '${sig.symbol}' requires non-scalar ABI marshalling for its result" }
     }
-    let dst_ty = types[f.reg_types[dst.to_u64()].to_u64()]
-    let result = match dst_ty {
+    let dst_ty = types[dst_id.to_u64()]
+    let result = if record_result is .Some(gid) { "rt::read_field::<_, B2T$gid>(&value, 0)" } else { match dst_ty {
         .Unit if sig.ret is .Void => "()"
         .Bool if sig.ret is .Int => "value != 0"
         .Scalar { scalar } => "value as ${rust_bir_c_scalar(scalar, site)?}"
         _ => fail HostRefusal { text: "$site: CCall '${sig.symbol}' requires non-scalar BIR result marshalling" }
-    }
+    } }
     let call = if sig.kind is .Indirect { "rt::call_c_indirect!(callee, ($decl), $ret, ($values))" }
                else { "rt::call_c!(${rust_bir_quote(symbol)}, ($decl), $ret, ($values))" }
     out.push("            { $setup")
