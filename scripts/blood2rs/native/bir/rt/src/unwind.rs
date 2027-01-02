@@ -47,6 +47,22 @@ mod tests {
     }
 
     #[test]
+    fn unwind_mask_is_the_same_tls_word_seen_by_raw_runtime_loads() {
+        // Pinned native singleton and TLS_MASK_DEPTH, as used by generated code.
+        const OFFSET: u64 = 280;
+        let address = crate::memory::cells::thread_address::<512, 16>();
+        let mask = crate::P::<()>::from_address(address).project::<u64>(OFFSET as usize);
+        let pending = 1u64 << 63;
+        crate::memory::store_u64(address, OFFSET, pending | 6);
+        let previous = begin(mask);
+        assert_eq!(previous, 6);
+        assert_eq!(crate::memory::load_u64(address, OFFSET), pending | 7);
+        end(mask, previous);
+        assert_eq!(crate::memory::load_u64(address, OFFSET), pending | 6);
+        crate::memory::store_u64(address, OFFSET, 0);
+    }
+
+    #[test]
     fn mask_depth_saturates_without_touching_upper_bits() {
         let slot = Slot::with(0x7123_4567_ffff_ffff);
         let mask = slot.ptr();

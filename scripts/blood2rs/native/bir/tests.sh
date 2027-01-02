@@ -92,6 +92,10 @@ fixture failure_rows
 paired failure_rows 41
 fixture function_value
 paired function_value 31
+fixture indirect_conventions
+paired indirect_conventions 27
+fixture unwind_defer
+paired unwind_defer 9
 refusal stack_closure 'needs checked captured-environment storage'
 refusal failure_owned 'requires typed drop glue'
 fixture baked_record

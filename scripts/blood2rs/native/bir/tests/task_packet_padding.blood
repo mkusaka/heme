@@ -1,0 +1,18 @@
+namespace probe;
+
+@derive(Copy)
+@repr(C)
+struct Padded { lo: u8, hi: u64 }
+
+@inline(never)
+fn read(value: Padded) -> u8 { value.lo + value.hi.to_u8() }
+
+@inline(never)
+fn run(f: || -> ()) { f() }
+
+pub fn main() -> u8 {
+    let data = Padded { lo: std.u8.black_box(5u8), hi: std.u64.black_box(16u64) }
+    let total = 0u8
+    run(|| -> () { total = read(data) })
+    total
+}

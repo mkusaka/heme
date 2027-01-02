@@ -1,0 +1,21 @@
+namespace probe;
+
+@derive(Copy)
+struct Pair { first: u8, second: u8 }
+
+fn update(mut count: u8, move amounts: Pair, bias: view u8) -> u8 {
+    count += amounts.first + amounts.second
+    count + bias
+}
+
+@inline(never)
+fn invoke(body: fn(mut u8, move Pair, view u8) -> u8, mut count: u8, move amounts: Pair, bias: view u8) -> u8 {
+    body(mut count, amounts, bias)
+}
+
+pub fn main() -> u8 {
+    let count = std.u8.black_box(4u8)
+    let bias: view u8 = std.u8.black_box(5u8)
+    let result = invoke(update, mut count, Pair { first: 2u8, second: 5u8 }, bias)
+    result + count
+}
