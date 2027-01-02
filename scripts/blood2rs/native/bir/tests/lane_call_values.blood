@@ -1,0 +1,16 @@
+namespace probe;
+
+@inline(never)
+fn exchange(mut slot: simd<u32, 4>, increment: simd<u32, 4>) -> (simd<u32, 4>, u32) {
+    let old = slot
+    slot = old + increment
+    (old, slot.lane(3u64))
+}
+
+pub fn main() -> u8 {
+    let value = std.simd.u32x4.splat(std.u32.black_box(4u32))
+    let delta = std.simd.u32x4.splat(std.u32.black_box(19u32))
+    let (original, sum) = exchange(mut value, delta)
+    if original.lane(3u64) != 4u32 || value.lane(3u64) != 23u32 || sum != 23u32 { return 1u8 }
+    53u8
+}

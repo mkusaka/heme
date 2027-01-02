@@ -1,0 +1,16 @@
+namespace probe;
+
+@inline(never)
+fn repeated(x: u32) -> ([(u8, u32); 3], [(); 3], [u32; 0]) {
+    ([(7u8, x); 3], [(); 3], [])
+}
+
+pub fn main() -> u8 {
+    let (items, units, empty) = repeated(std.u32.black_box(19u32))
+    let pick = std.u64.black_box(1u64)
+    items[pick] = (3u8, 27u32)
+    let _ = units[pick]
+    let _ = empty
+    if items[0u64].0 != 7u8 || items[2u64].1 != 19u32 { return 1u8 }
+    items[pick].0 + items[pick].1.to_u8() + items[0u64].1.to_u8()
+}
