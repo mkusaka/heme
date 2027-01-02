@@ -50,9 +50,7 @@ priv fn rust_bir_nested_order(head: u64, members: Vec<u64>, edges: Vec<Vec<u32>>
         reps[b] = child
         if b != child { continue }
         for m in inner.order { if reps[m] == RUST_BIR_REGION_NONE { return .None } }
-        let labels = 1u64
-        for label in inner.labels { if label { labels += 1u64 } }
-        depth = std.num.max<u64>(depth, labels)
+        depth = std.num.max<u64>(depth, inner.depth + 1u64)
         vertices.push(child)
     }
     if depth == 0u64 || depth + vertices.len() > RUST_BIR_NESTED_LABEL_LIMIT { return .None }
