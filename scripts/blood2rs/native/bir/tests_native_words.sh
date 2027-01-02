@@ -2,6 +2,7 @@
 # Fieldless tag transport and checked handle copyback, including null and invalid tags.
 set -euo pipefail
 source "$(dirname "$0")/steps.sh"
+source "$(dirname "$0")/native_probe_checks.sh"
 if (( $# != 4 )); then echo 'usage: tests_native_words.sh OFFICIAL_BLOOD BLOOD_BIR PINNED_STD_SOURCE NEW_SCRATCH' >&2; exit 2; fi
 blood=$(realpath "$1")
 bir=$(realpath "$2")
@@ -25,7 +26,7 @@ paired() {
     "./$dest/program" >rs.out 2>rs.err || rs_rc=$?
     diff -u ref.out rs.out
     diff -u ref.err rs.err
-    [[ $ref_rc == "$expected" && $rs_rc == "$expected" ]]
+    bir_native_status "host_ffi_words ($dest)" "$expected" "$ref_rc" "$rs_rc"
     printf 'host_ffi_words (%s): status %s and stdout/stderr match\n' "$dest" "$rs_rc"
 }
 
@@ -35,7 +36,10 @@ valid=$(<src/probe.blood)
 needle='MODE: u8 = 0u8'
 for mode in 1 2 3 4; do
     invalid=${valid/"$needle"/"MODE: u8 = ${mode}u8"}
-    [[ $invalid != "$valid" ]]
+    if [[ $invalid == "$valid" ]]; then
+        printf 'target-width integer negative control did not change the source (mode %s)\n' "$mode" >&2
+        exit 1
+    fi
     printf '%s\n' "$invalid" > src/probe.blood
     paired 101 "rust-bad-word-$mode"
     grep -F 'assertion_failed' rs.err
