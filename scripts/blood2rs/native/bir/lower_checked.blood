@@ -143,6 +143,11 @@ priv fn rust_bir_emit_fn(mut out: str, mut work: RustBirWork, prog: blood.query.
     }
     if caller_site { out.push("blood_caller: &'static str, blood_caller_expr: i32, ") }
     out.push(") -> $ret {\n")
+    if rust_bir_box_primitive(mut work, prog, u, f, types, site)? is .Some(body) {
+        out.push(body)
+        out.push("}\n")
+        return ret
+    }
     rust_bir_emit_register_storage(mut out, work, u, f, types, site)?
     rust_bir_emit_slots(mut out, work, u, f, types, site)?
     let layout = rust_bir_place_layout(work, row)

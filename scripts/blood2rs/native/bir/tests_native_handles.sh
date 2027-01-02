@@ -2,6 +2,7 @@
 # Compare C data and function addresses, nullable arguments, and null result traps.
 set -euo pipefail
 source "$(dirname "$0")/steps.sh"
+source "$(dirname "$0")/native_probe_checks.sh"
 if (( $# != 4 )); then echo 'usage: tests_native_handles.sh OFFICIAL_BLOOD BLOOD_BIR PINNED_STD_SOURCE NEW_SCRATCH' >&2; exit 2; fi
 blood=$(realpath "$1")
 bir=$(realpath "$2")
@@ -29,7 +30,7 @@ paired() {
     "./$out/program" >rs.out 2>rs.err || rs_rc=$?
     diff -u ref.out rs.out
     diff -u ref.err rs.err
-    [[ $ref_rc == "$expected" && $rs_rc == "$expected" ]]
+    bir_native_status "host_ffi_handles ($out)" "$expected" "$ref_rc" "$rs_rc"
     printf 'host_ffi_handles (%s): status %s and stdout/stderr match\n' "$out" "$rs_rc"
 }
 
@@ -49,6 +50,6 @@ for control in param result some; do
     diff -u ref.out rs.out
     diff -u ref.err rs.err
     grep -F 'assertion_failed' rs.err
-    [[ $ref_rc == 101 && $rs_rc == "$ref_rc" ]]
+    bir_native_status "host_ffi_export_handles ($control)" 101 "$ref_rc" "$rs_rc"
     printf 'host_ffi_export_handles (%s): status %s and stdout/stderr match\n' "$control" "$rs_rc"
 done

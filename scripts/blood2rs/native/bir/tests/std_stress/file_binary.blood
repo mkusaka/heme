@@ -1,0 +1,11 @@
+namespace probe;
+
+pub fn main() -> u8 needs { std.sys.Fs } {
+    let bytes: Vec<u8> = Vec.with_capacity(4096)
+    for i in 0..(4096u64).black_box() { bytes.push((i % 256u64).to_u8()) }
+    std.sys.Fs.write_atomic("stress-binary.dat", bytes) ?? return 1u8
+    let got = std.sys.Fs.read("stress-binary.dat") ?? return 2u8
+    if got.len() != 4096u64 { return 3u8 }
+    for i in 0..got.len() { if got[i] != (i % 256u64).to_u8() { return 4u8 } }
+    50u8
+}

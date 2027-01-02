@@ -1,0 +1,29 @@
+namespace probe;
+
+struct Payload {
+    words: [u64; 384],
+    left: str,
+    right: str,
+}
+
+@inline(never)
+fn make(first: u8, sentinel: u64) -> Payload {
+    let words = [sentinel; 384]
+    let text = std.text.from_scalar(first.to_u32())
+    let left = std.text.concat(text, "abcdefghijklmnopqrstuvwxyz")
+    let right = std.text.concat(left, "0123456789")
+    Payload { words, left: move left, right: move right }
+}
+
+pub fn main() -> u8 {
+    let owner = std.Box.new(make((65u8).black_box(), 11u64))
+    std.Box.set(mut owner, make((66u8).black_box(), 22u64))
+    let old = std.Box.take(mut owner)
+    if old.left.byte(0u64) != 66u8 || old.right.len() != 37u64 { return 1u8 }
+    if old.words[383u64] != 22u64 || !owner.is_empty() { return 2u8 }
+    std.Box.set(mut owner, make((67u8).black_box(), 33u64))
+    let new = std.Box.into_inner(move owner)
+    if new.words[0u64] != 33u64 || new.left.byte(0u64) != 67u8 { return 3u8 }
+    if old.right.byte(0u64) != 66u8 || new.right.byte(36u64) != 57u8 { return 4u8 }
+    104u8
+}

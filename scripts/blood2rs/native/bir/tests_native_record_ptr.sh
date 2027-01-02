@@ -2,6 +2,7 @@
 # Differential test for record pointers and staged C target-width integers.
 set -euo pipefail
 source "$(dirname "$0")/steps.sh"
+source "$(dirname "$0")/native_probe_checks.sh"
 if (( $# != 4 )); then echo 'usage: tests_native_record_ptr.sh OFFICIAL_BLOOD BLOOD_BIR PINNED_STD_SOURCE NEW_SCRATCH' >&2; exit 2; fi
 blood=$(realpath "$1")
 bir=$(realpath "$2")
@@ -26,7 +27,7 @@ paired() {
     "./$dest/program" >rs.out 2>rs.err || rs_rc=$?
     diff -u ref.out rs.out
     diff -u ref.err rs.err
-    [[ $ref_rc == "$expected" && $rs_rc == "$expected" ]]
+    bir_native_status "${PWD##*/} ($dest)" "$expected" "$ref_rc" "$rs_rc"
     printf '%s (%s): status %s and stdout/stderr match\n' "${PWD##*/}" "$dest" "$rs_rc"
 }
 
@@ -44,7 +45,10 @@ valid=$(<src/probe.blood)
 needle='Native.flag(mut result, 0u8)'
 for mode in 1 2; do
     invalid=${valid/"$needle"/"Native.flag(mut result, ${mode}u8)"}
-    [[ $invalid != "$valid" ]]
+    if [[ $invalid == "$valid" ]]; then
+        printf 'record pointer negative control did not change the source (mode %s)\n' "$mode" >&2
+        exit 1
+    fi
     printf '%s\n' "$invalid" > src/probe.blood
     paired 101 "rust-bad-tag-$mode"
     grep -F 'assertion_failed' rs.err

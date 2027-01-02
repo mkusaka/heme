@@ -1,0 +1,20 @@
+namespace probe;
+
+pub fn main() -> u8 {
+    let text = std.text.concat("0123456789abcdef", "fedcba9876543210")
+    let boxed = std.Box.new(move text)
+    let copy = boxed.get()
+    let next = std.text.concat("abcdefghijklmnopqrstuvwxyz", "0123456789")
+    std.Box.set(mut boxed, move next)
+    let replaced = std.Box.into_inner(move boxed)
+    if copy != "0123456789abcdeffedcba9876543210" || replaced != "abcdefghijklmnopqrstuvwxyz0123456789" { return 1u8 }
+    let flag = std.Box.new(false)
+    {
+        let cells = std.Box.view_of_mut(mut flag)
+        cells[0u64] = true
+    }
+    if !flag.get() { return 2u8 }
+    let actual = std.Box.take(mut flag)
+    if !actual || std.Box.view_of_mut(mut flag).len() != 0u64 { return 3u8 }
+    92u8
+}

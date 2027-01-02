@@ -445,7 +445,7 @@ fn catalog_timing_line(line: &[u8]) -> Option<String> {
     ))
 }
 
-fn normalize_render_stderr(bytes: &[u8]) -> Vec<u8> {
+fn normalize_catalog_timing(bytes: &[u8]) -> Vec<u8> {
     let mut out = Vec::new();
     for line in bytes.split_inclusive(|&c| c == b'\n') {
         if let Some(normalized) = catalog_timing_line(line) {
@@ -538,8 +538,8 @@ fn observe(binary: &Path, case: Case, scratch: &Path) -> Result<Observation> {
     } else {
         Stream::Bytes(stdout)
     };
-    let stderr = if case.name == "render-calculator" {
-        normalize_render_stderr(&stderr)
+    let stderr = if matches!(case.name, "render-calculator" | "daemon") {
+        normalize_catalog_timing(&stderr)
     } else {
         stderr
     };

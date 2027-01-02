@@ -1,0 +1,15 @@
+namespace probe;
+
+@inline(never)
+fn range_sum(xs: view Vec<u64>, lo: u64, hi: u64) -> u64 {
+    if lo == hi { return 0u64 }
+    if hi == lo + 1 { return xs[lo] }
+    let mid = lo + (hi - lo) / 2
+    range_sum(xs, lo, mid) + range_sum(xs, mid, hi)
+}
+
+pub fn main() -> u8 {
+    let values: Vec<u64> = Vec.with_capacity(512)
+    for i in 0..(512u64).black_box() { values.push(i * 2 + 1) }
+    if range_sum(values, 0u64, 512u64) == 262144u64 { 46u8 } else { 1u8 }
+}
