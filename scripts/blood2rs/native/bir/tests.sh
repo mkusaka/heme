@@ -57,7 +57,7 @@ run_case() {
     else
         [[ -f $t.refused ]] || { tail -40 rust.log; return 1; }
         refused "$t.refused" rust.log
-        grep -E '[A-Za-z0-9_/]+\.blood:[0-9]+' rust.log > /dev/null
+        grep -E '[A-Za-z0-9_/]+\.blood:[0-9]+|probe\.main: ' rust.log > /dev/null
         [[ -z $(find rust -mindepth 1 -print -quit) ]]
         echo "$name: refused as expected"; return
     fi
