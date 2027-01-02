@@ -1,0 +1,23 @@
+namespace probe;
+
+@budget(max_heap_allocs: 1, runtime: true)
+fn join_first(left: str, right: str) -> u8 {
+    let joined = std.text.concat(left, right)
+    joined.byte(0)
+}
+
+@budget(max_heap_allocs: 2, runtime: true)
+fn twice(left: str, right: str) -> u8 {
+    let a = join_first(left, right)
+    let b = join_first(right, left)
+    a + b
+}
+
+pub fn main() -> u8 {
+    let before = std.perf.heap_allocs()
+    let code = twice("left text that cannot fit in inline storage", "right text that cannot fit in inline storage")
+    let after = std.perf.heap_allocs()
+    if after - before != 2u64 { return 1u8 }
+    if code != 222u8 { return 2u8 }
+    31u8
+}

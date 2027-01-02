@@ -1,0 +1,14 @@
+namespace probe;
+
+@budget(max_buffer_copies: 0)
+fn edit(move b: buf<u8>) -> u8 {
+    let old = b.clone()
+    let changed = move b
+    std.buf.set(mut changed, 0u64, 11u8)
+    std.buf.get(old, 0u64) + std.buf.get(changed, 0u64)
+}
+
+pub fn main() -> u8 {
+    let bytes = std.buf.filled<u8>(std.u64.black_box(16u64), 9u8)
+    edit(move bytes)
+}

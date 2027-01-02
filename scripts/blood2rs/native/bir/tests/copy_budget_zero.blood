@@ -1,0 +1,13 @@
+namespace probe;
+
+@budget(max_buffer_copies: 0)
+fn checked_increment(x: u8) -> u8 {
+    let before = std.perf.buffer_copies()
+    let y = x + 1u8
+    if std.perf.buffer_copies() != before { return 1u8 }
+    y
+}
+
+pub fn main() -> u8 {
+    checked_increment(std.u8.black_box(36u8))
+}
