@@ -13,7 +13,8 @@ priv fn rust_bir_buf_detach_plain(mut work: RustBirWork, prog: blood.query.Close
 
 priv fn rust_bir_empty_data(mut work: RustBirWork, c: RustBirPlaceCtx, elem: u32) -> str fails { HostRefusal } {
     let (_, align) = rust_bir_growth_layout(mut work, c, elem)?
-    let a = std.num.max<u64>(align, compiler.BUF_DATA_ALIGN)
+    if align <= compiler.BUF_DATA_ALIGN { return "rt::Slice::empty_data()" }
+    let a = align
     let name = "BIR_EMPTY_SLICE_$a"
     let decl = "#[repr(align($a))] struct ${name}_Storage([u8; 8]);\nstatic $name: ${name}_Storage = ${name}_Storage([0; 8]);\n"
     if !work.literal_defs.contains(decl) { work.literal_defs.push(decl) }
