@@ -28,18 +28,23 @@ namespace blood.drive;
 
 /// Match the toolchain discovery used by native IR export. If discovery fails,
 /// only operations that need a target feature profile are refused.
-priv fn rust_bir_native_crc_mode(target: str) -> Option<compiler.RustBirIeeeMode> needs { std.os.Libc } {
+priv fn rust_bir_native_host_target(target: str) -> Option<compiler.RustBirHostTarget> needs { std.os.Libc } {
     let on = compiler.target_from_triple(target) ?? return .None
     let path = blood.drive_core.cc_program()
     let mode = try { blood.emit.emit_cc_digest_portable(path, target, .Release)? } catch { _ => return .None }
     let cc = blood.emit.cc_identity_from_digest(mode)
-    .Some(compiler.rust_bir_ieee_mode(on, cc.flags.view_of(), blood.emit.emit_target_cpu_attrs(cc)))
+    let attrs = blood.emit.emit_target_cpu_attrs(cc)
+    let isa = compiler.simd_isa_for(on, cc.flags.view_of())
+    .Some(compiler.RustBirHostTarget {
+        crc: compiler.rust_bir_ieee_mode(on, cc.flags.view_of(), attrs),
+        cpu_allowed: compiler.x86_cpu_has_mask_allowed(on, attrs, isa),
+    })
 }
 
-priv fn rust_bir_host_crc_inst(mut out: str, c: RustBirPlaceCtx, op: compiler.BirOp, mode: Option<compiler.RustBirIeeeMode>) -> bool fails { HostRefusal } {
+priv fn rust_bir_host_crc_inst(mut out: str, c: RustBirPlaceCtx, op: compiler.BirOp, profile: Option<compiler.RustBirHostTarget>) -> bool fails { HostRefusal } {
     let .Crc32Ieee { dst, crc, data } = op else { return false }
-    let selected = mode ?? fail HostRefusal { text: "${c.site}: Crc32Ieee needs the checked native target feature profile" }
-    let variant = match selected {
+    let selected = profile ?? fail HostRefusal { text: "${c.site}: Crc32Ieee needs the checked native target feature profile" }
+    let variant = match selected.crc {
         .Software => "Software"
         .Arm { probe, table } => "Arm { probe: $probe, shuffle: $table }"
         .X86 { table } => "X86 { shuffle: $table }"

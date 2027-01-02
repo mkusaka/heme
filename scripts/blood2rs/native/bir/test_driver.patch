@@ -253,7 +253,7 @@
 +        let report_closed = move closed
 +        let report_sources = move sources
 +        if partition {
-+            let mode = rust_bir_native_crc_mode(report_closed.target)
++            let mode = rust_bir_native_host_target(report_closed.target)
 +            let gaps = try { rust_bir_test_report_refusals(report_closed, report_sources, mode)? } catch {
 +                HostRefusal { text, .. } => return K2PreparedCohort { artifact: .Refused(text), cases }
 +            }

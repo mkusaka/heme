@@ -11,6 +11,7 @@ pub mod atomic;
 pub mod budget;
 pub mod calls;
 pub mod checksum;
+pub mod cpu_features;
 pub mod crypto_aes_ctr;
 pub mod crypto_ghash;
 pub mod crypto_sha256;
