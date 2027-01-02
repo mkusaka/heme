@@ -1,0 +1,12 @@
+namespace probe;
+
+@inline(never)
+fn copy_past_source(mut out: buf<u8>, text: str, from: u64, count: u64) {
+    std.buf.copy_from_str(mut out, 0, text, from, count)
+}
+
+pub fn main() -> u8 {
+    let out = std.buf.filled<u8>(8, 0u8)
+    copy_past_source(mut out, "aλb", 3, 2)
+    0
+}

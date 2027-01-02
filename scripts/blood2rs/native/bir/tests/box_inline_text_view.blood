@@ -1,0 +1,13 @@
+namespace probe;
+
+@inline(never)
+fn boxed_view(codepoint: u32) -> u8 {
+    let owner = std.Box.new(std.text.from_scalar(codepoint))
+    let text = owner.view()
+    if text.len() != 2u64 || text.byte(0u64) != 195u8 || text.byte(1u64) != 169u8 { return 1u8 }
+    let result = std.Box.into_inner(move owner)
+    if result.len() != 2u64 || result.byte(1u64) != 169u8 { return 2u8 }
+    105u8
+}
+
+pub fn main() -> u8 { boxed_view((233u32).black_box()) }

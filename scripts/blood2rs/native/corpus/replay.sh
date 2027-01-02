@@ -12,6 +12,15 @@ if [[ ${B2R_CORPUS_IN_SLOT:-0} == 0 ]]; then
     heavy=${B2R_HEAVY:-$HOME/.cache/b2r/bin/heavy}
     exec "$heavy" env B2R_CORPUS_IN_SLOT=1 "$corpus/replay.sh" "$mode" "$@"
 fi
+if ! time_limit=$(command -v timeout || command -v gtimeout); then
+    echo 'corpus replay needs timeout or gtimeout to bound child execution' >&2
+    exit 2
+fi
+seconds=${B2R_CORPUS_CASE_TIMEOUT_SECONDS:-30}
+if [[ ! $seconds =~ ^[1-9][0-9]{0,2}$ ]]; then
+    echo 'B2R_CORPUS_CASE_TIMEOUT_SECONDS must be an integer from 1 to 999' >&2
+    exit 2
+fi
 binaries=${B2R_CORPUS_BINARIES:-}
 if [[ -n $binaries ]]; then
     [[ $mode == check ]] || { echo 'record requires Blood, not candidate executables' >&2; exit 2; }
@@ -46,13 +55,18 @@ for name in "$@"; do
         [[ -f $executable && -x $executable ]] || { echo "missing executable: $executable" >&2; exit 1; }
     else
         build=$scratch/$name/build
-        mkdir -p "$build"
+        cache=$scratch/$name/cache
+        tmp=$scratch/$name/build-tmp
+        mkdir -p "$build" "$cache" "$tmp"
         cp "$fixture/"*.blood "$build/"
         if [[ -f $fixture/pixel.c ]]; then cp "$fixture/pixel.c" "$build/"; fi
         executable=$build/tool
         if ! (
             cd "$build" && git init -q &&
-                "$blood" --db "$build/db" --all-errors build --offline --dev -o "$executable"
+                env BLOOD_CACHE_DIR="$cache" TMPDIR="$tmp" \
+                    BLOOD_PKG_CACHE="${BLOOD_PKG_CACHE:-$cache/pkgs}" \
+                    BLOOD_OBJ_CACHE="${BLOOD_OBJ_CACHE:-$cache/objs}" \
+                    "$blood" --db "$build/db" --all-errors build --offline --dev -o "$executable"
         ); then
             printf '%s: build failed\n' "$name" >&2
             failed=$(( failed + 1 ))
@@ -75,22 +89,32 @@ for name in "$@"; do
         code=0
         (
             cd "$run/files"
-            env -i PATH=/usr/bin:/bin HOME="$run/home" TMPDIR="$run/tmp" LC_ALL=C TZ=UTC BLOOD_THREADS=2 \
+            "$time_limit" -k 2s "${seconds}s" env -i PATH=/usr/bin:/bin HOME="$run/home" TMPDIR="$run/tmp" LC_ALL=C TZ=UTC BLOOD_THREADS=2 \
                 "$executable" ${args[@]+"${args[@]}"} < /dev/null > "$run/stdout" 2> "$run/stderr"
         ) || code=$?
         printf '%s\n' "$code" > "$run/exit"
+        if [[ $code == 124 || $code == 137 ]]; then
+            echo "$name/${case##*/}: execution timed out or was killed ($code)" >&2
+            exit 1
+        fi
         if [[ $code -ge 126 ]]; then echo "$name/${case##*/}: executable failed ($code)" >&2; exit 1; fi
         if [[ $mode == record ]]; then
             mkdir -p "$case/expected"
             cp "$run/"{stdout,stderr,exit} "$case/expected/"
             rm -rf -- "$case/expected/files"
-            if [[ -n $(find "$run/files" -mindepth 1 -print -quit) ]]; then
-                cp -R "$run/files" "$case/expected/files"
-            fi
+            entries=$(find "$run/files" -mindepth 1 -print -quit) || exit 1
+            if [[ -n $entries ]]; then cp -R "$run/files" "$case/expected/files"; fi
         else
-            for stream in stdout stderr exit; do diff -u "$case/expected/$stream" "$run/$stream"; done
-            if [[ -d $case/expected/files ]]; then diff -ru "$case/expected/files" "$run/files"
-            else [[ -z $(find "$run/files" -mindepth 1 -print -quit) ]]; fi
+            for stream in stdout stderr exit; do diff -u "$case/expected/$stream" "$run/$stream" || exit 1; done
+            if [[ -d $case/expected/files ]]; then
+                diff -ru "$case/expected/files" "$run/files" || exit 1
+            else
+                entries=$(find "$run/files" -mindepth 1 -print -quit) || exit 1
+                if [[ -n $entries ]]; then
+                    printf '%s/%s: unexpected file output (%s)\n' "$name" "${case##*/}" "$entries" >&2
+                    exit 1
+                fi
+            fi
         fi
         printf '%s %s/%s (exit %s)\n' "$mode" "$name" "${case##*/}" "$code"
         executed=$(( executed + 1 ))

@@ -53,7 +53,7 @@ mod host {
 
     unsafe extern "C" {
         fn pthread_key_create(key: *mut u32, dtor: extern "C" fn(*mut c_void)) -> i32;
-        fn pthread_setspecific(key: u32, data: *mut c_void) -> i32;
+        fn pthread_setspecific(key: u32, data: *const c_void) -> i32;
     }
 
     static STATUS: AtomicU8 = AtomicU8::new(0);
@@ -66,7 +66,7 @@ mod host {
                 CLEANUP.with(|slot| slot.set(Some(cleanup)));
                 // SAFETY: STATUS's acquire read publishes an allocated pthread key. BIR uses
                 // a non-null registration token only; the callback never dereferences it.
-                let _ = unsafe { pthread_setspecific(key, core::ptr::without_provenance_mut(1)) };
+                let _ = unsafe { pthread_setspecific(key, core::ptr::without_provenance(1)) };
                 return;
             }
             if STATUS

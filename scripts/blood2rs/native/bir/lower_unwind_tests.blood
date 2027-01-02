@@ -1,0 +1,28 @@
+namespace blood.drive;
+
+test "unwind mask tokens and interrupt destinations require their checked types" {
+    let types: Vec<compiler.BirTypeNode> = [.Scalar { scalar: .I32 }, .Scalar { scalar: .U32 }, .Bool]
+    let regs: Vec<u32> = [0u32, 1u32, 2u32, 9u32]
+    let site = "unwind.blood:5:3"
+    assert rust_bir_check_unwind_operand(types, regs, .UnwindBegin { dst: 0u32 }, site)?
+    assert rust_bir_check_unwind_operand(types, regs, .UnwindEnd { prev: 0u32 }, site)?
+    assert rust_bir_check_unwind_operand(types, regs, .InterruptTake { dst: 2u32 }, site)?
+    let wrong_mask = try { let _ = rust_bir_check_unwind_operand(types, regs, .UnwindEnd { prev: 1u32 }, site)?; "accepted" } catch { e => e.text }
+    let wrong_take = try { let _ = rust_bir_check_unwind_operand(types, regs, .InterruptTake { dst: 0u32 }, site)?; "accepted" } catch { e => e.text }
+    let missing = try { let _ = rust_bir_check_unwind_operand(types, regs, .UnwindBegin { dst: 3u32 }, site)?; "accepted" } catch { e => e.text }
+    assert wrong_mask == "$site: UnwindEnd requires a signed i32 mask token"
+    assert wrong_take == "$site: InterruptTake requires a bool destination"
+    assert missing == "$site: UnwindBegin has no checked register type for r3"
+}
+
+test "signal-safe interrupt operations do not read or update continuation TLS" {
+    let out = ""
+    assert rust_bir_unwind_inst(mut out, .InterruptTake { dst: 2u32 }, "TEST_TLS", true)
+    rust_bir_set_interrupted(mut out, "TEST_TLS", true)
+    assert out == "            r2.ptr().write(false);\n"
+    assert rust_bir_unwind_inst(mut out, .InterruptTake { dst: 2u32 }, "TEST_TLS", false)
+    rust_bir_set_interrupted(mut out, "TEST_TLS", false)
+    let word = "(TEST_TLS).project::<u64>(${std.rt.TLS_CONT_STATE}usize)"
+    assert out.contains("rt::unwind::take_interrupt($word, ${std.rt.CONT_STATE_INTERRUPTED}u64, ${std.rt.CONT_STATE_RUNNING}u64)")
+    assert out.ends_with("$word.write(${std.rt.CONT_STATE_INTERRUPTED}u64);\n")
+}

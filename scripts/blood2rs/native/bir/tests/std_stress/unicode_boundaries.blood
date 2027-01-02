@@ -1,0 +1,17 @@
+namespace probe;
+
+pub fn main() -> u8 needs { std.sys.Stdio } {
+    let values: Vec<u32> = [0x7fu32, 0x80u32, 0x7ffu32, 0x800u32, 0xffffu32, 0x10000u32, 0x10ffffu32]
+    let bytes = std.bytes.Bytes.new()
+    for i in 0..values.len() {
+        let text = std.text.from_scalar(values[i])
+        bytes.push_str(text)
+    }
+    let data = bytes.into_vec()
+    if data.len() != 19u64 { return 1u8 }
+    for i in 0..data.len() {
+        let byte = data[i]
+        std.sys.Stdio.write_out("$byte\n") ?? return 2u8
+    }
+    42u8
+}

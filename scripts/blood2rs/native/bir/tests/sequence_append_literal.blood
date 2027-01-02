@@ -1,0 +1,16 @@
+namespace probe;
+
+@inline(never)
+fn append_literals(mut text: str) {
+    std.text.push(mut text, "abcdefghijklmnopqrstuvwx")
+    std.text.push(mut text, "λ")
+    std.text.push(mut text, "")
+    std.text.push(mut text, "0123456789012345678901234567890123456789")
+}
+
+pub fn main() -> u8 {
+    let text = std.text.with_capacity(40)
+    append_literals(mut text)
+    if text != "abcdefghijklmnopqrstuvwxλ0123456789012345678901234567890123456789" { return 1 }
+    text.len().to_u8()
+}

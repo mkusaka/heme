@@ -2,10 +2,13 @@
 namespace blood.drive;
 
 priv fn rust_bir_host_clock_inst(mut out: str, mut work: RustBirWork, prog: blood.query.ClosedBundle, c: RustBirPlaceCtx, op: compiler.BirOp) -> bool fails { HostRefusal } {
-    if op is .MonotonicNs { dst } {
-        let callee = rust_bir_runtime_name(prog, mut work, blood.link.RT_CLOCK, c.site)?
-        rust_bir_host_set(mut out, dst, "$callee()")
-        return true
+    match op {
+        .MonotonicNs { dst } | .PerfCounter { dst, counter: .NowNs } => {
+            let callee = rust_bir_runtime_name(prog, mut work, blood.link.RT_CLOCK, c.site)?
+            rust_bir_host_set(mut out, dst, "$callee()")
+            return true
+        }
+        _ => ()
     }
     let .WallNs { dst } = op else { return false }
     let callee = rust_bir_runtime_name(prog, mut work, blood.link.RT_WALL, c.site)?
