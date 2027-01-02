@@ -1,0 +1,17 @@
+namespace probe;
+
+pub fn main() -> u8 needs { std.sys.Stdio } {
+    let d = (1.0f64 / 134_217_728.0f64).black_box()
+    let a = (1.0f64 + d).black_box()
+    let b = (1.0f64 - d).black_box()
+    let fused = std.f64.fma(a, b, -1.0f64)
+    let first = (a * b).black_box()
+    let separate = first - 1.0f64
+    if fused != -(1.0f64 / 18_014_398_509_481_984.0f64) || separate != 0.0f64 { return 1u8 }
+    if std.f64.copysign(0.0f64, -1.0f64).to_bits() != 0x8000_0000_0000_0000u64 { return 2u8 }
+    let scale = std.f64.from_bits((0x6570_0000_0000_0000u64).black_box())
+    let h = std.f64.hypot(3.0f64 * scale, 4.0f64 * scale)
+    if !(h > 4.99f64 * scale && h < 5.01f64 * scale) { return 3u8 }
+    std.sys.Stdio.write_out("fused=${fused.to_bits()} separate=${separate.to_bits()} hypot=${h.to_bits()}\n") ?? return 4u8
+    64u8
+}

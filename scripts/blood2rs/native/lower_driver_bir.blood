@@ -354,6 +354,7 @@ priv fn convert_bir_project(options:ConvertOptions) -> u8 needs {std.sys.Fs,std.
     convert_copy_tree("$rt/src","$out/rt/src",0u64,true)?
     let manifest="[package]\nname = \"blood2rs-output\"\nversion = \"0.0.0\"\nedition = \"2024\"\npublish = false\n\n[workspace]\nexclude = [\"rt\"]\n\n[dependencies]\nrt = { package = \"blood-bir-rt\", path = \"rt\" }\n\n[lints.rust]\nunsafe_code = \"forbid\"\n"
     convert_bir_write("$out/bir-audit.json",response)?
+    manifest.push(convert_bir_cargo_profiles())
     convert_bir_write("$out/Cargo.toml",manifest)?
     if options.build {
         let cargo=convert_tool("BLOOD2RS_CARGO","cargo")?

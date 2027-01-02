@@ -51,7 +51,7 @@ unsafe extern "C" {
     #[cfg(target_os = "macos")]
     fn issetugid() -> c_int;
     #[cfg(not(target_os = "macos"))]
-    fn getauxval(key: usize) -> usize;
+    fn getauxval(key: core::ffi::c_ulong) -> core::ffi::c_ulong;
 }
 
 static ENABLED: AtomicBool = AtomicBool::new(false);

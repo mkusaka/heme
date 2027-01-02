@@ -1,0 +1,26 @@
+namespace probe;
+
+enum Chain { Nil, Next { value: u8, tail: Chain } }
+
+@inline(never)
+fn build(n: u64) -> Chain {
+    if n == 0u64 { return .Nil }
+    let tail = build(n - 1u64)
+    .Next { value: n.to_u8(), tail: move tail }
+}
+
+@inline(never)
+fn validate(chain: view Chain, n: u64) -> bool {
+    match chain {
+        .Nil => n == 0u64,
+        .Next { value, tail } => n != 0u64 && value == n.to_u8() && validate(tail, n - 1u64),
+    }
+}
+
+pub fn main() -> u8 {
+    let n = (133u64).black_box()
+    let original = build(n)
+    let duplicate = original.clone()
+    let _ = move original
+    if validate(duplicate, n) { 112u8 } else { 1u8 }
+}
