@@ -40,11 +40,8 @@ priv fn rust_bir_trap(u: RustBirUnit, origin: Option<u32>, kind: compiler.BirTra
 
 priv fn rust_bir_trap_term(mut out: str, u: RustBirUnit, origin: Option<u32>, kind: compiler.BirTrapKind) {
     match kind {
-        .RequiresViolation => out.push("            eprintln!(\"blood blame: caller {} (expr {})\", blood_caller, blood_caller_expr);\n")
-        .EnsuresViolation => {
-            let text = "blood blame: callee ${u.blame} (expr ${compiler.origin_id(origin)})"
-            out.push("            eprintln!(\"{}\", ${rust_bir_quote(text)});\n")
-        }
+        .RequiresViolation => out.push("            rt::process::contract_blame(true, blood_caller, blood_caller_expr);\n")
+        .EnsuresViolation => out.push("            rt::process::contract_blame(false, ${rust_bir_quote(u.blame)}, ${compiler.origin_id(origin)}i32);\n")
         _ => ()
     }
     out.push("            ${rust_bir_trap(u, origin, kind)};\n")
