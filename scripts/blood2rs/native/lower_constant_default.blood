@@ -1,0 +1,30 @@
+/// A closed reference uses the Contract's resolved slot and the separately
+/// checked constant initializer, not a lookup by the field's written name.
+namespace heme_b2r_native
+
+priv fn lower_scalar_default_reference(mut s:State,owner:heme_b2r_wire.Decl,e:heme_b2r_wire.ExprRow,v:ClosedValue,ty:str) -> Option<str> {
+    if v.children.len()!=0 || (e.kind!="path" && e.kind!="field") || (ty!="String" && ty!="f32" && ty!="f64") {return .None}
+    let h=closed_target(s,owner,v.path ?? return .None,"const") ?? return .None
+    let a=TargetAnchor{slot:0,name:h.caller.clone(),kind:h.kind.clone(),file:h.file.clone(),start:h.start,end:h.end}
+    let index=lookup_anchored(s,h.caller,a,"const") ?? return .None
+    let d=s.source.declarations[index]
+    let written=cname(s,e.id) ?? return .None
+    if (written!=d.name && written!=h.caller && !matches_default_binding(s,written,h)) ||
+       !checked_scalar_const_source(s.semantics,owner.origin_file,e.start,e.end,written) ||
+       d.linear || d.has_needs || d.has_fails || d.has_contracts || h.generic_count!=0 || h.params.len()!=0 ||
+       rust_ty_in(mut s,d,d.ret ?? return .None)!=.Some(ty.clone()) {return .None}
+    let root=d.root ?? return .None
+    if root>=s.source.expressions.len() {return .None}
+    let literal=s.source.expressions[root]
+    if literal.kind!="lit" || !checked_scalar_const_source(s.semantics,d.origin_file,literal.start,literal.end,literal.text) {return .None}
+    if ty=="String" {
+        let checked=exact_checked_text_constant(s.semantics,d.origin_file,h.caller,literal.start,literal.end) ?? return .None
+        if (try std.json.decode<str>(literal.text)).ok()!=.Some(checked.clone()) {return .None}
+        return .Some("${quoted(checked)}.to_owned()")
+    }
+    let bits=exact_checked_numeric_constant(s.semantics,d.origin_file,h.caller,literal.start,literal.end,ty) ?? return .None
+    let typed=ClosedValue{kind:"typed",ty:ty.clone(),bits:.Some(bits)}
+    // Reuse the literal comparison against the original source token as well
+    // as the checked numerical bits before rendering a const expression.
+    closed_value_expr(mut s,d,[typed],0,root,ty,0)
+}

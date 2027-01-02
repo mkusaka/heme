@@ -125,6 +125,7 @@ priv fn closed_value_expr(mut s:State,owner:heme_b2r_wire.Decl,arena:Vec<ClosedV
     let v=arena[id]
     let e=s.source.expressions[eid]
     if e.start<owner.start || e.end>owner.end || e.start>=e.end {return .None}
+    if v.kind=="const" {return lower_scalar_default_reference(mut s,owner,e,v,ty)}
     if v.kind=="call" {
         let h=closed_target(s,owner,v.path ?? return .None,"fn") ?? return .None
         let written=default_written_call(s,e) ?? return .None
@@ -148,6 +149,18 @@ priv fn closed_value_expr(mut s:State,owner:heme_b2r_wire.Decl,arena:Vec<ClosedV
         let name=rust_name(s,d) ?? return .None
         enqueue(mut s,target)
         return .Some("$name(${join(args,", ")})")
+    }
+    if v.kind=="repeat" && e.kind=="repeat" && v.children.len()==1 && e.children.len()==1 && ty.starts_with("[") && ty.ends_with("]") {
+        let n=v.number ?? return .None
+        let (high,bits)=source_default_int(e.text,"u64") ?? return .None
+        let inner=ty[1..ty.len()-1].clone()
+        let semi=top_array_semicolon(inner) ?? return .None
+        let count=std.text.trim(inner[semi+1..inner.len()]).clone()
+        if high!=0 || bits!=n || count!="$n" {return .None}
+        let elem=elem_type(ty) ?? return .None
+        if !copy_ty(s,elem) {return .None}
+        let value=closed_value_expr(mut s,owner,arena,v.children[0],e.children[0],elem,depth+1) ?? return .None
+        return .Some("[$value; $n]")
     }
     if v.kind=="list" && e.kind=="list" && v.children.len()==e.children.len() {
         let elem=elem_type(ty) ?? return .None

@@ -18,14 +18,18 @@ cp "$here/field_defaults_probe.blood" "$ws/$rel"
 "$heavy" "$facts" "$ws" "$scratch/db" --batch "$rel" > "$scratch/raw.jsonl"
 jq -ce 'select(.kind=="facts").report' "$scratch/raw.jsonl" > "$scratch/facts.json"
 "$heavy" "$syntax" "$ws/$rel" "$rel" > "$scratch/syntax.json"
-roots=(defaults_probe.record defaults_probe.message)
+roots=(defaults_probe.record defaults_probe.message defaults_probe.literal_defaults)
 "$converter" "$ws/$rel" "$scratch/syntax.json" "$scratch/facts.json" "$scratch/generated.rs" "${roots[@]}"
 "$heavy" rustc --edition=2024 --crate-name defaults_probe --crate-type=lib "$scratch/generated.rs" -o "$scratch/libdefaults_probe.rlib"
 cat > "$scratch/verify.rs" <<'EOF'
-use defaults_probe::{Record, Message, record, message};
+use defaults_probe::{Record, Message, record, message, literal_defaults};
 fn main() {
     assert!(matches!(record(), Record { number: 41 }));
     assert!(matches!(message(), Message::Data { label, enabled: true, size: 3 } if label == "data"));
+    let defaults = literal_defaults();
+    assert_eq!(defaults.fraction.to_bits(), 1.25f32.to_bits());
+    assert_eq!(defaults.label, "gamma");
+    assert_eq!(defaults.repeated, [0.5; 3]);
 }
 EOF
 "$heavy" rustc --edition=2024 --extern "defaults_probe=$scratch/libdefaults_probe.rlib" "$scratch/verify.rs" -o "$scratch/verify"
@@ -44,3 +48,6 @@ refuse cyclic_value '(.contracts[] | select(.caller=="defaults_probe.Record") | 
 refuse wrong_target '(.contracts[] | select(.caller=="defaults_probe.Record") | .values[-1].path.hops[0].id_lo) += 1' 'field default requires'
 refuse wrong_value '(.contracts[] | select(.caller=="defaults_probe.Record") | .values[0].bits) += 1' 'field default requires'
 refuse wrong_enum_value '(.contracts[] | select(.caller=="defaults_probe.Message") | .values[1].bool_value) = false' 'enum field default lacks'
+refuse wrong_repeat '(.contracts[] | select(.caller=="defaults_probe.LiteralDefaults") | .values[] | select(.kind=="repeat") | .number) += 1' 'field default requires'
+refuse wrong_float '(.expressions[] | select(.caller=="defaults_probe.FRACTION" and .kind=="literal") | .literal_bits) += 1' 'field default requires'
+refuse wrong_text '(.expressions[] | select(.caller=="defaults_probe.LABEL" and .kind=="text") | .literal_text) = "contradictory"' 'field default requires'

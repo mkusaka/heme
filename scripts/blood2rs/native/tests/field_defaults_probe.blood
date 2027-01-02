@@ -14,6 +14,24 @@ pub enum Message {
 pub fn record() -> Record { Record {} }
 pub fn message() -> Message { Message.Data {} }
 
+priv const FRACTION: f32 = 1.25
+priv const LABEL: str = "gamma"
+
+pub struct LiteralDefaults {
+    fraction: f32 = FRACTION,
+    label: str = LABEL,
+    repeated: [f32; 3] = [0.5; 3],
+}
+
+pub fn literal_defaults() -> LiteralDefaults { LiteralDefaults {} }
+
+test "closed constant references and array repeats supply omitted fields" {
+    let value = literal_defaults()
+    assert value.fraction == 1.25f32
+    assert value.label == "gamma"
+    assert value.repeated[2] == 0.5f32
+}
+
 test "declared field values are applied when omitted" {
     assert record().number == 41u64
     assert message() is Message.Data { label: "data", enabled: true, size: 3u64 }
