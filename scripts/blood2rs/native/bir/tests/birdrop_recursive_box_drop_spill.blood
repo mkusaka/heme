@@ -1,0 +1,44 @@
+namespace probe;
+
+struct Branch {
+    label: str,
+    left: Option<std.Box<Branch>>,
+    right: Option<std.Box<Branch>>,
+}
+
+struct Spine {
+    ordinal: u64,
+    next: Option<std.Box<Spine>>,
+}
+
+@inline(never)
+fn leaf(code: u32) -> std.Box<Branch> {
+    let prefix = std.text.from_scalar(code)
+    let label = std.text.concat(prefix, "abcdefghijklmnopqrstuvwxyz0123456789")
+    std.Box.new(Branch { label: move label, left: .None, right: .None })
+}
+
+@inline(never)
+fn branch(n: u64, code: u32) -> std.Box<Branch> {
+    if n == 0u64 { return leaf(code) }
+    let prefix = std.text.from_scalar(code)
+    let label = std.text.concat(prefix, "abcdefghijklmnopqrstuvwxyz0123456789")
+    let left = leaf(code + 1u32)
+    let right = branch(n - 1u64, code)
+    std.Box.new(Branch { label: move label, left: .Some(move left), right: .Some(move right) })
+}
+
+@inline(never)
+fn spine(n: u64) -> std.Box<Spine> {
+    if n == 0u64 { return std.Box.new(Spine { ordinal: n, next: .None }) }
+    let next = spine(n - 1u64)
+    std.Box.new(Spine { ordinal: n, next: .Some(move next) })
+}
+
+pub fn main() -> u8 {
+    let n = (134u64).black_box()
+    let tree = branch(n, (65u32).black_box())
+    let line = spine(n)
+    if tree.view().label.byte(36u64) != 57u8 || line.view().ordinal != n { return 1u8 }
+    109u8
+}

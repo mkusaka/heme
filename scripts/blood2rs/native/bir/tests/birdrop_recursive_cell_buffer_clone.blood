@@ -1,0 +1,21 @@
+namespace probe;
+
+enum Chain { Nil, Next { value: u64, tail: Chain } }
+
+@inline(never)
+fn make(n: u64) -> Chain {
+    if n == 0u64 { return .Nil }
+    let tail = make(n - 1u64)
+    .Next { value: n, tail: move tail }
+}
+
+pub fn main() -> u8 {
+    let items = std.Vec.new<Chain>()
+    items.push(make((3u64).black_box()))
+    let retained = items.clone()
+    let _ = move items
+    match retained[0u64] {
+        .Nil => 1u8,
+        .Next { value, tail: _ } => if value == 3u64 { 114u8 } else { 2u8 },
+    }
+}

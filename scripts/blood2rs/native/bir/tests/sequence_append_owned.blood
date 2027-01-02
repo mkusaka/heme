@@ -1,0 +1,28 @@
+namespace probe;
+
+@inline(never)
+fn append(mut dest: str, pattern: str, count: u64) {
+    std.text.push(mut dest, std.text.repeat(pattern, count))
+}
+
+pub fn main() -> u8 {
+    let empty: str = ""
+    let before_empty = std.perf.heap_allocs()
+    append(mut empty, "abcdef", 6)
+    if std.perf.heap_allocs() != before_empty + 1 { return 1 }
+    if empty != "abcdefabcdefabcdefabcdefabcdefabcdef" { return 2 }
+
+    let reserved = std.text.with_capacity(80)
+    std.text.push(mut reserved, "<")
+    let before_reserved = std.perf.heap_allocs()
+    append(mut reserved, "qwerty", 6)
+    if std.perf.heap_allocs() != before_reserved + 1 { return 3 }
+    if reserved != "<qwertyqwertyqwertyqwertyqwertyqwerty" { return 4 }
+
+    let slow: str = "prefix "
+    let before_slow = std.perf.heap_allocs()
+    append(mut slow, "uvwxyz", 6)
+    if std.perf.heap_allocs() != before_slow + 2 { return 5 }
+    if slow != "prefix uvwxyzuvwxyzuvwxyzuvwxyzuvwxyzuvwxyz" { return 6 }
+    (empty.len() + reserved.len() + slow.len()).to_u8()
+}

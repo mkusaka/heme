@@ -1,0 +1,45 @@
+namespace probe;
+
+const ORIGINAL: buf<str> = std.buf.filled<str>(2, "original text longer than inline storage")
+
+@inline(never)
+fn length(mut window: [str]) -> u64 { window.len() }
+
+@inline(never)
+fn empty_window(mut items: buf<str>, at: u64) -> u64 {
+    length(mut items.slice_mut(at, at))
+}
+
+@inline(never)
+fn replace(mut window: [str]) {
+    window[0] = std.text.repeat("fresh!", 6)
+}
+
+@inline(never)
+fn update(mut items: buf<str>, lo: u64, hi: u64) {
+    replace(mut items.slice_mut(lo, hi))
+}
+
+pub fn main() -> u8 {
+    let empty = std.buf.new<str>()
+    let before_empty = std.perf.heap_allocs()
+    if empty_window(mut empty, 0) != 0 { return 1 }
+    if std.perf.heap_allocs() != before_empty { return 2 }
+
+    let detached = ORIGINAL
+    let before_detach = std.perf.heap_allocs()
+    if empty_window(mut detached, 2) != 0 { return 3 }
+    if std.perf.heap_allocs() != before_detach + 1 { return 4 }
+    let before_update = std.perf.heap_allocs()
+    update(mut detached, 1, 2)
+    if std.perf.heap_allocs() != before_update + 1 { return 5 }
+    if detached[0] != ORIGINAL[0] || detached[1] != "fresh!fresh!fresh!fresh!fresh!fresh!" { return 6 }
+
+    let direct = ORIGINAL
+    let before_direct = std.perf.heap_allocs()
+    update(mut direct, 0, 1)
+    if std.perf.heap_allocs() != before_direct + 2 { return 7 }
+    if direct[0] != detached[1] || direct[1] != ORIGINAL[1] { return 8 }
+    if ORIGINAL[0] != "original text longer than inline storage" || ORIGINAL[0] != ORIGINAL[1] { return 9 }
+    84
+}
