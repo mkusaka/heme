@@ -81,7 +81,7 @@ priv fn rust_bir_growth_offsets(data: RustBirLayouts, row: u64, ret: u32, key: s
 }
 
 priv fn rust_bir_buf_grow(mut work: RustBirWork, prog: blood.query.ClosedBundle, c: RustBirPlaceCtx, place: compiler.BirPlace, used: u32, new_cap: u32, bounds: compiler.Bounds) -> str fails { HostRefusal } {
-    let (ptr, elem) = rust_bir_buf_place(c, place, false)?
+    let (ptr, elem) = rust_bir_mut_buffer_place(mut work, prog, c, place)?
     let (size, align) = rust_bir_growth_layout(mut work, c, elem)?
     let byte = c.types[elem.to_u64()] is .Scalar { scalar: .U8 }
     let (key, align_arg) = rust_bir_growth_helper("std.rt.buf_regrow_u8_val", size, align)
@@ -96,7 +96,7 @@ priv fn rust_bir_buf_grow(mut work: RustBirWork, prog: blood.query.ClosedBundle,
 }
 
 priv fn rust_bir_buf_push(mut work: RustBirWork, prog: blood.query.ClosedBundle, c: RustBirPlaceCtx, place: compiler.BirPlace, reg: u32, at: Option<compiler.InstPosition>) -> str fails { HostRefusal } {
-    let (ptr, elem) = rust_bir_buf_place(c, place, false)?
+    let (ptr, elem) = rust_bir_mut_buffer_place(mut work, prog, c, place)?
     if elem != c.f.reg_types[reg.to_u64()] { fail HostRefusal { text: "${c.site}: contradictory BIR push element type" } }
     let transfer = rust_bir_sequence_consume(c, reg, at)? ?? rust_bir_sequence_element_glue(mut work, prog, c, elem, "item", .Retain)?
     let (size, align) = rust_bir_growth_layout(mut work, c, elem)?

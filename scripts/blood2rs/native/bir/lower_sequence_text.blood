@@ -14,7 +14,7 @@ priv fn rust_bir_sequence_text_value(mut work: RustBirWork, prog: blood.query.Cl
 }
 
 priv fn rust_bir_buf_str_view(mut work: RustBirWork, prog: blood.query.ClosedBundle, c: RustBirPlaceCtx, dst: u32, place: compiler.BirPlace, from: u32, to: u32, bounds: compiler.Bounds) -> str fails { HostRefusal } {
-    let (ptr, elem) = rust_bir_buf_place(c, place, true)?
+    let (ptr, elem) = rust_bir_read_buffer_place(c, place)?
     if !(c.types[elem.to_u64()] is .Scalar { scalar: .U8 }) { fail HostRefusal { text: "${c.site}: BIR buffer string view requires a byte buffer" } }
     let (valid, row, ret) = rust_bir_sequence_helper(prog, mut work, "std.rt.str_utf8_valid", 2, .None, c.site)?
     if !(prog.units[row].unit.unit.types[ret.to_u64()] is .Bool) { fail HostRefusal { text: "${c.site}: contradictory UTF-8 validator return type" } }

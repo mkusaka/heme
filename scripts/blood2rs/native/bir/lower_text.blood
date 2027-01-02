@@ -146,7 +146,7 @@ priv fn rust_bir_sequences_inst(mut out: str, mut work: RustBirWork, prog: blood
             out.push("            ${rust_bir_buf_copy_bytes(mut work, prog, c, place, at, src, from, count, bounds)?}\n")
             return true
         }
-        .BufPushWithinCap { dst, enum_hash, place, elem } => (dst, rust_bir_buf_try_push(mut work, c, dst, enum_hash, place, elem, at)?)
+        .BufPushWithinCap { dst, enum_hash, place, elem } => (dst, rust_bir_buf_try_push(mut work, prog, c, dst, enum_hash, place, elem, at)?)
         .BufPop { dst, place, bounds } => (dst, rust_bir_sequence_pop(mut work, prog, c, dst, place, bounds)?)
         .BufTruncate { place, len } => { out.push("            ${rust_bir_sequence_truncate(mut work, prog, c, place, len)?}\n"); return true }
         .BufDropFrom { place, start } => { out.push("            ${rust_bir_sequence_drop_from(mut work, prog, c, place, start)?}\n"); return true }

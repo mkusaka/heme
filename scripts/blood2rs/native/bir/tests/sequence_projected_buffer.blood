@@ -1,0 +1,20 @@
+namespace probe;
+
+const ORIGINAL: buf<buf<u16>> = std.buf.filled<buf<u16>>(3, std.buf.filled<u16>(2, 10u16))
+
+@inline(never)
+fn update(mut rows: buf<buf<u16>>, row: u64) -> u8 {
+    std.buf.push(mut rows[row], 31u16)
+    let last = std.buf.pop(mut rows[row])
+    std.buf.set(mut rows[row], 0, 41u16)
+    std.buf.truncate(mut rows[row], 1)
+    if rows[row].len() != 1 { return 1 }
+    last.to_u8() + rows[row][0].to_u8()
+}
+
+pub fn main() -> u8 {
+    let rows = ORIGINAL
+    let changed = update(mut rows, 1)
+    if rows[0][0] != 10u16 || ORIGINAL[1][0] != 10u16 { return 2 }
+    changed
+}

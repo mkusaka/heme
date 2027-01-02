@@ -61,8 +61,8 @@ priv fn rust_bir_try_push_result(mut data: RustBirLayouts, ty: u32, variant: u32
     rust_bir_make_variant(mut data, ty, variant, regs, site)?
 }
 
-priv fn rust_bir_buf_try_push(mut work: RustBirWork, c: RustBirPlaceCtx, dst: u32, enum_hash: u32, place: compiler.BirPlace, item: u32, at: Option<compiler.InstPosition>) -> str fails { HostRefusal } {
-    let (ptr, elem) = rust_bir_buf_place(c, place, false)?
+priv fn rust_bir_buf_try_push(mut work: RustBirWork, prog: blood.query.ClosedBundle, c: RustBirPlaceCtx, dst: u32, enum_hash: u32, place: compiler.BirPlace, item: u32, at: Option<compiler.InstPosition>) -> str fails { HostRefusal } {
+    let (ptr, elem) = rust_bir_mut_buffer_place(mut work, prog, c, place)?
     let moved = if !rust_bir_sequence_owns(c, elem)? { "" }
         else if rust_bir_sequence_static_text(c, item)? { "" }
         else { rust_bir_sequence_consume(c, item, at)? ?? fail HostRefusal { text: "${c.site}: BIR push-within-cap requires a moved or immortal element" } }
@@ -94,7 +94,7 @@ priv fn rust_bir_buf_try_push(mut work: RustBirWork, c: RustBirPlaceCtx, dst: u3
 }
 
 priv fn rust_bir_buf_set(mut work: RustBirWork, prog: blood.query.ClosedBundle, c: RustBirPlaceCtx, place: compiler.BirPlace, index: u32, reg: u32, bounds: compiler.Bounds, taken: bool, at: Option<compiler.InstPosition>) -> str fails { HostRefusal } {
-    let (ptr, elem) = rust_bir_buf_place(c, place, false)?
+    let (ptr, elem) = rust_bir_mut_buffer_place(mut work, prog, c, place)?
     if elem != c.f.reg_types[reg.to_u64()] { fail HostRefusal { text: "${c.site}: contradictory BIR buffer set element type" } }
     let owns = rust_bir_sequence_owns(c, elem)?
     if owns && taken { rust_bir_sequence_take_mode(prog, c)? }
@@ -131,7 +131,7 @@ priv fn rust_bir_buf_copy_source(c: RustBirPlaceCtx, input: Option<u32>, elem: u
 }
 
 priv fn rust_bir_buf_copy_bytes(mut work: RustBirWork, prog: blood.query.ClosedBundle, c: RustBirPlaceCtx, place: compiler.BirPlace, at: u32, input: Option<u32>, from: u32, count: u32, bounds: compiler.Bounds) -> str fails { HostRefusal } {
-    let (ptr, elem) = rust_bir_buf_place(c, place, false)?
+    let (ptr, elem) = rust_bir_mut_buffer_place(mut work, prog, c, place)?
     rust_bir_plain(c, elem, "bulk buffer copy")?
     let (stride, _) = rust_bir_growth_layout(mut work, c, elem)?
     let detach = rust_bir_buf_detach(mut work, prog, c, elem, "header.len")?
