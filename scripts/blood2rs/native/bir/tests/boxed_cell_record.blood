@@ -1,0 +1,25 @@
+namespace probe;
+
+struct Parcel {
+    payload: std.Box<str>,
+    label: str,
+}
+
+pub fn main() -> u8 {
+    let text = std.text.concat("0123456789abcdef", "fedcba9876543210")
+    let label = std.text.concat("a label kept alive ", "across both cell transfers")
+    let raw = std.hot.box_new<Parcel>(Parcel { payload: std.Box.new(move text), label: move label })
+    let leased = std.hot.box_take<Parcel>(raw)
+    if std.hot.try_box_take<Parcel>(raw) is .Some { return 1u8 }
+    let old = std.Box.take(mut leased.payload)
+    if !std.Box.is_empty(leased.payload) { return 2u8 }
+    let replacement = std.text.concat("a different heap-backed ", "boxed payload for the same cell")
+    std.Box.set(mut leased.payload, move replacement)
+    std.hot.box_put<Parcel>(raw, move leased)
+    let returned = std.hot.box_into_inner<Parcel>(raw)
+    let fresh = std.Box.into_inner(move returned.payload)
+    if returned.label != "a label kept alive across both cell transfers" { return 3u8 }
+    if old != "0123456789abcdeffedcba9876543210" { return 4u8 }
+    if fresh != "a different heap-backed boxed payload for the same cell" { return 5u8 }
+    96u8
+}
