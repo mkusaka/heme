@@ -1,0 +1,19 @@
+namespace probe;
+
+@inline(never)
+fn exercise(count: u64) -> u8 {
+    let originals = std.buf.filled(count, std.Box.new(std.text.repeat("long text ", 4)))
+    let picked = std.buf.pop(mut originals)
+    let retained = picked.get()
+    picked.set(std.text.repeat("replacement ", 3))
+    let moved = picked.take()
+    if !picked.is_empty() || originals.len() != count - 1 { return 1 }
+    let live = std.buf.get(originals, 0).view()
+    if live != "long text long text long text long text " { return 2 }
+    std.buf.truncate(mut originals, 0)
+    if originals.len() != 0 || retained != "long text long text long text long text " { return 3 }
+    if moved != "replacement replacement replacement " { return 4 }
+    (retained.len() + moved.len()).to_u8()
+}
+
+pub fn main() -> u8 { exercise(3) }
