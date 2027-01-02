@@ -79,6 +79,8 @@ fixture lane_values
 paired lane_values 19
 fixture lane_operations
 paired lane_operations 23
+fixture lane_copy
+paired lane_copy 29
 fixture lane_bounds
 paired lane_bounds 101
 fixture generic
