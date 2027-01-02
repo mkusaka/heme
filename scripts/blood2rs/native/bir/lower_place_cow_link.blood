@@ -5,7 +5,7 @@ priv fn rust_bir_add_place_cow(mut work: RustBirWork, prog: blood.query.ClosedBu
     for elem in rust_bir_place_cow_types(ctx, place) {
         let known = for plan in plans { if plan.elem == elem { break true } } else { false }
         if known { continue }
-        let detach = rust_bir_buf_detach_plain(mut work, prog, ctx, elem)?
+        let detach = rust_bir_buf_detach(mut work, prog, ctx, elem, "header.len")?
         plans.push(RustBirPlaceCow { elem, detach: move detach })
     }
 }
