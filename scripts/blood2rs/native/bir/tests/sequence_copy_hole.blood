@@ -1,0 +1,13 @@
+namespace probe;
+
+@inline(never)
+fn copy_past_len(mut dst: buf<u16>, at: u64) {
+    std.buf.copy_within(mut dst, at, 0, 1)
+}
+
+pub fn main() -> u8 {
+    let dst = std.buf.filled<u16>(8, 23u16)
+    std.buf.truncate(mut dst, 2)
+    copy_past_len(mut dst, 3)
+    1
+}

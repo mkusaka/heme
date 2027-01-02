@@ -4,9 +4,10 @@ use core::arch::aarch64::*;
 pub(super) fn has_pmull() -> bool {
     #[cfg(any(target_os = "linux", target_os = "android"))]
     {
+        use core::ffi::c_ulong;
         use std::sync::OnceLock;
         unsafe extern "C" {
-            fn getauxval(word: usize) -> usize;
+            fn getauxval(word: c_ulong) -> c_ulong;
         }
         static PMULL: OnceLock<bool> = OnceLock::new();
         *PMULL.get_or_init(|| {
