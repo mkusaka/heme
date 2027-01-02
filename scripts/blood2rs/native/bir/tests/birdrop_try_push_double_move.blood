@@ -1,0 +1,9 @@
+namespace probe;
+
+pub fn main() -> u8 {
+    let b = std.buf.new<str>()
+    let item = std.text.concat("owned item", "-longer than inline storage")
+    let .Err(kept) = std.buf.try_push(mut b, move item) else { return 1u8 }
+    let .Err(again) = std.buf.try_push(mut b, move item) else { return 2u8 }
+    (kept.len() + again.len()).to_u8()
+}

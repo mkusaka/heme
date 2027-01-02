@@ -22,7 +22,7 @@ reject() {
          engine:"native", limit_ms:30000, first:0, cases:1, widths:[], tape:false, fibers:false,
          observation:{engine:"native", ran:1, stop:$stop, detail:$detail, stdout:"", stderr:""}};
     {listing:false, cached:0, target:"aarch64-apple-darwin", release:false, guard:"default", sanitizer:"none",
-     picked:2, executed:2, refused:0, choices:[
+     picked:2, executed:2, refused:0, exclusions:[], passed:1, failed:0, skipped:1, ok:true, exit_code:0, choices:[
          choice("7:1"; "src/example_tests.blood"; "Complete"; ""),
          choice("7:2"; "src/another_tests.blood"; "Skipped"; "reason with \t and \n")
      ]}
@@ -34,10 +34,10 @@ compare "$work/native.json" "$work/rust.json" | "$jq" -e '.counts | .equal==2 an
 modify '.choices[1].observation.detail += "!"'
 compare "$work/native.json" "$work/rust.json" | "$jq" -e '.counts.different==1 and (.rows[]|select(.class=="different")|.behavior_changed==["detail"])' > /dev/null
 
-modify '.choices[1] |= (.refusal="src/probe.blood:3:5: not supported" | .observation=null) | .executed=1 | .refused=1'
+modify '.choices[1] |= (.refusal="src/probe.blood:3:5: not supported" | .observation=null) | .executed=1 | .refused=1 | .skipped=0 | .ok=false | .exit_code=2'
 compare "$work/native.json" "$work/rust.json" | "$jq" -e '.counts | .rust_ran==1 and .refused==1 and .equal==1' > /dev/null
 
-modify '.choices[1] |= (.observation.ran=0) | .executed=1'
+modify '.choices[1] |= (.observation.ran=0) | .executed=1 | .skipped=0 | .ok=false | .exit_code=2'
 compare "$work/native.json" "$work/rust.json" | "$jq" -e '.counts | .rust_ran==1 and .unrun==1 and .refused==0' > /dev/null
 
 modify '.choices[0].limit_ms=60000'; reject 'different child deadline'
@@ -48,8 +48,10 @@ modify '.executed=1'; reject 'inconsistent execution count'
 modify '.target="x86_64-unknown-linux-gnu"'; reject 'different target'
 modify '.choices[0].observation.engine="vm"'; reject 'different observed engine'
 modify '.choices[0].cases=2'; reject 'partial completion'
+modify '.passed=2'; reject 'contradictory summary verdict counts'
+modify '.exit_code=1'; reject 'contradictory aggregate exit status'
 
-modify '(.choices[].limit_ms)=1000 | .choices[0].observation |= (.stop="Timeout" | .detail="case timed out after 1000 ms")'
+modify '(.choices[].limit_ms)=1000 | .choices[0].observation |= (.stop="Timeout" | .detail="case timed out after 1000 ms") | .passed=0 | .failed=1 | .ok=false | .exit_code=1'
 if compare "$work/rust.json" "$work/rust.json" > /dev/null 2>&1; then
     echo 'Unexpected comparison success without an explicit non-default deadline' >&2
     exit 1
@@ -70,4 +72,14 @@ for ids in '["7:1","7:2","7:3"]' '["7:1","7:1"]' null; do
     test ! -s "$work/out.json"
 done
 
-printf '%s\n' 'Original test comparison: six positive controls and twelve refusals passed'
+# Equality of two malformed plans is not evidence of equal execution plans.
+for mutation in 'del(.first)' '.first=-1' '.widths=["64"]' 'del(.tape)' '.fibers=0' '.engine="vm" | .observation.engine="vm"'; do
+    modify ".choices[0] |= ($mutation)"
+    if compare "$work/rust.json" "$work/rust.json" > "$work/out.json" 2> "$work/error"; then
+        echo "Unexpected comparison success for malformed plan: $mutation" >&2
+        exit 1
+    fi
+    test ! -s "$work/out.json"
+done
+
+printf '%s\n' 'Original test comparison: six positive controls and twenty refusals passed'

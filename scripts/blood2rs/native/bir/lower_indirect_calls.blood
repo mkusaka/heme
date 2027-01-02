@@ -1,0 +1,88 @@
+/// Checked indirect calls that need no retained argument home. The ordinary
+/// call cleanup consumes the proven last-use owner after the thunk returns.
+namespace blood.drive;
+
+priv fn rust_bir_indirect_move(c: RustBirPlaceCtx, at: Option<compiler.InstPosition>,
+    dst: u32, callee: u32, args: Vec<compiler.BirCallArg>, arg: u64, formal: u32,
+) fails { HostRefusal } {
+    let .ByValue { reg, convention: .Move } = args[arg] else {
+        fail HostRefusal { text: "${c.site}: indirect managed move requires a checked by-value argument" }
+    }
+    if reg.to_u64() >= c.f.reg_types.len() {
+        fail HostRefusal { text: "${c.site}: missing indirect move argument register $reg" }
+    }
+    let ty = c.f.reg_types[reg.to_u64()]
+    let layout = c.layout ?? fail HostRefusal { text: "${c.site}: missing indirect move layout" }
+    if ty.to_u64() >= layout.ids.len() || formal.to_u64() >= layout.ids.len() {
+        fail HostRefusal { text: "${c.site}: missing indirect move layout for argument $arg" }
+    }
+    let actual = layout.ids[ty.to_u64()]
+    let expect = layout.ids[formal.to_u64()]
+    if actual == std.u32.MAX || expect == std.u32.MAX || actual != expect {
+        fail HostRefusal { text: "${c.site}: indirect managed move layout differs from parameter $arg" }
+    }
+    if reg == callee || reg == dst {
+        fail HostRefusal { text: "${c.site}: indirect managed move aliases its callable or result" }
+    }
+    for i in 0..args.len() {
+        if i != arg && args[i] is .ByValue { reg: other, .. } && other == reg {
+            fail HostRefusal { text: "${c.site}: indirect managed move has another use in the same call" }
+        }
+    }
+    let pos = at ?? fail HostRefusal { text: "${c.site}: indirect managed move requires its checked instruction position" }
+    let .Some(own) = c.f.counted else { fail HostRefusal { text: "${c.site}: indirect managed move has no solved ownership" } }
+    if own.regs.len() != c.f.reg_types.len() || own.blocks.len() != c.f.blocks.len() {
+        fail HostRefusal { text: "${c.site}: contradictory indirect call ownership frame" }
+    }
+    let bi = rust_bir_ownership_block(c.f, pos, c.site)?
+    let b = c.f.blocks[bi]
+    let inst = b.insts[pos.index]
+    let .CallFn { dst: checked_dst, callee: checked_callee, args: checked_args } = inst.op else {
+        fail HostRefusal { text: "${c.site}: indirect call ownership names a different instruction" }
+    }
+    if inst.ownership is .Some || checked_dst != dst || checked_callee != callee {
+        fail HostRefusal { text: "${c.site}: contradictory indirect call at the ownership position" }
+    }
+    rust_bir_verify_call_args(checked_args, args, c.site)?
+    if own.blocks[bi].insts.len() != b.insts.len() {
+        fail HostRefusal { text: "${c.site}: missing or contradictory indirect call ownership rows" }
+    }
+    let info = own.blocks[bi].insts[pos.index]
+    if !compiler.can_move_reg(own, info, reg) && !rust_bir_indirect_static_move(c, own, reg) {
+        fail HostRefusal { text: "${c.site}: indirect managed move requires an unsupported retained argument home" }
+    }
+}
+
+priv fn rust_bir_emit_indirect_call(mut out: str, work: RustBirWork, c: RustBirPlaceCtx,
+    dst: u32, callee: u32, args: Vec<compiler.BirCallArg>, at: Option<compiler.InstPosition>,
+) fails { HostRefusal } {
+    if callee.to_u64() >= c.f.reg_types.len() {
+        fail HostRefusal { text: "${c.site}: missing indirect callee register" }
+    }
+    let callable_ty = c.f.reg_types[callee.to_u64()]
+    if callable_ty.to_u64() >= c.types.len() {
+        fail HostRefusal { text: "${c.site}: missing indirect callee type" }
+    }
+    let (params, ret) = rust_bir_callable_sig(c.types, callable_ty, c.site)?
+    if args.len() != params.len() { fail HostRefusal { text: "${c.site}: contradictory indirect call parameter count" } }
+    let ret_ty = rust_bir_callable_ty(work, c, ret)?
+    let types = ""
+    let setup = ""
+    let operands = ""
+    for i in 0..params.len() {
+        let p = params[i]
+        let transport = rust_bir_thunk_type(work, c, p)?
+        if p.convention is .Move {
+            let layout = c.layout ?? fail HostRefusal { text: "${c.site}: missing indirect argument ownership layout" }
+            if p.ty.to_u64() >= layout.own.len() {
+                fail HostRefusal { text: "${c.site}: missing indirect argument ownership type" }
+            }
+            if layout.own[p.ty.to_u64()] { rust_bir_indirect_move(c, at, dst, callee, args, i, p.ty)? }
+        }
+        types.push("$transport, ")
+        let arg = rust_bir_stage_call_text(mut setup, c, args[i], p.convention, c.types[p.ty.to_u64()], i)?
+            ?? rust_bir_arg_sig(c, args[i], c.types, p.ty, p.convention)?
+        operands.push("$arg, ")
+    }
+    out.push("            r$dst.ptr().write({ let callable = ${rust_bir_reg(callee)}; let thunk: fn(*mut (), $types) -> $ret_ty = callable.thunk(); ${setup}thunk(callable.env, $operands) });\n")
+}

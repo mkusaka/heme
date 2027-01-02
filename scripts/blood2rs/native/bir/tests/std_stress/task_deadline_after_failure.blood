@@ -1,0 +1,41 @@
+namespace probe;
+
+struct WorkerFail { text: str }
+
+@inline(never)
+@budget(max_heap_allocs: 1)
+fn bounded(prefix: u32, exceed: bool) -> () fails { WorkerFail } {
+    let first = std.text.concat(std.text.from_scalar(prefix), "abcdefghijklmnopqrstuvwxyz0123456789")
+    if exceed {
+        let second = std.text.concat(std.text.from_scalar(prefix + 1u32), "abcdefghijklmnopqrstuvwxyz0123456789")
+        fail WorkerFail { text: std.text.concat(first, second) }
+    }
+    fail WorkerFail { text: move first }
+}
+
+@inline(never)
+fn run_worker(prefix: u32, exceed: bool) -> u8 needs { std.tasks.Tasks } {
+    let caller = std.perf.thread_id()
+    let ready = std.sync.WaitFlag.new()
+    let answer = scope {
+        let job = fork {
+            defer { ready.notify_all() }
+            let off_caller = std.perf.thread_id() != caller
+            let caught = try { bounded(prefix, exceed)?; 0u8 } catch {
+                WorkerFail { text } => text.byte(0u64) + text.len().to_u8()
+            }
+            let after = std.text.concat(std.text.from_scalar(prefix + 2u32), "abcdefghijklmnopqrstuvwxyz0123456789")
+            if off_caller && after.len() == 37u64 { caught + after.byte(0u64) } else { 1u8 }
+        }
+        let signaled = ready.wait_timeout(3_000_000_000u64)
+        let value = job.join_ok()
+        if signaled { value } else { 2u8 }
+    }
+    std.sync.WaitFlag.close(move ready)
+    answer
+}
+
+pub fn main() -> u8 needs { std.sys.Env } {
+    let exceed = std.sys.Env.arg(0u64) is .Some
+    provide { std.tasks.PoolTasks } { run_worker(70u32.black_box(), exceed) }
+}

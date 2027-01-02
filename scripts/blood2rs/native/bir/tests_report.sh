@@ -75,6 +75,20 @@ projection rust-fail 1 1
 diff -u "$work/native-fail.verdict.json" "$work/rust-fail.verdict.json"
 "$jq" -e 'all(.choices[]; .observation.stop == "Failed" and
     (.observation.detail | contains("test probe.report returns a typed failure returned error probe.ReportRejected (tag 1)")))' "$work/rust-fail.json" >/dev/null
+scalar_checks=src/scalar_checks_tests.blood
+run_report native 1 native-scalar-checks "$blood" "$scalar_checks"
+run_report rust 1 rust-scalar-checks "$bir" "$scalar_checks"
+projection native-scalar-checks 3 2
+projection rust-scalar-checks 3 2
+# The checked cone records build provenance, not the observed failure arm.
+# Keep it separately and compare every other per-case field without filtering.
+for engine in native rust; do
+    "$jq" -S '.choices |= map(del(.cone))' "$work/$engine-scalar-checks.verdict.json" > "$work/$engine-scalar-checks.behavior.json"
+    "$jq" -S '[.choices[] | {id, cone}]' "$work/$engine-scalar-checks.verdict.json" > "$work/$engine-scalar-checks.cones.json"
+done
+diff -u "$work/native-scalar-checks.behavior.json" "$work/rust-scalar-checks.behavior.json"
+"$jq" -e '[.choices[].observation.detail | split("\n")[-2] // ""] |
+    index("13 != 17") != null and index("29 != 31") != null' "$work/rust-scalar-checks.json" >/dev/null
 printf '#!/bin/sh\necho intentional-report-build-refusal >&2\nexit 42\n' > "$work/refuse-build"
 chmod +x "$work/refuse-build"
 owned=src/owned_tests.blood

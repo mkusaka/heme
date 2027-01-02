@@ -1,0 +1,51 @@
+namespace probe;
+
+fn scan_masks(words: Vec<u64>, pairs: Vec<u64>, alt: Vec<u64>, want: u64, both: u64, divisor: u64) -> u64 {
+    let count = 0u64
+    let hash = 0u64
+    let n = words.len()
+    for i in 0u64..n {
+        let w = words[i]
+        if (w & 4096u64) != 0u64 { continue }
+        let q = pairs[i]
+        if (w & want) == want && (q & both) == both {
+            count = count.wrapping_add(1u64)
+            let extra = alt[i]
+            if (extra & 31u64) != 0u64 {
+                hash = hash.wrapping_add((i ^ extra) / divisor)
+            } else {
+                hash = hash.wrapping_sub(extra ^ w)
+            }
+        } else if (alt[i] & want) == want {
+            hash = hash ^ i.wrapping_mul(31u64)
+        }
+    }
+    let other = 0u64
+    for i in 0u64..n {
+        let q = pairs[i]
+        if (q & 2048u64) != 0u64 { continue }
+        if (q & both) == both {
+            other = other.wrapping_add(q ^ i)
+        }
+    }
+    count ^ hash ^ other
+}
+
+pub fn main() -> u8 needs { std.sys.Env } {
+    let words: Vec<u64> = Vec.with_capacity(40000u64)
+    let pairs: Vec<u64> = Vec.with_capacity(40000u64)
+    let alt: Vec<u64> = Vec.with_capacity(40000u64)
+    for i in 0u64..40000u64 {
+        words.push(i.wrapping_mul(13u64) ^ (i >> 2u64))
+        pairs.push(i.wrapping_mul(97u64) ^ (i >> 5u64))
+        alt.push(i.wrapping_mul(53u64) ^ (i >> 7u64))
+    }
+    let divisor = if std.sys.Env.arg(0u64) is .Some { 0u64 } else { 1u64 }
+    let sum = 0u64
+    for i in 0u64..500u64 {
+        let want = (i & 63u64) | 21u64
+        let both = (i & 511u64) | 10u64
+        sum = sum.wrapping_add(scan_masks(words, pairs, alt, want, both, divisor))
+    }
+    sum.to_u8()
+}

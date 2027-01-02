@@ -22,10 +22,12 @@ impl<T> Clone for Slice<T> {
 impl<T> Slice<T> {
     /// Shared native empty-sequence storage for element alignments at most 64.
     /// The lowering selects a separately aligned static for larger alignments.
+    #[inline(always)]
     pub fn empty_data() -> P<T> {
         P::from_raw(EMPTY_BYTES.0.as_ptr().cast_mut().cast())
     }
 
+    #[inline(always)]
     pub fn sub(self, start: u64, end: u64) -> Self {
         Self {
             data: self.data.element(start as usize),
@@ -36,6 +38,7 @@ impl<T> Slice<T> {
 
 impl P<u8> {
     /// The native one-byte `BufFilled` initialization after successful allocation.
+    #[inline(always)]
     pub fn fill_bytes(self, byte: u8, count: usize) {
         if count == 0 {
             return;

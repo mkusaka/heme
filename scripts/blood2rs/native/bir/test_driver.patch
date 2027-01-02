@@ -264,7 +264,7 @@
 +        let report_sources = move sources
 +        let rendered: Option<RustBirResult> = .None
 +        if partition && builder.starts_with("/") {
-+            let mode = rust_bir_native_crc_mode(report_closed.target)
++            let mode = rust_bir_native_host_target(report_closed.target)
 +            // Nothing has been written yet. Classify unsupported bodies only
 +            // when the same checked renderer cannot render the complete group.
 +            let emit_failure = try {

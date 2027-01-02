@@ -1,0 +1,14 @@
+namespace probe;
+
+@inline(never)
+fn use_both(read: str, move owned: str) -> u8 { read.len().to_u8() + owned.byte(24u64) }
+
+@inline(never)
+fn apply(f: fn(str, move str) -> u8, left: str, right: str) -> u8 {
+    let text = std.text.concat(left, right)
+    f(text, move text)
+}
+
+pub fn main() -> u8 {
+    apply(use_both, "first string to be joined", "second string to be joined")
+}

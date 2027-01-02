@@ -1,0 +1,16 @@
+namespace probe;
+
+fn two_joins() -> u8 needs { std.tasks.Tasks } {
+    scope {
+        let work = fork { std.text.concat("0123456789abcdef", "fedcba9876543210") }
+        let _ = std.tasks.Task.join(move work)
+        match std.tasks.Task.join(move work) {
+            .Ok { value } => value.len().to_u8(),
+            .Err { .. } => 1u8,
+        }
+    }
+}
+
+pub fn main() -> u8 {
+    provide { std.tasks.PoolTasks } { two_joins() }
+}

@@ -1,0 +1,179 @@
+/// Structure a bounded natural loop inside a larger checked dispatcher.
+namespace blood.drive;
+
+priv const RUST_BIR_REGION_FRAME_LIMIT: u64 = 4096u64
+priv const RUST_BIR_REGION_LIMIT: u64 = 96u64
+priv const RUST_BIR_REGION_EDGE_LIMIT: u64 = 32768u64
+priv const RUST_BIR_REGION_HEAD_LIMIT: u64 = 64u64
+priv const RUST_BIR_REGION_LABEL_LIMIT: u64 = 48u64
+priv const RUST_BIR_REGION_NONE: u64 = 18446744073709551615u64
+
+@derive(Copy)
+priv struct RustBirRegionVisit { block: u64, next: u64 }
+priv struct RustBirLoopRegion { order: Vec<u64>, labels: Vec<bool> }
+priv struct RustBirRegions {
+    groups: Vec<RustBirLoopRegion> = [],
+    owner: Vec<u64> = [],
+    next: Vec<Option<u32>> = [],
+}
+
+priv fn rust_bir_region_successors(term: compiler.BirTerminator) -> Option<Vec<u32>> {
+    match term {
+        .Jump { target } => .Some([target])
+        .Branch { then_bb, else_bb } => .Some([then_bb, else_bb])
+        .Switch { cases, default_bb } => {
+            if cases.len() >= RUST_BIR_REGION_EDGE_LIMIT { return .None }
+            let out: Vec<u32> = [default_bb]
+            for c in cases { out.push(c.block) }
+            .Some(move out)
+        }
+        .Return | .Trap => .Some([])
+        _ => .None
+    }
+}
+
+priv fn rust_bir_region_backedges(edges: Vec<Vec<u32>>) -> Vec<Vec<u64>> {
+    let n = edges.len()
+    let back = Vec.filled<Vec<u64>>(n, [])
+    let status = Vec.filled(n, 0u8)
+    let stack: Vec<RustBirRegionVisit> = [RustBirRegionVisit { block: 0u64, next: 0u64 }]
+    status[0] = 1u8
+    while stack.len() != 0u64 {
+        let at = stack.len() - 1u64
+        let frame = stack[at]
+        if frame.next == edges[frame.block].len() {
+            status[frame.block] = 2u8
+            stack.truncate(at)
+            continue
+        }
+        let to = edges[frame.block][frame.next].to_u64()
+        stack[at].next += 1u64
+        if status[to] == 1u8 { back[to].push(frame.block) }
+        else if status[to] == 0u8 {
+            status[to] = 1u8
+            stack.push(RustBirRegionVisit { block: to, next: 0u64 })
+        }
+    }
+    back
+}
+
+/// The reverse closure proves there is no outside entry except at `head`.
+/// After cutting edges to `head`, every member must be reachable in a DAG.
+priv fn rust_bir_region_loop(edges: Vec<Vec<u32>>, pred: Vec<Vec<u64>>, head: u64, latches: Vec<u64>, owner: Vec<u64>) -> Option<RustBirLoopRegion> {
+    if owner[head] != RUST_BIR_REGION_NONE || latches.len() > RUST_BIR_REGION_LIMIT { return .None }
+    let n = edges.len()
+    let has = Vec.filled(n, false)
+    let members: Vec<u64> = [head]
+    has[head] = true
+    for b in latches {
+        if has[b] { continue }
+        has[b] = true
+        members.push(b)
+    }
+    let i = 1u64
+    while i < members.len() {
+        let b = members[i]
+        if b == 0u64 || owner[b] != RUST_BIR_REGION_NONE { return .None }
+        for p in pred[b] {
+            if has[p] { continue }
+            if members.len() >= RUST_BIR_REGION_LIMIT { return .None }
+            has[p] = true
+            members.push(p)
+        }
+        i += 1u64
+    }
+    if members.len() > RUST_BIR_REGION_LIMIT { return .None }
+    let indegree = Vec.filled(n, 0u32)
+    for b in members { if b != head { indegree[b] = pred[b].len().to_u32() } }
+    let order: Vec<u64> = [head]
+    i = 0u64
+    while i < order.len() {
+        let b = order[i]
+        for out in edges[b] {
+            let to = out.to_u64()
+            if to == head || !has[to] { continue }
+            if indegree[to] == 0u32 { return .None }
+            indegree[to] -= 1u32
+            if indegree[to] == 0u32 { order.push(to) }
+        }
+        i += 1u64
+    }
+    if order.len() != members.len() { return .None }
+    let labels: Vec<bool> = [false]
+    let count = 0u64
+    for j in 1..order.len() {
+        let b = order[j]
+        let prev = order[j - 1u64]
+        let label = for p in pred[b] { if p != prev { break true } } else { false }
+        if label { count += 1u64 }
+        labels.push(label)
+    }
+    if count > RUST_BIR_REGION_LABEL_LIMIT { return .None }
+    .Some(RustBirLoopRegion { order: move order, labels: move labels })
+}
+
+priv fn rust_bir_dispatch_regions(f: compiler.BirFunction) -> RustBirRegions {
+    let n = f.blocks.len()
+    if n == 0u64 || n > RUST_BIR_REGION_FRAME_LIMIT { return RustBirRegions {} }
+    let edges: Vec<Vec<u32>> = []
+    let pred = Vec.filled<Vec<u64>>(n, [])
+    let count = 0u64
+    for i in 0..n {
+        let b = f.blocks[i]
+        if b.id.to_u64() != i { return RustBirRegions {} }
+        let targets = rust_bir_region_successors(b.term) ?? return RustBirRegions {}
+        if targets.len() > RUST_BIR_REGION_EDGE_LIMIT - count { return RustBirRegions {} }
+        count += targets.len()
+        for to in targets {
+            if to.to_u64() >= n { return RustBirRegions {} }
+            pred[to.to_u64()].push(i)
+        }
+        edges.push(move targets)
+    }
+    let back = rust_bir_region_backedges(edges)
+    let regions = RustBirRegions { owner: Vec.filled(n, RUST_BIR_REGION_NONE), next: Vec.filled<Option<u32>>(n, .None) }
+    let heads = 0u64
+    for head in 0..n {
+        if back[head].len() == 0u64 { continue }
+        if heads == RUST_BIR_REGION_HEAD_LIMIT { break }
+        heads += 1u64
+        if rust_bir_region_loop(edges, pred, head, back[head], regions.owner) is .Some(span) {
+            let own = regions.groups.len()
+            for i in 0..span.order.len() {
+                let b = span.order[i]
+                regions.owner[b] = own
+                if i + 1u64 < span.order.len() { regions.next[b] = .Some(span.order[i + 1u64].to_u32()) }
+            }
+            regions.groups.push(move span)
+        }
+    }
+    if regions.groups.len() == 0u64 { RustBirRegions {} } else { move regions }
+}
+
+priv fn rust_bir_in_region(regions: RustBirRegions, block: u64) -> bool {
+    block < regions.owner.len() && regions.owner[block] != RUST_BIR_REGION_NONE
+}
+
+priv fn rust_bir_region_edge(regions: RustBirRegions, block: u64, plan: RustBirFramePlan, dispatch: bool) -> RustBirFrameEdge {
+    let span_id = regions.owner[block]
+    let head = regions.groups[span_id].order[0].to_u32()
+    let after = if dispatch { Option<u32>.None } else { rust_bir_frame_edges(plan, head).next }
+    RustBirFrameEdge { dispatch: false, next: regions.next[block], back: .Some(head), span_id: .Some(span_id), dispatch_exit: dispatch, span_exit: after }
+}
+
+priv fn rust_bir_region_link(mut out: str, span: RustBirLoopRegion, bodies: Vec<str>, as_arm: bool = true) {
+    let head = span.order[0]
+    if as_arm { out.push("        $head => {\n") }
+    out.push("            'blood_loop: loop {\n")
+    let next = span.order.len()
+    while next > 1u64 {
+        next -= 1u64
+        if span.labels[next] { out.push("    'bb${span.order[next]}: {\n") }
+    }
+    for i in 0..span.order.len() {
+        out.push(bodies[span.order[i]])
+        if i + 1u64 < span.order.len() && span.labels[i + 1u64] { out.push("    }\n") }
+    }
+    out.push("            }\n")
+    if as_arm { out.push("        }\n") }
+}

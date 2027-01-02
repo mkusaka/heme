@@ -1,0 +1,10 @@
+namespace probe;
+
+@inline(never)
+fn search(text: str, from: u64, end: u64) -> u64 {
+    std.text.find_sub_in(text, from, end, "quart") ?? end
+}
+
+pub fn main() -> u8 {
+    search("quart", (1u64).black_box(), (6u64).black_box()).to_u8()
+}

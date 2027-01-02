@@ -1,0 +1,14 @@
+namespace probe;
+
+pub fn main() -> u8 {
+    let v4 = std.cpu.has_avx512_v4()
+    let vnni = std.cpu.has_avx512_vnni()
+    let vbmi2 = std.cpu.has_avx512_vbmi2()
+    let bitalg = std.cpu.has_avx512_bitalg()
+    let vbmi = std.cpu.has_avx512_vbmi()
+    let aes = std.cpu.has_aes()
+    let vaes = std.cpu.has_vaes()
+    if (vnni || vbmi2 || bitalg || vbmi) && !v4 { return 1u8 }
+    if vaes && !aes { return 2u8 }
+    73u8
+}

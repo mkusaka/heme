@@ -3,6 +3,18 @@ namespace blood.drive;
 
 priv struct RustBakedSymbol {
     name: str, address_value: Option<str> = .None, expose_cells: str = "", sequence_cells: bool = false,
+    backing: compiler.ConstBacking = .Unknown,
+}
+
+priv fn rust_bir_baked_symbol(mut work: RustBirWork, prog: blood.query.ClosedBundle, row: u64, site: str,
+    materialize_sequence: bool = false) -> RustBakedSymbol fails { HostRefusal } {
+    if work.baked.get_cloned(row) is .Some(known) { return known }
+    let nom = blood.link.DirectEmitEnv.of_nominals(prog.nominals)
+    let declarations = ""
+    let fresh = rust_baked_render(mut declarations, prog, nom, row, site, materialize_sequence)?
+    work.baked_text.push(declarations)
+    work.baked.insert(row, fresh.clone())
+    fresh
 }
 
 /// Authenticate the same closed reference and destination in value and ownership lowering.
@@ -43,7 +55,7 @@ priv fn rust_bir_baked_static_header(prog: blood.query.ClosedBundle, index: Rust
     }
 }
 
-priv fn rust_bir_load_const(mut work: RustBirWork, prog: blood.query.ClosedBundle, c: RustBirPlaceCtx, dst: u32, def: u32) -> str fails { HostRefusal } {
+priv fn rust_bir_load_const(mut work: RustBirWork, prog: blood.query.ClosedBundle, c: RustBirPlaceCtx, dst: u32, def: u32) -> (str, bool) fails { HostRefusal } {
     let site = c.site
     let .Some(layouts) = work.physical else { fail HostRefusal { text: "$site: packed constants require physical layouts" } }
     let (row, ty) = rust_bir_const_row(prog, work.index, layouts, c, dst, def)?
@@ -53,14 +65,14 @@ priv fn rust_bir_load_const(mut work: RustBirWork, prog: blood.query.ClosedBundl
     let root = constant.baked.nodes[constant.baked.root.to_u64()]
     let node = layouts.tables.module.types[ty.to_u64()]
     match (root, node) {
-        (.Unit, .Unit) => return "()"
-        (.Bool { value }, .Bool) => return if value { "true" } else { "false" }
+        (.Unit, .Unit) => return ("()", false)
+        (.Bool { value }, .Bool) => return (if value { "true" } else { "false" }, false)
         (.Scalar { scalar, bits }, .Scalar { scalar: dst }) if compiler.scalar_is(scalar, dst) => {
             let width = compiler.bit_width(scalar)
             if width == 0 || width > 64 || (width < 64 && (bits >> width) != 0u64) {
                 fail HostRefusal { text: "$site: baked constant bits do not fit the checked scalar width" }
             }
-            return rust_bir_bits(scalar, bits)
+            return (rust_bir_bits(scalar, bits), false)
         }
         _ => ()
     }
@@ -72,6 +84,9 @@ priv fn rust_bir_load_const(mut work: RustBirWork, prog: blood.query.ClosedBundl
     }
     let can_materialize = owns && !compiler.reg_is_borrowed(c.f, dst)
     let materialize_sequence = buffer_retain && can_materialize
+    let baked = rust_bir_baked_symbol(mut work, prog, row, site, materialize_sequence)?
+    let aggregate_retain = owns && !(prog.const_trap is .Trapped) && rust_bir_baked_aggregate_reaches_cell(layouts, ty)
+    let materialize_sequence = (buffer_retain || aggregate_retain) && can_materialize
     let baked = match work.baked.get_cloned(row) {
         .Some(known) => move known
         .None => {
@@ -83,7 +98,7 @@ priv fn rust_bir_load_const(mut work: RustBirWork, prog: blood.query.ClosedBundl
     }
     if baked.sequence_cells && !materialize_sequence { rust_bir_refuse_baked_sequence_cells(site)? }
     let load = "rt::read_baked::<B2T$ty, _>(&${baked.name})"
-    if baked.expose_cells != "" || buffer_retain {
+    if baked.expose_cells != "" || buffer_retain || aggregate_retain {
         if !can_materialize || baked.address_value is .Some {
             fail HostRefusal { text: "$site: LoadConstDef needs a checked owning load for a baked cell payload" }
         }
@@ -91,9 +106,9 @@ priv fn rust_bir_load_const(mut work: RustBirWork, prog: blood.query.ClosedBundl
         // payload before any ordinary owned place or drop observes the result.
         let retain = rust_bir_slot_glue(prog, mut work, c, dst_ty, "cell_value.ptr()", site, .Retain)?
         if retain == "" { fail HostRefusal { text: "$site: no typed materialization for a baked cell payload" } }
-        return "{ ${baked.expose_cells} let cell_value = rt::Slot::with($load); $retain cell_value.ptr().read() }"
+        return ("{ ${baked.expose_cells} let cell_value = rt::Slot::with($load); $retain cell_value.ptr().read() }", aggregate_retain)
     }
-    baked.address_value ?? load
+    (baked.address_value ?? load, false)
 }
 
 priv fn rust_baked_push_byte(mut out: str, b: u8) {
@@ -177,5 +192,6 @@ priv fn rust_baked_render(mut out: str, prog: blood.query.ClosedBundle, nom: blo
         let sym = symbols.get_cloned(packed.ptrs[0].sym) ?? fail HostRefusal { text: "$site: unbound baked address" }
         .Some("rt::StaticAddr::of(core::ptr::addr_of!($sym)).address()")
     } else { Option<str>.None }
-    RustBakedSymbol { name: prefix.clone(), address_value: move address_value, expose_cells: move expose_cells, sequence_cells }
+    RustBakedSymbol { name: prefix.clone(), address_value: move address_value, expose_cells: move expose_cells, sequence_cells,
+        backing: blood.emit.rust_bir_packed_const_backing(packed) }
 }

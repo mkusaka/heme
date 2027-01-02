@@ -1,0 +1,18 @@
+namespace probe;
+
+@repr(C, nopad) @derive(Copy)
+priv struct Pair { a: u32, b: u32 }
+
+shareable extern service Native {
+    fn pair(mut out: Pair, src: Pair, maybe: Option<Pair>) -> u64 = "native_pair";
+}
+
+const INDEX: u64 = 1u64
+
+pub fn main() -> u8 {
+    let out = [Pair { a: 80u32, b: 90u32 }, Pair { a: 2u32, b: 3u32 }]
+    let src = Pair { a: 4u32, b: 5u32 }
+    let at = (0u64).black_box() + INDEX
+    let result = provide { Native } { Native.pair(mut out[at], src, .None) }
+    if result == 14u64 && out[0].a == 80u32 && out[0].b == 90u32 && out[1].a == 6u32 && out[1].b == 8u32 { 47u8 } else { 1u8 }
+}
