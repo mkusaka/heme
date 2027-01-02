@@ -252,6 +252,7 @@ priv fn rust_bir_ownership_inst(mut out: str, mut work: RustBirWork, prog: blood
     at: Option<compiler.InstPosition> = .None,
 ) -> bool fails { HostRefusal } {
     if inst.ownership is .Some(op) {
+        if rust_bir_sequence_read_pair_inst(mut out, work, c, inst, at)? { return true }
         if !rust_bir_emit_header_ownership(mut out, mut work, prog, c, op)? { rust_bir_linked_place_ownership(mut out, mut work, prog, c, op)? }
         return true
     }

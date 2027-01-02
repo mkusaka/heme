@@ -1,0 +1,33 @@
+namespace probe;
+
+@inline(never)
+fn decode(bytes: [u8]) -> str fails { std.Malformed } {
+    std.bytes.to_str(bytes)?
+}
+
+@inline(never)
+fn malformed_at(bytes: [u8]) -> u64 {
+    try {
+        let _ = decode(bytes)?
+        255u64
+    } catch { std.Malformed { at } => at }
+}
+
+fn run() -> u8 fails { std.Malformed } {
+    let bytes: [u8; 24] = ['a'; 24]
+    bytes[22] = 0xc3u8
+    bytes[23] = 0xa9u8
+    let inline_text = decode(bytes[1..24])?
+    let heap_text = decode(bytes[0..24])?
+    bytes[22] = 0xffu8
+    bytes[23] = 'z'
+    if inline_text.len != 23 || inline_text != "aaaaaaaaaaaaaaaaaaaaaé" { return 1 }
+    if heap_text.len != 24 || heap_text != "aaaaaaaaaaaaaaaaaaaaaaé" { return 2 }
+    if malformed_at(bytes[0..24]) != 22 { return 3 }
+    if malformed_at(bytes[1..24]) != 21 { return 4 }
+    97
+}
+
+pub fn main() -> u8 {
+    try { run()? } catch { std.Malformed { at: _ } => 5 }
+}
