@@ -1,0 +1,145 @@
+//! Process boundary for the native test runner's single-dispatch protocol.
+
+use crate::P;
+use core::ffi::{CStr, c_char, c_int};
+use std::ffi::OsStr;
+use std::fs::OpenOptions;
+use std::io::Write;
+use std::os::unix::ffi::OsStrExt;
+use std::os::unix::fs::OpenOptionsExt;
+use std::os::unix::io::IntoRawFd;
+use std::path::{Path, PathBuf};
+
+unsafe extern "C" {
+    fn unsetenv(name: *const c_char) -> c_int;
+    fn close(fd: c_int) -> c_int;
+}
+
+pub struct ReportEntry {
+    pub index: u64,
+    done: Option<PathBuf>,
+    owner_pid: u32,
+}
+
+fn scalar(bytes: &[u8]) -> Option<u64> {
+    if bytes.is_empty() {
+        return None;
+    }
+    bytes.iter().try_fold(0u64, |value, &byte| {
+        let digit = byte.checked_sub(b'0').filter(|&digit| digit <= 9)?;
+        value.checked_mul(10)?.checked_add(u64::from(digit))
+    })
+}
+
+/// Read the ordinary report invocation before any generated test body runs.
+/// BIR admits only single-dispatch plans at this entry for now.
+pub fn begin(argc: u64, argv: u64, done_env: &'static CStr) -> Result<ReportEntry, c_int> {
+    if argc != 2 {
+        crate::process::diagnostic(format_args!(
+            "blood argument error: wrong CLI argument count"
+        ));
+        return Err(2);
+    }
+    let args = P::<*const c_char>::from_address(argv);
+    let arg = args.element(1).read();
+    // SAFETY: The C test entry supplies argc argument pointers, each pointing
+    // to a live NUL-terminated string for the duration of startup.
+    let param = unsafe { CStr::from_ptr(arg) };
+    let Some(index) = scalar(param.to_bytes()) else {
+        crate::process::diagnostic(format_args!(
+            "blood argument error: invalid CLI scalar literal"
+        ));
+        return Err(2);
+    };
+    let env_key = OsStr::from_bytes(done_env.to_bytes());
+    let raw_done = std::env::var_os(env_key);
+    if raw_done.is_some() {
+        // SAFETY: The name is a checked static C name. This executes at the
+        // POSIX entry before guest code or guest workers can read/mutate env.
+        if unsafe { unsetenv(done_env.as_ptr()) } != 0 {
+            return Err(2);
+        }
+    }
+    let done = raw_done
+        .map(PathBuf::from)
+        .filter(|path| path.is_absolute());
+    Ok(ReportEntry {
+        index,
+        done,
+        owner_pid: std::process::id(),
+    })
+}
+
+/// Called after the logical report dispatcher and normal native cleanup return.
+/// A failed/aborted test, a fork child, or an existing file cannot claim success.
+impl ReportEntry {
+    pub fn finish(self, result: u64, magic: &'static [u8]) -> c_int {
+        let status = c_int::from(result as u8);
+        if status == 0 && self.owner_pid == std::process::id() {
+            if let Some(path) = self.done {
+                let _ = write_done(&path, magic);
+            }
+        }
+        status
+    }
+}
+
+fn write_done(path: &Path, magic: &[u8]) -> std::io::Result<()> {
+    let mut file = OpenOptions::new()
+        .write(true)
+        .create_new(true)
+        .mode(0o600)
+        .open(path)?;
+    file.write_all(magic)?;
+    let fd = file.into_raw_fd();
+    // SAFETY: into_raw_fd transfers the exclusively held live descriptor.
+    if unsafe { close(fd) } != 0 {
+        return Err(std::io::Error::last_os_error());
+    }
+    Ok(())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn completion_requires_success_and_the_original_process_and_never_overwrites() {
+        let pid = std::process::id();
+        let dir = std::env::temp_dir().join(format!("blood-bir-report-test-{pid}"));
+        std::fs::create_dir(&dir).unwrap();
+        let path = dir.join("done");
+        let report = |owner_pid| ReportEntry {
+            index: 0,
+            done: Some(path.clone()),
+            owner_pid,
+        };
+        assert_eq!(report(pid).finish(7, b"BLOOD_TEST_DONE1"), 7);
+        assert_eq!(
+            report(pid.wrapping_add(1)).finish(0, b"BLOOD_TEST_DONE1"),
+            0
+        );
+        assert!(!path.exists());
+        assert_eq!(report(pid).finish(0, b"BLOOD_TEST_DONE1"), 0);
+        assert_eq!(std::fs::read(&path).unwrap(), b"BLOOD_TEST_DONE1");
+        assert_eq!(report(pid).finish(0, b"replacement"), 0);
+        assert_eq!(std::fs::read(&path).unwrap(), b"BLOOD_TEST_DONE1");
+        std::fs::remove_dir_all(dir).unwrap();
+    }
+
+    #[test]
+    fn parse_native_report_scalars() {
+        assert_eq!(scalar(b"0001"), Some(1));
+        assert_eq!(scalar(b"18446744073709551615"), Some(u64::MAX));
+        for input in [
+            b"".as_slice(),
+            b"+1",
+            b"1x",
+            b" 0",
+            b"\xff",
+            b"18446744073709551616",
+        ] {
+            assert_eq!(scalar(input), None);
+        }
+    }
+}
