@@ -1,0 +1,21 @@
+namespace probe;
+
+struct Ring<T> { values: Vec<T>, next: u64 }
+
+fn renew<T>(mut ring: Ring<T>, move value: T) {
+    ring.values[ring.next] = move value
+    ring.next = (ring.next + 1) % ring.values.len()
+}
+
+pub fn main() -> u8 {
+    let names: Vec<str> = ["", "", ""]
+    let numbers: Vec<u64> = [0u64, 0u64, 0u64]
+    let words = Ring { values: move names, next: 0 }
+    let nums = Ring { values: move numbers, next: 0 }
+    for i in 0..(500u64).black_box() {
+        renew(mut words, "managed-element-$i-crosses-inline-boundary")
+        renew(mut nums, i)
+    }
+    if words.next != nums.next || nums.values[1] != 499u64 || words.values[1] != "managed-element-499-crosses-inline-boundary" { return 1u8 }
+    34u8
+}
