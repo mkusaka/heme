@@ -14,15 +14,14 @@ priv fn rust_bir_finish_program_entry(mut out: str, mut work: RustBirWork, prog:
     }
     let data = std.mem.take(mut work.physical) ?? fail HostRefusal { text: "$site: fallible program entry needs closed ResultOf layout" }
     let settled: Result<(), HostRefusal> = try {
-        rust_bir_fallible_entry(mut out, mut data, prog, u, f, call, flush, setup)?
+        rust_bir_fallible_entry(mut out, mut work, mut data, prog, u, f, call, flush, setup)?
     }
     work.physical = .Some(move data)
     settled?
 }
 
-/// Emit a program's failure exit using the ordinary closed enum layout. A
-/// result whose error payload owns storage still requires typed drop glue.
-priv fn rust_bir_fallible_entry(mut out: str, mut data: RustBirLayouts, prog: blood.query.ClosedBundle, u: RustBirUnit, f: compiler.BirFunction, call: str, flush: str, setup: str) fails { HostRefusal } {
+/// Emit a program's failure exit using ordinary closed enum layout and drop glue.
+priv fn rust_bir_fallible_entry(mut out: str, mut work: RustBirWork, mut data: RustBirLayouts, prog: blood.query.ClosedBundle, u: RustBirUnit, f: compiler.BirFunction, call: str, flush: str, setup: str) fails { HostRefusal } {
     let site = rust_bir_site(u, .None)
     let m = data.tables.module
     let ty = rust_bir_global_type(data, u.row, f.return_type)
@@ -48,11 +47,16 @@ priv fn rust_bir_fallible_entry(mut out: str, mut data: RustBirLayouts, prog: bl
     let arms: Vec<RustBirEntryFailure> = []
     for v in 1..variants.len() {
         let field = variants[v].fields[0].ty
-        if data.own[field.to_u64()] {
-            fail HostRefusal { text: "$site: uncaught failure variant $v needs typed payload destruction" }
-        }
+        let drop = if data.own[field.to_u64()] {
+            let offset = compiler.rust_bir_variant_field_offset(m, mut data.memo, ty, v.to_u32(), 0) ?? fail HostRefusal { text: "$site: no inline payload offset for uncaught failure variant $v" }
+            let ptr = "owned_result.ptr().project::<B2T$field>($offset)"
+            let active = Set.new<u32>()
+            let glue = rust_bir_drop_glue(prog, mut work, mut data, field, ptr, site, .Drop, mut active)?
+            if glue == "" { RustBirEntryFailureDrop.Trivial }
+            else { RustBirEntryFailureDrop.Glue { statement: "let owned_result = rt::Slot::with(result); $glue" } }
+        } else { RustBirEntryFailureDrop.Trivial }
         let name = if v - 1 < names.len() { names[v - 1].clone() } else { "" }
-        arms.push(RustBirEntryFailure { name, drop: .Trivial })
+        arms.push(RustBirEntryFailure { name, drop })
     }
     let tag = rust_bir_result_tag(layout, variants.len(), site)?
     rust_bir_entry_settle(mut out, call, tag, success, arms, flush, setup)
