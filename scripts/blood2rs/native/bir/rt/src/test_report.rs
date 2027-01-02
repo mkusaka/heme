@@ -13,6 +13,7 @@ use std::path::{Path, PathBuf};
 unsafe extern "C" {
     fn unsetenv(name: *const c_char) -> c_int;
     fn close(fd: c_int) -> c_int;
+    fn _exit(status: c_int) -> !;
 }
 
 pub struct ReportEntry {
@@ -73,6 +74,21 @@ pub fn begin(argc: u64, argv: u64, done_env: &'static CStr) -> Result<ReportEntr
 /// Called after the logical report dispatcher and normal native cleanup return.
 /// A failed/aborted test, a fork child, or an existing file cannot claim success.
 impl ReportEntry {
+    /// A failed ordinary test exits before the successful entry's cleanup and marker.
+    #[cold]
+    pub fn fail(self, name: &str, errors: &[&str], tag: u64) -> ! {
+        let error = error_at(errors, tag);
+        let name = c_text(name);
+        let error = c_text(error);
+        crate::process::flush_c_streams();
+        crate::process::diagnostic(format_args!(
+            "blood failure: test {name} returned error {error} (tag {tag}), propagated by '?' or 'fail'"
+        ));
+        // SAFETY: The report ABI terminates with status 1 on an uncaught test
+        // failure, without C atexit callbacks or the normal completion marker.
+        unsafe { _exit(1) }
+    }
+
     pub fn finish(self, result: u64, magic: &'static [u8]) -> c_int {
         let status = c_int::from(result as u8);
         if status == 0 && self.owner_pid == std::process::id() {
@@ -82,6 +98,17 @@ impl ReportEntry {
         }
         status
     }
+}
+
+fn c_text(text: &str) -> &str {
+    text.split_once('\0').map_or(text, |(prefix, _)| prefix)
+}
+
+fn error_at<'a>(errors: &[&'a str], tag: u64) -> &'a str {
+    tag.checked_sub(1)
+        .and_then(|index| usize::try_from(index).ok())
+        .and_then(|index| errors.get(index).copied())
+        .unwrap_or("")
 }
 
 fn write_done(path: &Path, magic: &[u8]) -> std::io::Result<()> {
@@ -125,6 +152,16 @@ mod tests {
         assert_eq!(report(pid).finish(0, b"replacement"), 0);
         assert_eq!(std::fs::read(&path).unwrap(), b"BLOOD_TEST_DONE1");
         std::fs::remove_dir_all(dir).unwrap();
+    }
+
+    #[test]
+    fn native_failure_names_use_one_based_tags_and_c_string_boundaries() {
+        let errors = ["pkg.First", "pkg.Second\0ignored"];
+        assert_eq!(error_at(&errors, 0), "");
+        assert_eq!(error_at(&errors, 1), "pkg.First");
+        assert_eq!(c_text(error_at(&errors, 2)), "pkg.Second");
+        assert_eq!(error_at(&errors, 3), "");
+        assert_eq!(error_at(&errors, u64::MAX), "");
     }
 
     #[test]
