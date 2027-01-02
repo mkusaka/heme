@@ -1,0 +1,18 @@
+namespace probe;
+
+struct Record { prefix: u8, item: u32 }
+
+@inline(never)
+fn field(record: view Record) -> view u32 from { record } { record.item }
+
+@inline(never)
+fn read(item: view u32) -> u8 {
+    let value: u32 = item
+    value.to_u8()
+}
+
+pub fn main() -> u8 {
+    let record = Record { prefix: 1u8, item: 42u32 }
+    let lent = field(record)
+    read(lent)
+}
